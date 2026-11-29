@@ -202,7 +202,7 @@ public let segmentTransitionSuccessorDecisions: Set<String> = [
 public let segmentTransitionMatchedReorg = "reorg"
 /// 移り先の判定の入力・質問の版。「決められない」(successor_review) はこの版で判定したものだけ聞き直さない。
 /// 入力や質問を直したら上げる（古い版の「決められない」は次の取り込みで聞き直す）。
-public let segmentReorgJudgeVersion = 2
+public let segmentReorgJudgeVersion = 3
 public let segmentTransitionMatchedReorgCurrent = "reorg:v\(segmentReorgJudgeVersion)"
 public let segmentTransitionMatchedSameKey = "same_key"
 public let segmentTransitionMatchedLabelAndValue = "label_and_value"
