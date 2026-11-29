@@ -551,7 +551,8 @@ public enum SegmentWaterfall {
     }
 
     /// 年と年の間に帯を引いてよい組（`basis` に帯の種類を入れる）。旧→新の同じ組は 1 つ。
-    /// - 同じ区分の続き（同じキー・改称）は常に入れる。前年の値が組み替えられた区分は restated。
+    /// - 同じ区分の続き（同じキー・改称）を入れる。前年の値が組み替えられた区分は restated。ただし再編の組がある年は、
+    ///   当年の有報の前年の値が無い区分の続きは入れない（中身が同じか確かめられない）。
     /// - 区分の切り方を変えた年は、続き以外を入れない。
     /// - モデルの判定がある旧区分は、その判定だけに従う（移り先は 1 本、分割は確かめた行き先、終了・決められないは無し）。
     /// - 判定の無い merge / split / replace の組は、旧の合計と当年の有報の前年の合計が合うときだけ入れる。
@@ -585,8 +586,12 @@ public enum SegmentWaterfall {
             else { return }
             flows.append(SegmentReorgLink(fromKey: from, toKey: to, basis: kind))
         }
+        // 再編の組がある年は、当年の有報の前年の値が無い区分は中身が同じか確かめられないので、続きの帯も引かない。
+        func unverified(_ to: String) -> Bool {
+            !groups.isEmpty && new[to]?.priorYearExternalSales == nil
+        }
         // 同じキーでも、当年の有報の前年の値が前年の開示と違う区分は、中身が入れ替わっているので種類を分ける。
-        for key in new.keys.sorted() where old[key] != nil {
+        for key in new.keys.sorted() where old[key] != nil && !unverified(key) {
             let restated = new[key].map { isRestated(row: $0, previous: previous.payload) } ?? false
             add(key, key, restated ? segmentWaterfallFlowKindRestated : segmentWaterfallFlowKindContinue)
         }
@@ -595,7 +600,7 @@ public enum SegmentWaterfall {
                 stored: draft.decision, oldKey: draft.oldKey, newKey: draft.newKey)
             guard decision == segmentTransitionDecisionConnect
                 || decision == segmentWaterfallDecisionRename,
-                let from = draft.oldKey, let to = draft.newKey, from != to
+                let from = draft.oldKey, let to = draft.newKey, from != to, !unverified(to)
             else { continue }
             // 改称でも、当年の有報の前年の値が前年の開示と違えば、範囲が変わっている。
             var restated = false

@@ -94,6 +94,12 @@ import Testing
         // 金額で組に分けられない regroup。前年の値は無いので組の帯は出ない。
         let new = [row("X", 500), row("Y", 15), row("Z", 5)]
         #expect(try flows(old, new) == [])
+        // レゾナック 4004: 再編の組がある年は、前年の値が無い同じキーの区分に続きの帯を引かない。
+        #expect(try flows(old + [row("CHEM", 175)], new + [row("CHEM", 527)]) == [])
+        #expect(
+            try flows(old + [row("CHEM", 175)], new + [row("CHEM", 527, prior: 175)]) == [
+                "CHEM>CHEM:continue"
+            ])
         #expect(
             try flows(old, new, [
                 draft(segmentTransitionDecisionSuccessor, "A", "X"),
