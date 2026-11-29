@@ -46,13 +46,16 @@ public enum SegmentTransitionMatcher {
             if let renamed = leftoverNew.sorted().first(where: { candidate in
                 guard let new = newKeys[candidate] else { return false }
                 return isPluralOnlyRename(oldKey: key, newKey: candidate)
+                    || isCaseOnlyRename(oldKey: key, newKey: candidate)
                     || labelAndPriorValueMatch(
                         old: old, new: new, prior: priorYearAmountByNewKey[candidate])
             }) {
                 let matched =
                     isPluralOnlyRename(oldKey: key, newKey: renamed)
                     ? segmentTransitionMatchedPluralOnly
-                    : segmentTransitionMatchedLabelAndValue
+                    : isCaseOnlyRename(oldKey: key, newKey: renamed)
+                        ? segmentTransitionMatchedCaseOnly
+                        : segmentTransitionMatchedLabelAndValue
                 out.append(
                     SegmentTransitionDraft(
                         oldKey: key, newKey: renamed, fyEnd: fyEnd,
@@ -133,6 +136,17 @@ public enum SegmentTransitionMatcher {
         guard old.edinetCode == new.edinetCode, old.kind == new.kind else { return false }
         return pluralFold(old.localName) == pluralFold(new.localName)
             && old.localName != new.localName
+    }
+
+    /// 同じ会社・同じ種類で、ローカル名が大文字小文字だけ違う（UNIQLOJAPAN → UNIQLOJapan）。
+    /// 複数形の違いと同じく、同じ区分の識別名の綴りが変わっただけとみなす。
+    static func isCaseOnlyRename(oldKey: String, newKey: String) -> Bool {
+        guard let old = SegmentKey.parse(oldKey), let new = SegmentKey.parse(newKey) else {
+            return false
+        }
+        guard old.edinetCode == new.edinetCode, old.kind == new.kind else { return false }
+        return old.localName != new.localName
+            && old.localName.lowercased() == new.localName.lowercased()
     }
 
     private static func pluralFold(_ local: String) -> String {
