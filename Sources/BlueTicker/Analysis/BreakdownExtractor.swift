@@ -3808,6 +3808,39 @@ extension BreakdownExtractor {
 
     static let segmentNoteOverviewTextLimit = 6000
 
+    /// セグメント注記が「売上高に代えて、…を「X」として記載」と書いた X。無いとき・複数の名前があるときは nil。
+    static func declaredSegmentSalesLabel(xbrlDir: URL) -> String? {
+        let tags = Xbrl.businessSegmentTextBlockTags.union(Xbrl.businessSegmentEtcTextBlockTags)
+            .union(Xbrl.businessSegmentMixedTextBlockTags)
+        var labels = Set<String>()
+        for root in XBRLUtils.xbrlSearchRoots(in: xbrlDir) {
+            for file in XBRLUtils.findXbrlFiles(in: root) {
+                guard let data = try? Data(contentsOf: file) else { continue }
+                let collector = TextBlockSAXCollector(targetTags: tags)
+                let parser = XMLParser(data: data)
+                parser.delegate = collector
+                parser.parse()
+                for block in collector.blocks {
+                    labels.formUnion(declaredSalesLabels(
+                        in: DescriptionOfBusinessExtractor.htmlToText(block.content)))
+                }
+            }
+        }
+        return labels.count == 1 ? labels.first : nil
+    }
+
+    /// 本文中の「売上高に代えて、…「X」(として／を)記載」の X。1 文の中だけで対応を取る。
+    static func declaredSalesLabels(in text: String) -> Set<String> {
+        let compact = text.filter { !$0.isWhitespace }
+        guard let pattern = try? NSRegularExpression(
+            pattern: "売上高に代えて[^。]{0,120}?「([^」。]{1,30})」(?:として|を)記載")
+        else { return [] }
+        let source = compact as NSString
+        return Set(
+            pattern.matches(in: compact, range: NSRange(location: 0, length: source.length))
+                .map { source.substring(with: $0.range(at: 1)) })
+    }
+
     /// 表のうち、数字のセルが半分以上のもの（金額・構成の表）を除く。文字が中心の表は残す。
     static func textOnlyTables(_ html: String) -> String {
         guard let table = try? NSRegularExpression(

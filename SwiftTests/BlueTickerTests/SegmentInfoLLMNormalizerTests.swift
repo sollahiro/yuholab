@@ -32,6 +32,63 @@ import Foundation
             docID: docID)
     }
 
+    private struct FixedRowDecider: SegmentInfoDeciding {
+        var column: String
+        var salesRow: String
+
+        func choose(
+            columns: [RevenueRecognitionCandidates.AmountColumn],
+            metricRows: [SegmentInfoMetricRow],
+            tables: [RevenueRecognitionCandidates.ParsedTable],
+            fiscalYearEnd: String?,
+            docID: String
+        ) async -> SegmentInfoChoice {
+            func choice(_ key: String) -> RevenueRecognitionColumnChoice {
+                RevenueRecognitionColumnChoice(
+                    selected: key, confidence: 0.9, model: "fake", options: [key])
+            }
+            return SegmentInfoChoice(
+                column: choice(column), salesRow: choice(salesRow), profitRow: nil)
+        }
+    }
+
+    /// 注記が「売上高に代えて…「ビジネス収益」として記載」と書く書類は、Jev が連結粗利益の行を
+    /// 選んでもビジネス収益の行を売上にする（8304）。
+    /// source: code=8304 fy_end=2024-03-31 doc_id=S100TV01 field=segment.sales
+    @Test func declaredSalesLabelOverridesChosenRow() async throws {
+        let markdown = """
+            |           | 法人営業グループ | マーケットグループ | 報告セグメント合計 |
+            | 連結粗利益（収益） | 15,720   | △33,161  | △17,441  |
+            | ビジネス収益    | 16,291   | △41,248  | △24,957  |
+            | 経費        | 9,725    | 4,399     | 14,124    |
+            """
+        let table = BreakdownTable(
+            heading: "セグメント情報", markdown: markdown, period: "当期", unitCaption: "百万円")
+        let decider = FixedRowDecider(column: "t0_c3", salesRow: "t0_r1")
+        func market(_ label: String?) async -> Double? {
+            let (snapshot, _) = await SegmentInfoLLMNormalizer.normalize(
+                ExtractedBreakdown(method: "html_table", tables: [table], facts: []),
+                consolidatedSales: nil, decider: decider, fiscalYearEnd: "2024-03-31",
+                docID: "S100TV01", publishedAxis: breakdownAxisSegment, declaredSalesLabel: label)
+            return snapshot?.rows.first { $0.labelRaw == "マーケットグループ" }?.amount
+        }
+        let chosen = await market(nil)
+        let declared = await market("ビジネス収益")
+        #expect(chosen == -33_161 * Financial.millionYen)
+        #expect(declared == -41_248 * Financial.millionYen)
+    }
+
+    @Test func declaredSalesLabelsReadQuotedNameInSameSentence() {
+        let text = """
+            １．一般企業の売上高に代えて、連結粗利益、持分法による投資損益及び株式等関係損益を合計した金額を\
+            「ビジネス収益」として記載しております。
+            """
+        #expect(BreakdownExtractor.declaredSalesLabels(in: text) == ["ビジネス収益"])
+        #expect(
+            BreakdownExtractor.declaredSalesLabels(
+                in: "一般企業の売上高に代えて、経常収益を記載しております。詳細は「注記」を記載。") == [])
+    }
+
     @Test func returnsNilWhenTablesAreEmpty() async {
         let (snapshot, audit) = await SegmentInfoLLMNormalizer.normalize(
             ExtractedBreakdown(method: "xbrl_facts", tables: [], facts: []),

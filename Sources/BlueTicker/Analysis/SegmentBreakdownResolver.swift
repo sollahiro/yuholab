@@ -101,7 +101,10 @@ enum SegmentBreakdownResolver {
                     scoped, consolidatedSales: consolidatedSales, decider: infoDecider,
                     fiscalYearEnd: fiscalYearEnd, docID: docID,
                     salesDenominatorTag: denominatorTag,
-                    publishedAxis: breakdownAxisSegment)
+                    publishedAxis: breakdownAxisSegment,
+                    declaredSalesLabel: xbrlDir.flatMap {
+                        BreakdownExtractor.declaredSegmentSalesLabel(xbrlDir: $0)
+                    })
                 if let snapshot, BusinessBreakdownResolver.hasUsableSegmentRows(snapshot) {
                     let published = BreakdownNormalizer.publishingAsSegment(snapshot)
                     return (

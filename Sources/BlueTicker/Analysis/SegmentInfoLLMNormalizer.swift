@@ -85,7 +85,8 @@ enum SegmentInfoLLMNormalizer {
         fiscalYearEnd: String?,
         docID: String,
         salesDenominatorTag: String? = nil,
-        publishedAxis: String = breakdownAxisProductService
+        publishedAxis: String = breakdownAxisProductService,
+        declaredSalesLabel: String? = nil
     ) async -> (snapshot: BreakdownSnapshot?, audit: LLMBreakdownAudit?) {
         // `segment` 軸は「報告セグメントごとの売上高、利益又は損失、資産その他の項目」の表だけを使う。
         // 主要な顧客・製品別・減損損失・地域別など関連情報の表は、ここで外す（以降の全表走査にも入れない）。
@@ -140,7 +141,7 @@ enum SegmentInfoLLMNormalizer {
         let columnChoice = JevChoiceAggregate.columnChoice(from: columnAggregate)
         let filledMetrics = choiceByFillingMetricRows(
             column: columnChoice, metricRows: metricRows, fiscalYearEnd: fiscalYearEnd)
-        let choice = SegmentInfoChoice(
+        var choice = SegmentInfoChoice(
             column: columnChoice,
             salesRow: consensusMetricRow(choiceSamples.map(\.salesRow)) ?? filledMetrics.salesRow,
             profitRow: consensusMetricRow(choiceSamples.map(\.profitRow)) ?? filledMetrics.profitRow)
@@ -173,6 +174,18 @@ enum SegmentInfoLLMNormalizer {
         guard let selectedColumn = columns.first(where: { $0.key == resolved.key }),
               let selectedTable = parsed.first(where: { $0.tableIndex == selectedColumn.tableIndex })
         else { return (nil, audit) }
+        // 注記が「売上高に代えて、…を「X」として記載」と言う書類は、X の行が売上の行（8304 のビジネス収益）。
+        // Jev の回答や優先語では決めない。
+        if let declared = declaredSalesRow(
+            label: declaredSalesLabel, rows: candidateMetricRows(in: selectedTable))
+        {
+            choice.salesRow = RevenueRecognitionColumnChoice(
+                selected: declared.key, confidence: choice.column.confidence, pNone: 0,
+                probabilities: [:], model: choice.column.model,
+                options: choice.salesRow?.options ?? [])
+            audit.notes += " sales_row_declared=\(declared.key)"
+            notes = audit.notes
+        }
         var column = selectedColumn
         var table = selectedTable
         let assembled = assembleRowsRecoveringOtherTables(
@@ -361,6 +374,16 @@ enum SegmentInfoLLMNormalizer {
                 tableIndex: table.tableIndex, row: index, label: label))
         }
         return rows
+    }
+
+    /// 注記が売上の名前として書いた `label` と同じ行名の行。1 つに決まらないときは nil。
+    static func declaredSalesRow(
+        label: String?, rows: [SegmentInfoMetricRow]
+    ) -> SegmentInfoMetricRow? {
+        guard let label else { return nil }
+        let wanted = RevenueRecognitionCandidates.compactCell(label)
+        let hits = rows.filter { RevenueRecognitionCandidates.compactCell($0.label) == wanted }
+        return hits.count == 1 ? hits.first : nil
     }
 
     static func preferredSalesRow(
