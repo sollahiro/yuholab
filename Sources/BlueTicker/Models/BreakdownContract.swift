@@ -548,9 +548,12 @@ public let breakdownNotApplicableNotFound = "not_found"
 public let breakdownNotApplicableDomesticDominant90pct = "domestic_dominant_90pct"
 /// geography 軸: 本邦以外の外部顧客への売上高が無い（国内のみ）。判定は上と同じ。
 public let breakdownNotApplicableNoOverseasSales = "no_overseas_sales"
+/// geography 軸: 顧客の地域別に売上・収益を把握することが困難なため、地域ごとの記載をしていない
+/// （銀行。8304 あおぞら銀行「顧客の地域別に把握することが困難なため、地域毎の経常収益は記載しておりません」）。
+public let breakdownNotApplicableRegionNotDisclosed = "region_not_disclosed"
 
 /// not_applicable 行のうち、決定的判定のため `needs_review=false` にする reason か。
-/// E/F（product_service）と geography の正当欠測（`not_found` / `domestic_dominant_90pct` / `no_overseas_sales`）が該当。`unknown` は
+/// E/F（product_service）と geography の正当欠測（`not_found` / `domestic_dominant_90pct` / `no_overseas_sales` / `region_not_disclosed`）が該当。`unknown` は
 /// `needs_review=true` で残すが、決定論のため再計算は `cache_version` バンプ（または行削除）。
 /// LLM 失敗の `needs_review=true` だけが通常巡回の再処理キューに載る。
 public func isDeterministicBreakdownNotApplicableReason(_ reason: String) -> Bool {
@@ -559,6 +562,7 @@ public func isDeterministicBreakdownNotApplicableReason(_ reason: String) -> Boo
         || reason == breakdownNotApplicableNotFound
         || reason == breakdownNotApplicableDomesticDominant90pct
         || reason == breakdownNotApplicableNoOverseasSales
+        || reason == breakdownNotApplicableRegionNotDisclosed
 }
 
 /// breakdown read（REST/MCP）が適用する最低スキーマバージョン番号（軸別 `…-vN` の N）。

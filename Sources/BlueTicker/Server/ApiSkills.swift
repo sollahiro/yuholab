@@ -409,9 +409,10 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 （denominator / denominator_tag。table_total は表の合計、row_sum は地域の和）、assets_metric は
                 property_plant_equipment（有形固定資産）/ noncurrent_assets（IFRS の非流動資産）です。開示が無ければキーを出しません。
                 内訳が取得できない場合は 404 とともに reason が返ることがあります（reason 無しの 404 は単に未取り込み）。
-                公開 reason は domestic_dominant_90pct / no_overseas_sales / not_found / unknown のみ。
+                公開 reason は domestic_dominant_90pct / no_overseas_sales / region_not_disclosed / not_found / unknown のみ。
                 axis=geography: domestic_dominant_90pct（本邦の外部顧客への売上高が連結売上高の90%超のため省略。国内中心）、
                 no_overseas_sales（本邦以外の外部顧客への売上高が無い。国内のみ）、
+                region_not_disclosed（顧客の地域別に売上・収益を把握することが困難なため記載していない。銀行）、
                 not_found（地域別情報の開示が無く、上の省略文も無い）、unknown（抽出失敗・要再調査）。
                 決定論軸: not_found（セグメント別内訳が非開示）。
                 axis=interest_bearing_debt: not_found（有利子負債の開示が無い）、

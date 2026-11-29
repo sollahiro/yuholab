@@ -209,6 +209,16 @@ import Testing
         ])
     }
 
+    /// 銀行: 顧客の地域別に収益を把握できず記載しない。有形固定資産の90%省略文だけでは売上の理由にしない。
+    /// source: code=8304 doc_id=S100TV01 field=geography.segment_note
+    @Test func regionNotTrackableIsRegionNotDisclosed() {
+        let revenue = "資金運用収益、有価証券の売却益等及びデリバティブ取引関連収益等については、顧客の地域別に把握することが困難なため、地域毎の経常収益は記載しておりません。"
+        let ppe = "本邦に所在している有形固定資産の金額が連結貸借対照表の有形固定資産の金額の90％を超えるため、記載を省略しております。"
+        #expect(classify([revenue, ppe]) == breakdownNotApplicableRegionNotDisclosed)
+        #expect(classify([ppe]) == nil)
+        #expect(isDeterministicBreakdownNotApplicableReason(breakdownNotApplicableRegionNotDisclosed))
+    }
+
     @Test func newReasonsAreDeterministic() {
         #expect(isDeterministicBreakdownNotApplicableReason(breakdownNotApplicableDomesticDominant90pct))
         #expect(isDeterministicBreakdownNotApplicableReason(breakdownNotApplicableNoOverseasSales))

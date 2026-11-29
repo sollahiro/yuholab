@@ -968,6 +968,10 @@ enum BreakdownExtractor {
     /// 省略の語を必須にし、事業の説明（「国内売上が大部分を占めている」）だけの文は拾わない。
     private static let geographyDomesticMajorityPattern = try! NSRegularExpression(
         pattern: "(本邦(?!以外)|日本(?!以外)|国内(?!外))[^。]{0,40}(売上|収益|収入)[^。]{0,60}(大部分|大半|ほぼすべて|ほぼ全て)を占め[^。]{0,40}省略")
+    /// 顧客の地域別に売上・収益を把握できないため地域ごとの記載をしない（銀行。8304）。
+    /// 売上・収益の語と「記載しない」を必須にし、有形固定資産だけの省略文は拾わない。
+    private static let geographyNotTrackableByRegionPattern = try! NSRegularExpression(
+        pattern: "地域(別|毎|ごと)に把握[^。]{0,12}困難[^。]{0,60}(売上|収益|収入)[^。]{0,30}記載(しておりません|していません|しない|を省略|は省略)")
     /// 海外売上なし（「本邦以外の外部顧客への売上高がないため」「外部顧客への売上高は全て本邦」等）。
     private static let geographyNoOverseasSalesPatterns: [NSRegularExpression] = [
         "(本邦以外|日本以外|海外|国外)[^。]{0,40}(売上|収益|収入)[^。]{0,20}(が|は)(ない|無い|なく|ありません|存在しない|存在しません|ございません)",
@@ -1071,6 +1075,7 @@ enum BreakdownExtractor {
     static func geographyOmissionTakesPriority(overSameAs reason: String) -> Bool {
         reason == breakdownNotApplicableDomesticDominant90pct
             || reason == breakdownNotApplicableNoOverseasSales
+            || reason == breakdownNotApplicableRegionNotDisclosed
     }
 
     /// 省略理由を文だけから分類する（テスト可能な純関数）。海外売上なしを 90% 超より優先する。
@@ -1092,6 +1097,9 @@ enum BreakdownExtractor {
             matches(geographyDomesticDominantPattern, $0) || matches(geographyDomesticMajorityPattern, $0)
         }) {
             return breakdownNotApplicableDomesticDominant90pct
+        }
+        if normalized.contains(where: { matches(geographyNotTrackableByRegionPattern, $0) }) {
+            return breakdownNotApplicableRegionNotDisclosed
         }
         return nil
     }
@@ -3807,6 +3815,39 @@ extension BreakdownExtractor {
     }
 
     static let segmentNoteOverviewTextLimit = 6000
+
+    /// セグメント注記が「売上高に代えて、…を「X」として記載」と書いた X。無いとき・複数の名前があるときは nil。
+    static func declaredSegmentSalesLabel(xbrlDir: URL) -> String? {
+        let tags = Xbrl.businessSegmentTextBlockTags.union(Xbrl.businessSegmentEtcTextBlockTags)
+            .union(Xbrl.businessSegmentMixedTextBlockTags)
+        var labels = Set<String>()
+        for root in XBRLUtils.xbrlSearchRoots(in: xbrlDir) {
+            for file in XBRLUtils.findXbrlFiles(in: root) {
+                guard let data = try? Data(contentsOf: file) else { continue }
+                let collector = TextBlockSAXCollector(targetTags: tags)
+                let parser = XMLParser(data: data)
+                parser.delegate = collector
+                parser.parse()
+                for block in collector.blocks {
+                    labels.formUnion(declaredSalesLabels(
+                        in: DescriptionOfBusinessExtractor.htmlToText(block.content)))
+                }
+            }
+        }
+        return labels.count == 1 ? labels.first : nil
+    }
+
+    /// 本文中の「売上高に代えて、…「X」(として／を)記載」の X。1 文の中だけで対応を取る。
+    static func declaredSalesLabels(in text: String) -> Set<String> {
+        let compact = text.filter { !$0.isWhitespace }
+        guard let pattern = try? NSRegularExpression(
+            pattern: "売上高に代えて[^。]{0,120}?「([^」。]{1,30})」(?:として|を)記載")
+        else { return [] }
+        let source = compact as NSString
+        return Set(
+            pattern.matches(in: compact, range: NSRange(location: 0, length: source.length))
+                .map { source.substring(with: $0.range(at: 1)) })
+    }
 
     /// 表のうち、数字のセルが半分以上のもの（金額・構成の表）を除く。文字が中心の表は残す。
     static func textOnlyTables(_ html: String) -> String {
