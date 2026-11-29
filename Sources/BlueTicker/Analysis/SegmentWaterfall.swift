@@ -15,8 +15,13 @@ public enum SegmentWaterfall {
         limit: Int = Api.financialsYearsDefault
     ) -> [String: Any] {
         let newestFirst = years.sorted { $0.fyEnd > $1.fyEnd }
-        // 移り先の判定の行は、年のつなぎ（prior / line_cut / 系列）には混ぜない。
-        let successors = transitions.filter { $0.decision == segmentTransitionDecisionSuccessor }
+        // 移り先の判定の行は、年のつなぎ（prior / line_cut / 系列）には混ぜない。決められない行は渡さない。
+        let successors = transitions.filter {
+            segmentTransitionSuccessorDecisions.contains($0.decision)
+                && $0.decision != segmentTransitionDecisionSuccessorReview
+                && $0.decision != segmentTransitionDecisionAxisReview
+                && $0.decision != segmentTransitionDecisionAxisSame
+        }
         let transitions = transitions.filter { !segmentTransitionSuccessorDecisions.contains($0.decision) }
         let selected = selectYears(
             newestFirst, key: key, fiscalYear: fiscalYear, limit: limit, transitions: transitions)
@@ -97,8 +102,23 @@ public enum SegmentWaterfall {
         if !reorgGroups.isEmpty {
             object[segmentWaterfallReorgsKey] = reorgGroups.map(\.json)
         }
-        let links = reorgLinks(
-            groups: reorgGroups, previous: previous?.payload, payload: payload, successors: successors)
+        // 区分の切り方が変わった年は、旧区分と新区分を結ばない（名称が似ていても別の切り方）。
+        let axisChanged = successors.contains { $0.decision == segmentTransitionDecisionAxisChanged }
+        if axisChanged, seriesKeys == nil, !reorgGroups.isEmpty {
+            object[segmentWaterfallAxisChangedKey] = true
+        }
+        let ended = Set(
+            successors.filter { $0.decision == segmentTransitionDecisionSuccessorNone }.compactMap(\.oldKey)
+        ).intersection(reorgGroups.flatMap(\.fromKeys)).sorted()
+        if !ended.isEmpty {
+            object[segmentWaterfallReorgEndedKey] = ended.map { ["from": $0] }
+        }
+        let links =
+            axisChanged
+            ? []
+            : reorgLinks(
+                groups: reorgGroups, previous: previous?.payload, payload: payload,
+                successors: successors)
         if !links.isEmpty {
             object[segmentWaterfallReorgLinksKey] = links.map {
                 ["from": $0.fromKey, "to": $0.toKey, "basis": $0.basis]

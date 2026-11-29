@@ -62,9 +62,24 @@ import Testing
 /// 旧区分の名称 → 段階ごとの答え（新区分の名称、または cannot_decide）。
 private actor ReorgAnswers: SegmentReorgDeciding {
     private let answers: [String: [String: String]]
+    /// 段階ごとの「区分の切り方」の答え（axis_changed / same_axis / 未指定は cannot_decide）。
+    private let axis: [String: String]
     private(set) var asked: [[String]] = []
+    private(set) var axisAsked = 0
 
-    init(answers: [String: [String: String]]) { self.answers = answers }
+    init(answers: [String: [String: String]], axis: [String: String] = [:]) {
+        self.answers = answers
+        self.axis = axis
+    }
+
+    func chooseAxis(
+        _ pair: SegmentReorgPair, options: [String], model: String
+    ) async -> JevChoiceAggregate.Sample {
+        axisAsked += 1
+        return JevChoiceAggregate.Sample(
+            selected: axis[model] ?? SegmentReorgJev.cannotDecide, probability: 0.99,
+            options: options, model: model)
+    }
 
     func chooseDestination(
         _ pair: SegmentReorgPair, options: [String], model: String
@@ -74,7 +89,11 @@ private actor ReorgAnswers: SegmentReorgDeciding {
         if label == "FAIL" {
             return JevChoiceAggregate.Sample(selected: nil, probability: nil, options: options, model: model)
         }
-        let selected = pair.currentNew.first { $0.label == label }?.key ?? SegmentReorgJev.cannotDecide
+        // "DIVEST" は売却・廃止の答え。
+        let selected =
+            label == "DIVEST"
+            ? SegmentReorgJev.divested
+            : pair.currentNew.first { $0.label == label }?.key ?? SegmentReorgJev.cannotDecide
         return JevChoiceAggregate.Sample(
             selected: selected, probability: 0.99, options: options, model: model)
     }
@@ -157,6 +176,93 @@ private actor ReorgAnswers: SegmentReorgDeciding {
             question, previousFilingText: "前", currentFilingText: "当", decider: decider)
         #expect(verdicts.map(\.oldKey) == ["BIZ", "SHOP0"])
         #expect(verdicts.first?.newKey == "SHOP")
+    }
+
+    @Test func divestedIsStoredAsNoSuccessorUnlessAmountsShowTheBusinessRemains() async throws {
+        var question = try #require(
+            SegmentWaterfall.reorgQuestion(
+                fyEnd: "2025-08-31", previous: ("2024-08-31", "A", old), payload: new, transitions: []))
+        let first = Api.openrouterReorgModels[0]
+        let decider = ReorgAnswers(answers: ["通信事業": [first: "DIVEST"]])
+        question.old = question.old.filter { $0.key == "TEL" }
+        let divested = await SegmentReorgJev.judge(
+            question, previousFilingText: "前", currentFilingText: "当", decider: decider)
+        #expect(divested == [
+            SegmentReorgVerdict(oldKey: "TEL", newKey: nil, decision: segmentTransitionDecisionSuccessorNone)
+        ])
+        // 新区分の前年（組替後）の売上の合計が旧区分の合計と同じなら、事業は残っているので売却とは採らない。
+        var retained = question
+        retained.new = retained.new.map {
+            var segment = $0
+            segment.priorSales = 220.0 / Double(retained.new.count)
+            return segment
+        }
+        let contradicted = await SegmentReorgJev.judge(
+            retained, previousFilingText: "前", currentFilingText: "当", decider: decider)
+        #expect(contradicted.map(\.decision) == [segmentTransitionDecisionSuccessorReview])
+    }
+
+    @Test func axisChangeIsAskedOncePerYearAndSkipsTheDestinationQuestions() async throws {
+        var question = try #require(
+            SegmentWaterfall.reorgQuestion(
+                fyEnd: "2025-08-31", previous: ("2024-08-31", "A", old), payload: new, transitions: []))
+        question.askAxis = true
+        let first = Api.openrouterReorgModels[0]
+        let changed = ReorgAnswers(answers: [:], axis: [first: SegmentReorgJev.axisChanged])
+        let verdicts = await SegmentReorgJev.judge(
+            question, previousFilingText: "前", currentFilingText: "当", decider: changed)
+        #expect(verdicts == [
+            SegmentReorgVerdict(
+                oldKey: segmentReorgAxisVerdictKey, newKey: nil,
+                decision: segmentTransitionDecisionAxisChanged)
+        ])
+        #expect(await changed.asked.isEmpty)
+        // 同じ切り方なら、旧区分の移り先も続けて聞く。
+        let same = ReorgAnswers(
+            answers: ["通信事業": [first: "金融事業"]], axis: [first: SegmentReorgJev.axisSame])
+        let continued = await SegmentReorgJev.judge(
+            question, previousFilingText: "前", currentFilingText: "当", decider: same)
+        #expect(continued.first?.decision == segmentTransitionDecisionAxisSame)
+        #expect(continued.count == 4)
+        // 聞かない年（判定済み）では、切り方を聞かない。
+        question.askAxis = false
+        let skipped = ReorgAnswers(answers: [:])
+        _ = await SegmentReorgJev.judge(
+            question, previousFilingText: "前", currentFilingText: "当", decider: skipped)
+        #expect(await skipped.axisAsked == 0)
+    }
+
+    @Test func axisChangedYearHasNoLinksAndEndedSegmentsAreListed() throws {
+        let years = [
+            (fyEnd: "2024-08-31", docID: "A", payload: old),
+            (fyEnd: "2025-08-31", docID: "B", payload: new),
+        ]
+        func year(_ transitions: [SegmentTransitionDraft]) throws -> [String: Any] {
+            let json = SegmentWaterfall.jsonObject(
+                code: "9418", metric: segmentWaterfallMetricExternalSales, years: years,
+                transitions: transitions)
+            return try #require((json["years"] as? [[String: Any]])?.first)
+        }
+        func draft(_ decision: String, _ from: String?, _ to: String?) -> SegmentTransitionDraft {
+            SegmentTransitionDraft(
+                oldKey: from, newKey: to, fyEnd: "2025-08-31", decision: decision,
+                basis: segmentTransitionBasisJev, matched: segmentTransitionMatchedReorg)
+        }
+        let ended = try year([draft(segmentTransitionDecisionSuccessorNone, "BIZ", nil)])
+        #expect((ended[segmentWaterfallReorgEndedKey] as? [[String: String]]) == [["from": "BIZ"]])
+        #expect(ended[segmentWaterfallAxisChangedKey] == nil)
+        let axis = try year([
+            draft(segmentTransitionDecisionAxisChanged, nil, nil),
+            draft(segmentTransitionDecisionSuccessor, "TEL", "FIN"),
+        ])
+        #expect(axis[segmentWaterfallAxisChangedKey] as? Bool == true)
+        #expect(axis[segmentWaterfallReorgLinksKey] == nil)
+        // 切り方が同じ・決められないの行は応答に出ない。
+        let same = try year([
+            draft(segmentTransitionDecisionAxisSame, nil, nil),
+            draft(segmentTransitionDecisionAxisReview, nil, nil),
+        ])
+        #expect(same[segmentWaterfallAxisChangedKey] == nil)
     }
 
     @Test func sameNamedOldSegmentIsNotAskedAndCandidatesIncludeUngroupedSegments() throws {

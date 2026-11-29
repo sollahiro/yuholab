@@ -60,18 +60,21 @@ private func writeSuccessors(
     _ verdicts: [SegmentReorgVerdict], code: String, fyEnd: String, db: Database
 ) async throws {
     for verdict in verdicts {
-        // 年のつなぎの行（同じ旧・新の組がありうる）と ID を分ける。
+        // 年のつなぎの行（同じ旧・新の組がありうる）と ID を分ける。再編年ごとの「区分の切り方」の行は旧区分キーを持たない。
+        let isAxis = verdict.oldKey == segmentReorgAxisVerdictKey
         let id = CompanySegmentTransition.compositeID(
-            code: code, fyEnd: fyEnd, oldKey: verdict.oldKey, newKey: nil)
-            + "#successor"
+            code: code, fyEnd: fyEnd, oldKey: isAxis ? nil : verdict.oldKey, newKey: nil)
+            + (isAxis ? "#axis" : "#successor")
         try await CompanySegmentTransition.find(id, on: db)?.delete(on: db)
         let model = CompanySegmentTransition(
-            code: code, fyEnd: fyEnd, oldKey: verdict.oldKey, newKey: verdict.newKey)
+            code: code, fyEnd: fyEnd, oldKey: isAxis ? nil : verdict.oldKey, newKey: verdict.newKey)
         model.id = id
         model.decision = verdict.decision
         model.basis = segmentTransitionBasisJev
         model.matched = segmentTransitionMatchedReorgCurrent
-        model.needsReview = verdict.decision == segmentTransitionDecisionSuccessorReview
+        model.needsReview =
+            verdict.decision == segmentTransitionDecisionSuccessorReview
+            || verdict.decision == segmentTransitionDecisionAxisReview
         try await model.create(on: db)
     }
 }
@@ -104,11 +107,29 @@ private func writeSegmentTransitions(
             let judged = Set(
                 stored.filter {
                     $0.decision == segmentTransitionDecisionSuccessor
+                        || $0.decision == segmentTransitionDecisionSuccessorNone
                         || ($0.decision == segmentTransitionDecisionSuccessorReview
                             && $0.matched == segmentTransitionMatchedReorgCurrent)
                 }.compactMap(\.oldKey))
             question.old = question.old.filter { !judged.contains($0.key) }
-            if !question.old.isEmpty {
+            // 再編年ごとの「区分の切り方」は、判定済み（変わった・同じ）なら聞き直さない。決められないは今の版だけ。
+            let axisDecisions: Set = [
+                segmentTransitionDecisionAxisChanged, segmentTransitionDecisionAxisSame,
+                segmentTransitionDecisionAxisReview,
+            ]
+            let axisRows = stored.filter { axisDecisions.contains($0.decision) }
+            let axisChanged = axisRows.contains { $0.decision == segmentTransitionDecisionAxisChanged }
+            let axisDone =
+                axisRows.contains {
+                    $0.decision == segmentTransitionDecisionAxisChanged
+                        || $0.decision == segmentTransitionDecisionAxisSame
+                        || ($0.decision == segmentTransitionDecisionAxisReview
+                            && $0.matched == segmentTransitionMatchedReorgCurrent)
+                }
+            question.askAxis = !axisDone
+            // 切り方が変わった年は、旧区分の移り先を聞かない。
+            if axisChanged { question.old = [] }
+            if !question.old.isEmpty || question.askAxis {
                 pending.append(
                     PendingReorg(
                         question: question, previousDocID: previous.docID, docID: current.docID))
