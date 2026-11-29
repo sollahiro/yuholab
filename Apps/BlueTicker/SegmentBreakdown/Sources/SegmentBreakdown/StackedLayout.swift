@@ -36,6 +36,22 @@ struct BreakdownReorgLink: Equatable {
     var toKey: String
 }
 
+/// 前の列の区分から今の列の区分へ引く帯（API の `reorg_flows[]`）。
+struct BreakdownFlow: Equatable {
+    enum Style: Equatable {
+        /// 続き・改称・移り先・統合や分割の組・吸収。棒の高さで結ぶ。
+        case solid
+        /// 前年の値が組み替えられた区分の続き。同じ形で薄く描く。
+        case restated
+        /// 主な移り先の無い分割の枝。太さは金額を表さない。
+        case split
+    }
+
+    var fromKey: String
+    var toKey: String
+    var style: Style
+}
+
 struct BreakdownColumnInput: Equatable {
     var label: String
     var items: [BreakdownItemInput]
@@ -43,6 +59,14 @@ struct BreakdownColumnInput: Equatable {
     var groups: [BreakdownReorgGroup] = []
     /// 前の列の区分の移り先。
     var links: [BreakdownReorgLink] = []
+    /// 前の列との間に引く帯。
+    var flows: [BreakdownFlow] = []
+    /// 前の列の区分のうち、この年の区分に移っていないもの（終了）。
+    var endedKeys: [String] = []
+    /// 前の列の区分のうち、主な移り先が無く分かれたもの。
+    var splitKeys: [String] = []
+    /// この年に区分の切り方を変えた（年ラベルの下に「切り方変更」を出す）。
+    var basisChanged = false
     /// この年に区分の再編があった（年ラベルの下に小さく「再編」を出す）。1 本に集約した再編も含む。
     var reorged: Bool = false
 
@@ -57,6 +81,10 @@ enum BreakdownMark: Equatable {
     case reorg
     case new
     case ended
+    /// サーバーが終了と判定した区分（文字を出す）。
+    case closed
+    /// 主な移り先が無く分かれた区分。
+    case split
     /// 報告セグメントが無い年（連結合計 1 本）。
     case single
     /// 地域別が取れていない年（その年の売上高 1 本。灰色）。
@@ -80,6 +108,24 @@ struct BreakdownBar: Equatable, Identifiable {
     var id: String { "\(column)|\(key)" }
 }
 
+/// 年と年の間の帯。座標は棒と同じ 0...1。左は前の列の棒の右端、右は次の列の棒の左端。
+struct BreakdownRibbon: Equatable, Identifiable {
+    var fromColumn: Int
+    var fromKey: String
+    var toKey: String
+    /// 行き先の系列の色。
+    var colorIndex: Int
+    var style: BreakdownFlow.Style
+    var leftX: Double
+    var rightX: Double
+    var leftTop: Double
+    var leftBottom: Double
+    var rightTop: Double
+    var rightBottom: Double
+
+    var id: String { "\(fromColumn)|\(fromKey)|\(toKey)" }
+}
+
 struct BreakdownSeries: Equatable, Identifiable {
     var id: String
     var label: String
@@ -98,6 +144,9 @@ struct BreakdownLayout: Equatable {
     var headroom: Double
     /// 各列で、前の列からの再編があったか。
     var columnReorged: [Bool] = []
+    /// 各列で、区分の切り方を変えたか。
+    var columnBasisChanged: [Bool] = []
+    var ribbons: [BreakdownRibbon] = []
 }
 
 /// 報告セグメントが無い年（単一セグメント）の棒のキー。系列の色は付けない。
@@ -112,6 +161,8 @@ enum StackedLayout {
     static let headroom = 0.12
     /// 系列の色の数（`BreakdownPalette` の色数と同じ）。1 列に最大 9 区分の会社がある。
     static let paletteSize = 12
+    /// 分割の枝の太さ（0...1。金額を表さない）。
+    static let splitRibbonHeight = 0.012
     /// 旧も新も複数の組で、旧区分の色をそろえる先（新区分の最大）が組の新区分の合計に占める割合の下限。
     static let regroupDominantShare = 0.75
 
@@ -238,7 +289,13 @@ enum StackedLayout {
         }
         // 移り先が分かる旧区分は、いちばん大きい移り先の色にそろえる。
         for k in stride(from: n - 1, through: 1, by: -1) {
-            let linksByFrom = Dictionary(grouping: columns[k].links, by: \.fromKey)
+            // 吸収された旧区分（行き先は帯だけが持つ）も、受け入れた区分の色にそろえる。
+            let linked = Set(columns[k].links.map(\.fromKey))
+            let current = Set(items[k].map(\.key))
+            let absorbed = columns[k].flows.filter {
+                $0.style == .solid && !linked.contains($0.fromKey) && !current.contains($0.fromKey)
+            }.map { BreakdownReorgLink(fromKey: $0.fromKey, toKey: $0.toKey) }
+            let linksByFrom = Dictionary(grouping: columns[k].links + absorbed, by: \.fromKey)
             for (fromKey, links) in linksByFrom.sorted(by: { $0.key < $1.key }) {
                 guard let source = seriesIDs[k - 1][fromKey], position[source] != -1 else { continue }
                 let targets = items[k].filter { item in links.contains { $0.toKey == item.key } }
@@ -317,6 +374,21 @@ enum StackedLayout {
             }
         }
 
+        // サーバーの帯・終了・分割がある区分は、その結果を印にする。
+        for k in 1..<n where !columns[k].isMissingYear && !columns[k - 1].isMissingYear {
+            let column = columns[k]
+            for flow in column.flows {
+                if marks[k - 1][flow.fromKey] == .ended || marks[k - 1][flow.fromKey] == .reorg {
+                    marks[k - 1][flow.fromKey] = BreakdownMark.none
+                }
+                if marks[k][flow.toKey] == .new || marks[k][flow.toKey] == .reorg {
+                    marks[k][flow.toKey] = BreakdownMark.none
+                }
+            }
+            for key in column.endedKeys { marks[k - 1][key] = .closed }
+            for key in column.splitKeys { marks[k - 1][key] = .split }
+        }
+
         // 5. 棒と、つなぎ。
         // 積み上げ順: 最新の列は大きい順に下から積む。古い列は、最新の序列に合わせる
         // （各行は「つながり先の位置」に積むので、当年で順位が逆転していてもよい）。
@@ -353,6 +425,20 @@ enum StackedLayout {
                         targets.append(index)
                     }
                 }
+                let flows = columns[after].flows.filter { $0.fromKey == item.key }
+                if targets.isEmpty {
+                    for (index, candidate) in next.enumerated() where flows.contains(where: { $0.toKey == candidate.key }) {
+                        targets.append(index)
+                    }
+                }
+                // 分かれた区分は、行き先の並びの中ほどに積む（枝の交差を減らす）。
+                let branches = next.indices.filter { index in
+                    flows.contains { $0.style == .split && $0.toKey == next[index].key }
+                }
+                if !branches.isEmpty {
+                    slot[item.key] = Double(branches.reduce(0, +)) / Double(branches.count) + own
+                    continue
+                }
                 // 前年と結べない（break）行も、同じキーの行が次の列にあれば、その位置に積む。
                 if targets.isEmpty, let same = next.firstIndex(where: { $0.key == item.key }) { targets.append(same) }
                 slot[item.key] = targets.min().map { Double($0) + own } ?? Double(next.count) + own
@@ -384,13 +470,64 @@ enum StackedLayout {
             bars.append(column)
         }
 
-        // 再編の組（split / merge / regroup）は帯を引かない。積み上げ順だけで位置をそろえる
+        // 帯はサーバーが引いてよいと返した組（`flows`）だけ。位置は積み上げ順でもそろえる
         // （対応が決まる組は隣り合わせに積み、regroup は関連付けない）。
 
         return BreakdownLayout(
             columnLabels: columns.map(\.label), columnTotals: totals, columnCenters: centers,
             bars: bars, series: series, headroom: headroom,
-            columnReorged: columns.map(\.reorged))
+            columnReorged: columns.map(\.reorged), columnBasisChanged: columns.map(\.basisChanged),
+            ribbons: ribbons(columns: columns, bars: bars))
+    }
+
+    /// 隣り合う列の帯。1 本だけなら棒の高さ全体で結ぶ。同じ棒から出る（入る）帯が複数あれば、相手の棒の値の
+    /// 比で端を上下に分ける（相手の位置の順）。分割の枝は、棒の中央どうしを同じ太さで結ぶ。
+    private static func ribbons(columns: [BreakdownColumnInput], bars: [[BreakdownBar]]) -> [BreakdownRibbon] {
+        var result: [BreakdownRibbon] = []
+        for k in 1..<max(columns.count, 1) {
+            let left = Dictionary(bars[k - 1].map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+            let right = Dictionary(bars[k].map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+            let flows = columns[k].flows.filter { left[$0.fromKey] != nil && right[$0.toKey] != nil }
+            let full = flows.filter { $0.style != .split }
+            /// `bar` の端のうち、`other` との帯が使う範囲（上、下）。
+            func span(_ bar: BreakdownBar, others: [BreakdownBar], other: BreakdownBar) -> (Double, Double) {
+                let ordered = others.sorted { ($0.y, $0.key) < ($1.y, $1.key) }
+                let total = ordered.reduce(0) { $0 + $1.value }
+                var top = bar.y
+                for candidate in ordered {
+                    let height = total > 0 ? bar.height * candidate.value / total : 0
+                    if candidate.key == other.key { return (top, top + height) }
+                    top += height
+                }
+                return (bar.y, bar.y + bar.height)
+            }
+            for flow in flows {
+                guard let from = left[flow.fromKey], let to = right[flow.toKey] else { continue }
+                let start: (Double, Double)
+                let end: (Double, Double)
+                if flow.style == .split {
+                    func middle(_ bar: BreakdownBar) -> (Double, Double) {
+                        let center = bar.y + bar.height / 2
+                        return (center - splitRibbonHeight / 2, center + splitRibbonHeight / 2)
+                    }
+                    start = middle(from)
+                    end = middle(to)
+                } else {
+                    start = span(
+                        from, others: full.filter { $0.fromKey == flow.fromKey }.compactMap { right[$0.toKey] },
+                        other: to)
+                    end = span(
+                        to, others: full.filter { $0.toKey == flow.toKey }.compactMap { left[$0.fromKey] },
+                        other: from)
+                }
+                result.append(
+                    BreakdownRibbon(
+                        fromColumn: k - 1, fromKey: flow.fromKey, toKey: flow.toKey, colorIndex: to.colorIndex,
+                        style: flow.style, leftX: from.x + from.width, rightX: to.x,
+                        leftTop: start.0, leftBottom: start.1, rightTop: end.0, rightBottom: end.1))
+            }
+        }
+        return result
     }
 
     /// `clusters` の各組を、先頭の行の位置に寄せて連続させる。

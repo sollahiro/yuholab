@@ -34,7 +34,26 @@ enum BreakdownBuilder {
                     || (year.lineCut == true && items.contains { $0.link == .none }))
             return BreakdownColumnInput(
                 label: columnLabel(year), items: items, groups: index == 0 ? [] : groups(year),
-                links: index == 0 ? [] : links(year), reorged: reorged)
+                links: index == 0 ? [] : links(year),
+                flows: index == 0 ? [] : flows(year),
+                endedKeys: index == 0 ? [] : (year.reorgEnds ?? []).compactMap(\.from),
+                splitKeys: index == 0 ? [] : (year.reorgSplits ?? []).compactMap(\.from),
+                basisChanged: index > 0 && year.reorgBasisChanged == true, reorged: reorged)
+        }
+    }
+
+    /// API の `reorg_flows[]`。知らない種類は引かない。
+    private static func flows(_ year: SegmentWaterfallResponse.Year) -> [BreakdownFlow] {
+        (year.reorgFlows ?? []).compactMap { flow in
+            guard let from = flow.from, let to = flow.to else { return nil }
+            let style: BreakdownFlow.Style
+            switch flow.kind {
+            case "continue", "rename", "successor", "group", "absorbed": style = .solid
+            case "restated": style = .restated
+            case "split": style = .split
+            default: return nil
+            }
+            return BreakdownFlow(fromKey: from, toKey: to, style: style)
         }
     }
 
@@ -148,6 +167,7 @@ enum BreakdownBuilder {
             let memberKeys = Set(members.map(\.key))
             cols[level].items.removeAll { memberKeys.contains($0.key) }
             cols[level].items.append(merged)
+            remapFlows(&cols, at: level, from: memberKeys, to: mergedKey)
             // 1 つ新しい列の行から、できた行へつなぎ直す。
             for index in cols[upperLevel].items.indices where cols[upperLevel].items[index].key == upperKey {
                 cols[upperLevel].items[index].link = .connect(mergedKey)
@@ -158,6 +178,32 @@ enum BreakdownBuilder {
             upperLevel = level
             level -= 1
         }
+    }
+
+    /// 1 本にまとめた行の帯は、まとめた行のキーに付け替える（同じ組になった帯は 1 本）。
+    private static func remapFlows(
+        _ cols: inout [BreakdownColumnInput], at level: Int, from keys: Set<String>, to merged: String
+    ) {
+        func unique(_ flows: [BreakdownFlow]) -> [BreakdownFlow] {
+            var seen: Set<String> = []
+            return flows.filter { seen.insert($0.fromKey + "\u{1F}" + $0.toKey).inserted }
+        }
+        cols[level].flows = unique(
+            cols[level].flows.map { flow in
+                var flow = flow
+                if keys.contains(flow.toKey) { flow.toKey = merged }
+                return flow
+            })
+        guard level + 1 < cols.count else { return }
+        cols[level + 1].flows = unique(
+            cols[level + 1].flows.map { flow in
+                var flow = flow
+                if keys.contains(flow.fromKey) { flow.fromKey = merged }
+                return flow
+            })
+        // まとめた行に含まれる終了・分割は、まとめた行の印にはしない。
+        cols[level + 1].endedKeys.removeAll { keys.contains($0) }
+        cols[level + 1].splitKeys.removeAll { keys.contains($0) }
     }
 
     private static func connectSource(_ link: BreakdownLink) -> String? {

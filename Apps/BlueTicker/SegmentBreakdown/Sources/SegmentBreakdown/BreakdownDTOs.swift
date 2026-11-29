@@ -17,6 +17,14 @@ struct SegmentWaterfallResponse: Codable {
         var reorgs: [Reorg]?
         /// 複数対複数の再編の旧区分 → 新区分の組。古いサーバーには無い。
         var reorgLinks: [ReorgLink]?
+        /// 前年と当年の間に帯を引いてよい旧区分 → 新区分の組。古いサーバーには無い（帯は引かない）。
+        var reorgFlows: [Flow]?
+        /// 当年の区分に移っていない旧区分（終了）。
+        var reorgEnds: [ReorgEnd]?
+        /// 主な移り先が無く分かれた旧区分。
+        var reorgSplits: [ReorgSplit]?
+        /// 区分の切り方（事業別・地域別など）を変えた年だけ true。
+        var reorgBasisChanged: Bool?
         /// 連結合計。報告セグメントの無い年（単一セグメント）でも、あれば返る。
         var consolidated: Consolidated?
 
@@ -27,7 +35,26 @@ struct SegmentWaterfallResponse: Codable {
             case lineCut = "line_cut"
             case segments, reorgs, consolidated
             case reorgLinks = "reorg_links"
+            case reorgFlows = "reorg_flows"
+            case reorgEnds = "reorg_ends"
+            case reorgSplits = "reorg_splits"
+            case reorgBasisChanged = "reorg_basis_changed"
         }
+    }
+
+    /// `kind` は continue / rename / restated / successor / split / group / absorbed。
+    struct Flow: Codable {
+        var from: String?
+        var to: String?
+        var kind: String?
+    }
+
+    struct ReorgEnd: Codable {
+        var from: String?
+    }
+
+    struct ReorgSplit: Codable {
+        var from: String?
     }
 
     struct Consolidated: Codable {

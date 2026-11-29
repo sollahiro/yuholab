@@ -395,6 +395,14 @@ enum BreakdownPalette {
         Color(red: 0.78, green: 0.88, blue: 0.20),
     ]
 
+    static func ribbonOpacity(_ style: BreakdownFlow.Style) -> Double {
+        switch style {
+        case .solid: return 0.28
+        case .restated: return 0.14
+        case .split: return 0.55
+        }
+    }
+
     /// 負の番号（単一セグメントの棒）は系列の色を持たず、中立色。
     static func color(_ index: Int) -> Color {
         index < 0 ? Theme.textMuted.opacity(0.55) : colors[index % colors.count]
@@ -405,7 +413,10 @@ enum BreakdownPalette {
         case .none: return nil
         case .reorg: return "再編"
         // 「新規」「終了」は断定しない（地域名の表記ゆれや再編で出がち）ので棒の中には出さない。
+        // サーバーが終了・分割と判定した区分だけ文字を出す。
         case .new, .ended: return nil
+        case .closed: return "終了"
+        case .split: return "分割"
         case .single: return "単一"
         case .missing: return "未取得"
         }
@@ -431,7 +442,7 @@ enum BreakdownFormat {
     }
 }
 
-/// 年次の積み上げ棒。棒と、年の間のつなぎ（connect）と、棒の中の印（再編・新規・終了）を `Canvas` で描く。
+/// 年次の積み上げ棒。棒と、年の間の帯（サーバーの `reorg_flows`）と、棒の中の印（再編・終了・分割）を `Canvas` で描く。
 /// 配置は `StackedLayout`（`swift test` 済み）が決める。0 の線は太く明るくする。
 private struct StackedBarChart: View {
     var layout: BreakdownLayout
@@ -472,12 +483,36 @@ private struct StackedBarChart: View {
                 }
             }
 
+            // 年の間の帯（棒の下に描く）。組み替えられた区分は薄く、分割の枝は細く濃いめに。
+            for ribbon in layout.ribbons {
+                var path = Path()
+                let midX = (x(ribbon.leftX) + x(ribbon.rightX)) / 2
+                path.move(to: CGPoint(x: x(ribbon.leftX), y: y(ribbon.leftTop)))
+                path.addCurve(
+                    to: CGPoint(x: x(ribbon.rightX), y: y(ribbon.rightTop)),
+                    control1: CGPoint(x: midX, y: y(ribbon.leftTop)),
+                    control2: CGPoint(x: midX, y: y(ribbon.rightTop)))
+                path.addLine(to: CGPoint(x: x(ribbon.rightX), y: y(ribbon.rightBottom)))
+                path.addCurve(
+                    to: CGPoint(x: x(ribbon.leftX), y: y(ribbon.leftBottom)),
+                    control1: CGPoint(x: midX, y: y(ribbon.rightBottom)),
+                    control2: CGPoint(x: midX, y: y(ribbon.leftBottom)))
+                path.closeSubpath()
+                context.fill(
+                    path,
+                    with: .color(
+                        BreakdownPalette.color(ribbon.colorIndex)
+                            .opacity(BreakdownPalette.ribbonOpacity(ribbon.style))))
+            }
+
             for column in layout.bars {
                 for bar in column {
                     let rect = CGRect(x: x(bar.x), y: y(bar.y), width: w(bar.width), height: y(bar.height))
                     context.fill(Path(rect), with: .color(BreakdownPalette.color(bar.colorIndex)))
                     context.stroke(Path(rect), with: .color(Theme.card), lineWidth: 1.5)
-                    if let text = BreakdownPalette.markText(bar.mark), rect.height >= 14 {
+                    // 終了・分割はサーバーの判定なので、低めの棒でも文字を出す。
+                    let minimum: CGFloat = bar.mark == .closed || bar.mark == .split ? 11 : 14
+                    if let text = BreakdownPalette.markText(bar.mark), rect.height >= minimum {
                         let label = context.resolve(
                             Text(text).font(.system(size: 10, weight: .bold)).foregroundStyle(Color.black.opacity(0.78)))
                         context.draw(label, at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
@@ -497,9 +532,10 @@ private struct StackedBarChart: View {
                         Text(layout.columnLabels[index]).font(.caption2).foregroundStyle(Theme.textMuted)),
                     at: CGPoint(x: x(center), y: plotHeight + baseLabelBand / 2 + 2), anchor: .center)
                 if index < layout.columnReorged.count, layout.columnReorged[index] {
+                    let changed = index < layout.columnBasisChanged.count && layout.columnBasisChanged[index]
                     context.draw(
                         context.resolve(
-                            Text("再編").font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.textMuted.opacity(0.8))),
+                            Text(changed ? "切り方変更" : "再編").font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.textMuted.opacity(0.8))),
                         at: CGPoint(x: x(center), y: plotHeight + baseLabelBand + 6), anchor: .center)
                 }
                 let top = layout.bars[index].map(\.y).min() ?? 1

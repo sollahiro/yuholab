@@ -554,6 +554,28 @@ public enum SegmentWaterfall {
         return (year.gone, only.key)
     }
 
+    /// キーが変わっても区分名が同じ旧 → 新の組。名前は記号と全角半角の違いを無視して比べ、消えた旧区分と
+    /// 現れた新区分で 1 対 1 のときだけ。当年の有報に前年の値がある区分に限る（中身を確かめられる）。
+    private static func sameNamePairs(
+        old: [String: BreakdownRowPayload], new: [String: BreakdownRowPayload]
+    ) -> [(from: String, to: String)] {
+        func named(_ rows: [String: BreakdownRowPayload], excluding other: [String: BreakdownRowPayload])
+            -> [String: [String]]
+        {
+            Dictionary(grouping: rows.keys.filter { other[$0] == nil }.sorted()) {
+                normalizedSegmentLabel(rows[$0]?.label ?? "")
+            }
+        }
+        let gone = named(old, excluding: new)
+        let added = named(new, excluding: old)
+        return gone.keys.sorted().compactMap { name in
+            guard !name.isEmpty, let from = gone[name], let to = added[name], from.count == 1,
+                to.count == 1, new[to[0]]?.priorYearExternalSales != nil
+            else { return nil }
+            return (from[0], to[0])
+        }
+    }
+
     /// 年と年の間に帯を引いてよい組（`basis` に帯の種類を入れる）。旧→新の同じ組は 1 つ。
     /// - 同じ区分の続き（同じキー・改称）を入れる。前年の値が組み替えられた区分は restated。ただし再編の組がある年は、
     ///   当年の有報の前年の値が無い区分の続きは入れない（中身が同じか確かめられない）。
@@ -562,7 +584,8 @@ public enum SegmentWaterfall {
     /// - 判定の無い merge / split / replace の組は、旧の合計と当年の有報の前年の合計が合うときだけ入れる。
     ///   組の旧区分に、組の外へ移る判定・終了・決められないがあれば、その組は入れない。
     /// - 消えた旧区分を残る 1 区分が受け入れた年（`deterministicAbsorption`）は absorbed。
-    /// - 名称の一致だけの対応と regroup の組は入れない。
+    /// - 消えた旧区分と現れた新区分の名前が 1 対 1 で同じで、当年の有報に前年の値があれば、改称か組み替えの帯。
+    /// - 名称の一部の一致だけの対応（`reorg_links` の name）と regroup の組は入れない。
     /// - 両端のどちらかの外部売上が無い・0 の組は入れない（棒が無い区分に帯は引けない）。
     static func reorgFlows(
         fyEnd: String,
@@ -599,21 +622,32 @@ public enum SegmentWaterfall {
             let restated = new[key].map { isRestated(row: $0, previous: previous.payload) } ?? false
             add(key, key, restated ? segmentWaterfallFlowKindRestated : segmentWaterfallFlowKindContinue)
         }
+        // 改称でも、当年の有報の前年の値が前年の開示と違えば、範囲が変わっている。
+        func renamed(_ from: String, _ to: String) -> String {
+            guard let prior = new[to]?.priorYearExternalSales, let filed = old[from]?.externalSales
+            else { return segmentWaterfallFlowKindRename }
+            let decimals = [prior.decimals, filed.decimals].compactMap { $0 }.min()
+            let tolerance = decimals.map { $0 < 0 ? pow(10.0, Double(-$0)) : 1.0 } ?? 1.0
+            return abs(prior.value - filed.value) > tolerance
+                ? segmentWaterfallFlowKindRestated : segmentWaterfallFlowKindRename
+        }
+        var connectedOld: Set<String> = []
+        var connectedNew: Set<String> = []
         for draft in transitions {
             let decision = publicDecision(
                 stored: draft.decision, oldKey: draft.oldKey, newKey: draft.newKey)
             guard decision == segmentTransitionDecisionConnect
                 || decision == segmentWaterfallDecisionRename,
-                let from = draft.oldKey, let to = draft.newKey, from != to, !unverified(to)
+                let from = draft.oldKey, let to = draft.newKey, from != to
             else { continue }
-            // 改称でも、当年の有報の前年の値が前年の開示と違えば、範囲が変わっている。
-            var restated = false
-            if let prior = new[to]?.priorYearExternalSales, let filed = old[from]?.externalSales {
-                let decimals = [prior.decimals, filed.decimals].compactMap { $0 }.min()
-                let tolerance = decimals.map { $0 < 0 ? pow(10.0, Double(-$0)) : 1.0 } ?? 1.0
-                restated = abs(prior.value - filed.value) > tolerance
-            }
-            add(from, to, restated ? segmentWaterfallFlowKindRestated : segmentWaterfallFlowKindRename)
+            connectedOld.insert(from)
+            connectedNew.insert(to)
+            guard !unverified(to) else { continue }
+            add(from, to, renamed(from, to))
+        }
+        for pair in sameNamePairs(old: old, new: new)
+        where !connectedOld.contains(pair.from) && !connectedNew.contains(pair.to) {
+            add(pair.from, pair.to, renamed(pair.from, pair.to))
         }
         // 受け入れた区分は同じキーの帯（restated）も持つ。消えた旧区分からの帯を足す。
         if let absorption {
