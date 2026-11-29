@@ -291,6 +291,7 @@ func isProtectedBreakdownRow(existingSource: String, newNotApplicableReason reas
     if existingSource == breakdownSourceSameAs,
         reason == breakdownNotApplicableDomesticDominant90pct
             || reason == breakdownNotApplicableNoOverseasSales
+            || reason == breakdownNotApplicableRegionNotDisclosed
     {
         return false
     }
