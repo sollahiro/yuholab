@@ -533,8 +533,7 @@ public enum SegmentWaterfall {
         func byKey(_ rows: [BreakdownRowPayload]) -> [String: BreakdownRowPayload] {
             Dictionary(
                 rows.compactMap { row -> (String, BreakdownRowPayload)? in
-                    guard row.rowKind == "segment", let key = row.segmentKey,
-                        (row.externalSales?.value ?? 0) > 0
+                    guard row.rowKind == "segment", let key = row.segmentKey, row.externalSales != nil
                     else { return nil }
                     return (key, row)
                 }, uniquingKeysWith: { first, _ in first })
@@ -544,7 +543,8 @@ public enum SegmentWaterfall {
         var flows: [SegmentReorgLink] = []
         var seen: Set<String> = []
         func add(_ from: String, _ to: String, _ kind: String) {
-            guard old[from] != nil, new[to] != nil, seen.insert(from + "\u{1F}" + to).inserted
+            guard (old[from]?.externalSales?.value ?? 0) > 0, (new[to]?.externalSales?.value ?? 0) > 0,
+                seen.insert(from + "\u{1F}" + to).inserted
             else { return }
             flows.append(SegmentReorgLink(fromKey: from, toKey: to, basis: kind))
         }
