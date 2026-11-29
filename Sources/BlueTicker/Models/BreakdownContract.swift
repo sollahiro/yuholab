@@ -224,6 +224,8 @@ public let segmentTransitionMatchedReorgClassified =
 public let segmentTransitionMatchedSameKey = "same_key"
 public let segmentTransitionMatchedLabelAndValue = "label_and_value"
 public let segmentTransitionMatchedPluralOnly = "plural_only"
+/// 識別名が大文字小文字だけ違う（同じ会社・同じ種類）。
+public let segmentTransitionMatchedCaseOnly = "case_only"
 public let segmentTransitionMatchedPriorYear = "prior_year"
 public let segmentTransitionMatchedUnmatched = "unmatched"
 /// 公開ウォーターフォールのつなぎ。同じキーの継続は connect。キーが変わった決定論 connect は rename。
