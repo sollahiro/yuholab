@@ -274,6 +274,19 @@ private actor ClassAnswers: SegmentReorgDeciding {
         #expect(try stripped(plain) == stripped(year))
     }
 
+    // 今仙 7266: 事業別から地域別へ変えた年は、モデルの対応を線にしない。名称の対応は残す。
+    @Test func changedBasisYearsHideModelLinksButKeepNameLinks() throws {
+        let judged = [draft(segmentTransitionDecisionSuccessor, "BIZ", "SHOP")]
+        func links(_ year: [String: Any]) -> [String] {
+            (year[segmentWaterfallReorgLinksKey] as? [[String: String]] ?? []).map {
+                "\($0["from"] ?? "")>\($0["to"] ?? ""):\($0["basis"] ?? "")"
+            }
+        }
+        #expect(try links(newest(judged)) == ["TEL>TE:name", "BIZ>SHOP:jev"])
+        let changed = try newest(judged + [draft(segmentTransitionDecisionBasisChanged, nil, nil)])
+        #expect(links(changed) == ["TEL>TE:name"])
+    }
+
     @Test func endedAndSplitOldSegmentsDropTheirNameLinks() throws {
         func linkedFrom(_ year: [String: Any]) -> [String] {
             (year[segmentWaterfallReorgLinksKey] as? [[String: String]] ?? []).compactMap { $0["from"] }

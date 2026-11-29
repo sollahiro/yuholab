@@ -423,6 +423,10 @@ public enum SegmentWaterfall {
         }
         let named = SegmentReorgLinks.deterministic(
             from: labeled(fromKeys, previous.rows), to: labeled(toKeys, payload.rows))
+        // 区分の切り方を変えた年は、モデルの判定を線にしない（切り口が違い、主な移り先は半分未満のことがある）。
+        let successors =
+            successors.contains { $0.decision == segmentTransitionDecisionBasisChanged }
+            ? [] : successors
         // モデルが主な移り先を選んだ（または終了・分割と判定した）旧区分は、名称で決まった対応より優先する
         // （名称は似ているだけのことがある）。分割の行き先は reorg_splits に載せ、ここには入れない。
         let verdicts = successors.filter { $0.decision == segmentTransitionDecisionSuccessor }

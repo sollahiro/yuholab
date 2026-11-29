@@ -1,7 +1,8 @@
 // 再編で、名称と金額では移り先が決まらない旧区分の「主な移り先」を、有報のセグメント注記の記載から Jev に判定させる。
 // 旧区分 1 つにつき 1 問。選択肢は新区分と「決められない」。区分名の似ていることは根拠にしない。
 // 段階: Api.openrouterReorgModels（liquid/d1.2 → liquid/d1.2-ultra）の順に聞き、
-// 3 回一致・0.9 を満たして新区分を選べた段階で止める。どの段階でも選べなければ「決められない」にする。
+// 3 回一致・中央値 0.85（`destinationThreshold`）を満たして新区分を選べた段階で止める。どの段階でも選べなければ
+// 「決められない」にする。理由と切り方の質問は 0.9 のまま。
 // 再編年ごとに 1 回、まず区分の切り方（事業別・地域別など）を変えたかを聞く。
 // 「決められない」旧区分だけ、後段で理由（終了・分割）を聞く。切り方を変えた年は理由を聞かない。
 // 移り先の質問と採用の基準は変えない。
@@ -147,11 +148,14 @@ protocol SegmentReorgDeciding: Sendable {
 enum SegmentReorgJev {
     static let question = "segment_reorg_destination"
     static let cannotDecide = "cannot_decide"
+    /// 移り先を採る確率の中央値の下限。有報 60 社の記録で、0.85 で増える採用に説明文・金額と食い違うものが
+    /// 無かったので、他の注記の判定（0.9）より下げている。
+    static let destinationThreshold = 0.85
     static let jevPolicy = JevDecisionPolicy(
         kind: .select,
         question: question,
         noneOfTheseKey: cannotDecide,
-        confidenceThreshold: SegmentNoteDecision.applyProbabilityThreshold)
+        confidenceThreshold: destinationThreshold)
 
     static let reasonQuestion = "segment_reorg_reason"
     static let ended = "ended"
