@@ -2,8 +2,9 @@
 // 旧区分 1 つにつき 1 問。選択肢は新区分と「決められない」。区分名の似ていることは根拠にしない。
 // 段階: Api.openrouterReorgModels（liquid/d1.2 → liquid/d1.2-ultra）の順に聞き、
 // 3 回一致・0.9 を満たして新区分を選べた段階で止める。どの段階でも選べなければ「決められない」にする。
-// 「決められない」旧区分だけ、後段で理由（終了・分割）を聞く。移り先の質問と採用の基準は変えない。
-// 再編年ごとに 1 回、区分の切り方（事業別・地域別など）を変えたかも聞く。
+// 再編年ごとに 1 回、まず区分の切り方（事業別・地域別など）を変えたかを聞く。
+// 「決められない」旧区分だけ、後段で理由（終了・分割）を聞く。切り方を変えた年は理由を聞かない。
+// 移り先の質問と採用の基準は変えない。
 // 取り込みのときだけ呼ぶ（配信の経路では呼ばない）。
 
 import Foundation
@@ -36,6 +37,8 @@ public struct SegmentReorgQuestion: Equatable, Sendable {
     public var classifyOnly: [Segment] = []
     /// この年の区分の切り方の変更を聞くか。
     public var asksBasis = false
+    /// 判定済みの「切り方を変えた」年。
+    public var basisChanged = false
     /// 前年の有報の報告セグメントの外部売上の合計。1 区分でも無ければ nil。
     public var filedTotal: Double?
     /// 当年の有報の前年の値（組替後）の合計。1 区分でも無ければ nil。
@@ -210,6 +213,38 @@ enum SegmentReorgJev {
                 filedOld: question.allOld, currentNew: question.new,
                 previousFilingText: previousFilingText, currentFilingText: currentFilingText)
         }
+        // 切り方の変更を先に聞く。変えた年は理由を聞かない（区分の切り口が違うので、終了・分割の問いに意味がない）。
+        var basis: String?
+        var basisDetail = ""
+        if question.asksBasis {
+            let options = [basisChanged, basisUnchanged, cannotDecide]
+            let pair = pair("")
+            let result = await staged(
+                name: "basis ", policy: policy(basisQuestion, noneOfThese: cannotDecide),
+                options: options, models: models
+            ) { model in
+                await decider.chooseBasis(pair, options: options, model: model)
+            }
+            basisDetail = result.detail.joined(separator: " | ")
+            switch result.chosen {
+            case basisChanged: basis = segmentTransitionDecisionBasisChanged
+            case basisUnchanged: basis = segmentTransitionDecisionBasisUnchanged
+            default: basis = result.incomplete ? nil : segmentTransitionDecisionBasisReview
+            }
+        }
+        let changed = question.basisChanged || basis == segmentTransitionDecisionBasisChanged
+        // 切り方の質問が届かなかった年は、理由を次の回に回す。
+        let basisPending = question.asksBasis && basis == nil
+        /// 移り先の決まらない旧区分の理由。聞けない・届かないときは nil（次回に分類だけ聞く）。
+        func reason(_ oldKey: String, _ oldLabel: String) async -> SegmentReorgVerdict? {
+            if changed {
+                return SegmentReorgVerdict(
+                    oldKey: oldKey, newKey: nil, decision: segmentTransitionDecisionSuccessorReview,
+                    detail: "reason skipped: basis changed", classified: true)
+            }
+            if basisPending { return nil }
+            return await classify(oldKey, pair: pair(oldLabel), decider: decider, models: models)
+        }
         let options = question.new.map(\.key) + [cannotDecide]
         var verdicts: [SegmentReorgVerdict] = []
         for old in question.old {
@@ -229,7 +264,7 @@ enum SegmentReorgJev {
             // 呼び出しが 1 回でも失敗した（混雑・接続エラー）のに移り先が決まらなかった旧区分は保存しない。
             // 「決められない」を保存すると、失敗が原因でも聞き直されなくなる。
             guard !destination.incomplete else { continue }
-            var verdict = await classify(old.key, pair: pair, decider: decider, models: models)
+            var verdict = await reason(old.key, old.label)
                 ?? SegmentReorgVerdict(
                     oldKey: old.key, newKey: nil, decision: segmentTransitionDecisionSuccessorReview)
             verdict.detail = (destination.detail + [verdict.detail]).filter { !$0.isEmpty }
@@ -237,29 +272,9 @@ enum SegmentReorgJev {
             verdicts.append(verdict)
         }
         for old in question.classifyOnly {
-            if let verdict = await classify(old.key, pair: pair(old.label), decider: decider, models: models) {
-                verdicts.append(verdict)
-            }
+            if let verdict = await reason(old.key, old.label) { verdicts.append(verdict) }
         }
         verdicts = checkingEnds(verdicts, question: question)
-        var basis: String?
-        var basisDetail = ""
-        if question.asksBasis {
-            let options = [basisChanged, basisUnchanged, cannotDecide]
-            let pair = pair("")
-            let result = await staged(
-                name: "basis ", policy: policy(basisQuestion, noneOfThese: cannotDecide),
-                options: options, models: models
-            ) { model in
-                await decider.chooseBasis(pair, options: options, model: model)
-            }
-            basisDetail = result.detail.joined(separator: " | ")
-            switch result.chosen {
-            case basisChanged: basis = segmentTransitionDecisionBasisChanged
-            case basisUnchanged: basis = segmentTransitionDecisionBasisUnchanged
-            default: basis = result.incomplete ? nil : segmentTransitionDecisionBasisReview
-            }
-        }
         return SegmentReorgJudgement(verdicts: verdicts, basis: basis, basisDetail: basisDetail)
     }
 

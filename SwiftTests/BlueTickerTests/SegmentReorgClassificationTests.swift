@@ -159,6 +159,33 @@ private actor ClassAnswers: SegmentReorgDeciding {
         ])
     }
 
+    @Test func changedBasisSkipsTheReasonQuestion() async {
+        var question = question()
+        question.old = [segment("B", 60)]
+        question.classifyOnly = [segment("C", 40)]
+        question.asksBasis = true
+        let decider = ClassAnswers(
+            reasons: ["B": "split", "C": "ended"], basis: SegmentReorgJev.basisChanged)
+        let result = await judge(question, decider)
+        #expect(result.basis == segmentTransitionDecisionBasisChanged)
+        #expect(result.verdicts == [
+            SegmentReorgVerdict(
+                oldKey: "B", newKey: nil, decision: segmentTransitionDecisionSuccessorReview,
+                classified: true),
+            SegmentReorgVerdict(
+                oldKey: "C", newKey: nil, decision: segmentTransitionDecisionSuccessorReview,
+                classified: true),
+        ])
+        let asked = await decider.asked
+        #expect(asked.first == "basis")
+        #expect(!asked.contains { $0.hasPrefix("reason") })
+        // 切り方の質問が届かない年は、理由を次の回に回す。
+        let failed = await judge(question, ClassAnswers(basis: "FAIL"))
+        #expect(failed.verdicts == [
+            SegmentReorgVerdict(oldKey: "B", newKey: nil, decision: segmentTransitionDecisionSuccessorReview)
+        ])
+    }
+
     @Test func classifyOnlySkipsTheDestinationQuestion() async {
         var question = question()
         question.old = []
@@ -357,6 +384,32 @@ private actor RecipientClient: DecisionsCompleting {
         #expect(matched[segmentWaterfallReorgEndsKey] != nil)
         let dropped = try newest(current + [total(7_660_000_000_000)])
         #expect(dropped[segmentWaterfallReorgEndsKey] == nil)
+    }
+
+    @Test func oneReceiverTakingTheWholeAmountIsAbsorbed() throws {
+        func flows(_ year: [String: Any]) -> [String] {
+            (year[segmentWaterfallReorgFlowsKey] as? [[String: String]] ?? []).filter {
+                $0["kind"] == "absorbed"
+            }.map { "\($0["from"] ?? "")>\($0["to"] ?? "")" }
+        }
+        let absorbed = try newest([
+            row("GAME", 4_570_000_000_000, prior: 4_543_571_000_000),
+            row("MUSIC", 3_000_000_000_000, prior: 2_742_410_000_000),
+        ])
+        #expect(flows(absorbed) == ["FIN>MUSIC"])
+        #expect(absorbed[segmentWaterfallReorgEndsKey] == nil)
+        // 2 区分が変わる年と、増えた額が合わない年は判定しない。
+        let two = try newest([
+            row("GAME", 4_570_000_000_000, prior: 4_600_000_000_000),
+            row("MUSIC", 3_000_000_000_000, prior: 2_742_410_000_000),
+        ])
+        #expect(flows(two) == [])
+        let short = try newest([
+            row("GAME", 4_570_000_000_000, prior: 4_543_571_000_000),
+            row("MUSIC", 3_000_000_000_000, prior: 2_300_000_000_000),
+        ])
+        #expect(flows(short) == [])
+        #expect(short[segmentWaterfallReorgEndsKey] == nil)
     }
 
     @Test func movedOrUnverifiablePriorsAreNotEnded() throws {

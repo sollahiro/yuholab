@@ -155,10 +155,12 @@ private func pendingQuestion(
     question.old = question.old.filter {
         !done.contains($0.key) && !classifyOnly.contains($0.key)
     }
-    question.asksBasis = !stored.contains {
+    let basis = stored.filter {
         segmentTransitionBasisDecisions.contains($0.decision)
             && $0.matched == segmentTransitionMatchedReorgClassified
     }
+    question.asksBasis = basis.isEmpty
+    question.basisChanged = basis.contains { $0.decision == segmentTransitionDecisionBasisChanged }
     return question
 }
 

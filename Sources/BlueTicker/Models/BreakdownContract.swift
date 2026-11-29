@@ -265,6 +265,8 @@ public let segmentWaterfallFlowKindSuccessor = "successor"
 public let segmentWaterfallFlowKindSplit = "split"
 /// merge / split / replace の組で、旧の合計と当年の有報の前年の合計が合うもの。
 public let segmentWaterfallFlowKindGroup = "group"
+/// 新しい区分が無く、消えた旧区分の分だけ残る 1 区分の前年の値が増えた年（その区分への吸収）。
+public let segmentWaterfallFlowKindAbsorbed = "absorbed"
 /// 区分の切り方を変えた再編年だけ true。
 public let segmentWaterfallReorgBasisChangedKey = "reorg_basis_changed"
 /// 旧と新が同じ segment_key（前期列が組み替えられた同キーの区分）。

@@ -78,11 +78,12 @@ public enum SegmentWaterfall {
                 fyEnd: fyEnd, previous: previous, payload: payload, metric: metric,
                 transitions: yearTransitions, verdicts: successors)
             : []
-        let ended =
+        let goneOnly =
             seriesKeys == nil && reorgGroups.isEmpty
-            ? deterministicEnds(
+            ? goneOnlyYear(
                 fyEnd: fyEnd, previous: previous, payload: payload, transitions: yearTransitions)
-            : []
+            : nil
+        let ended = deterministicEnds(goneOnly)
         if !ended.isEmpty {
             object[segmentWaterfallReorgEndsKey] = ended.map {
                 ["from": $0, "basis": segmentTransitionBasisDeterministic]
@@ -92,7 +93,8 @@ public enum SegmentWaterfall {
             seriesKeys == nil
             ? reorgFlows(
                 fyEnd: fyEnd, previous: previous, payload: payload, transitions: yearTransitions,
-                groups: reorgGroups, successors: successors)
+                groups: reorgGroups, successors: successors,
+                absorption: deterministicAbsorption(goneOnly))
             : []
         if !flows.isEmpty {
             object[segmentWaterfallReorgFlowsKey] = flows.map {
@@ -475,21 +477,32 @@ public enum SegmentWaterfall {
         return object
     }
 
-    /// 新しい区分が無く、旧区分だけが消えた年の終了。モデルは使わない。残る区分がすべて同じキーで、当年の有報の
-    /// 前年の値が前年の開示と一致する（消えた区分の事業が他の区分に移っていない）ときだけ、消えた旧区分を返す。
+    /// 新しい区分が無く、旧区分だけが消えた年。残る区分はすべて同じキー。
+    struct GoneOnlyYear {
+        /// 消えた旧区分（前年の売上のあるもの）と、その売上の合計。
+        var gone: [String]
+        var goneSales: Double
+        /// 残る区分のうち、当年の有報の前年の値が前年の開示と違うもの（キーと、増えた額）。
+        var restated: [(key: String, increase: Double)]
+    }
+
     /// 当年の有報に連結計があれば、当年の区分と調整の合計がそれと合うことも求める（当年の行の取りこぼしを
-    /// 終了としない。前年の連結計は消えた区分を含むことがあるので使わない）。前年の値が 1 つでも無ければ判定しない。
-    static func deterministicEnds(
+    /// 終了や吸収としない。前年の連結計は消えた区分を含むことがあるので使わない）。残る区分の前年の値が
+    /// 1 つでも無ければ nil。モデルは使わない。
+    static func goneOnlyYear(
         fyEnd: String,
         previous: (fyEnd: String, docID: String, payload: BreakdownSnapshotPayload)?,
         payload: BreakdownSnapshotPayload, transitions: [SegmentTransitionDraft]
-    ) -> [String] {
-        guard let previous, isAdjacentYear(newer: fyEnd, older: previous.fyEnd) else { return [] }
+    ) -> GoneOnlyYear? {
+        guard let previous, isAdjacentYear(newer: fyEnd, older: previous.fyEnd) else { return nil }
         let current = payload.rows.filter { $0.rowKind == "segment" && $0.externalSales != nil }
-        let oldKeys = Set(
-            previous.payload.rows.compactMap { row -> String? in
-                row.rowKind == "segment" && (row.externalSales?.value ?? 0) > 0 ? row.segmentKey : nil
-            })
+        var oldSales: [String: Double] = [:]
+        for row in previous.payload.rows where row.rowKind == "segment" {
+            if let key = row.segmentKey, let value = row.externalSales?.value, oldSales[key] == nil {
+                oldSales[key] = value
+            }
+        }
+        let oldKeys = Set(oldSales.filter { $0.value > 0 }.keys)
         let newKeys = Set(current.compactMap(\.segmentKey))
         let connected = Set(
             transitions.filter {
@@ -499,20 +512,42 @@ public enum SegmentWaterfall {
                     || decision == segmentWaterfallDecisionRename
             }.compactMap(\.oldKey))
         let gone = oldKeys.subtracting(newKeys).subtracting(connected)
-        guard !gone.isEmpty, !current.isEmpty, newKeys.isSubset(of: oldKeys),
-            current.allSatisfy({
-                $0.priorYearExternalSales != nil && !isRestated(row: $0, previous: previous.payload)
-            })
-        else { return [] }
+        guard !gone.isEmpty, !current.isEmpty, newKeys.isSubset(of: Set(oldSales.keys)),
+            current.allSatisfy({ $0.priorYearExternalSales != nil })
+        else { return nil }
         if let total = payload.rows.first(where: { $0.rowKind == breakdownRowKindEntityTotal })?
             .externalSales
         {
             let parts = payload.rows.filter { $0.rowKind == "segment" || $0.rowKind == "reconciling" }
                 .compactMap(\.externalSales)
             let tolerance = max(1.0, abs(total.value) * regroupExactTolerance)
-            guard abs(parts.reduce(0) { $0 + $1.value } - total.value) <= tolerance else { return [] }
+            guard abs(parts.reduce(0) { $0 + $1.value } - total.value) <= tolerance else { return nil }
         }
-        return gone.sorted()
+        let restated = current.compactMap { row -> (key: String, increase: Double)? in
+            guard isRestated(row: row, previous: previous.payload), let key = row.segmentKey,
+                let prior = row.priorYearExternalSales?.value, let filed = oldSales[key]
+            else { return nil }
+            return (key, prior - filed)
+        }
+        return GoneOnlyYear(
+            gone: gone.sorted(), goneSales: gone.reduce(0) { $0 + (oldSales[$1] ?? 0) },
+            restated: restated)
+    }
+
+    /// 終了: 残る区分の前年の値がどれも変わらない（消えた区分の事業が他の区分に移っていない）。
+    static func deterministicEnds(_ year: GoneOnlyYear?) -> [String] {
+        guard let year, year.restated.isEmpty else { return [] }
+        return year.gone
+    }
+
+    /// 吸収: 前年の値が変わった区分が 1 つだけで、増えた額が消えた旧区分の売上の合計と丸めの幅で合う。
+    /// 偶然の一致を避けるため、他の区分が 1 つでも変わる年は判定しない。
+    static func deterministicAbsorption(_ year: GoneOnlyYear?) -> (from: [String], to: String)? {
+        guard let year, year.restated.count == 1, let only = year.restated.first, year.goneSales > 0,
+            abs(only.increase - year.goneSales)
+                <= max(1_000_000, year.goneSales * regroupExactTolerance)
+        else { return nil }
+        return (year.gone, only.key)
     }
 
     /// 年と年の間に帯を引いてよい組（`basis` に帯の種類を入れる）。旧→新の同じ組は 1 つ。
@@ -521,13 +556,15 @@ public enum SegmentWaterfall {
     /// - モデルの判定がある旧区分は、その判定だけに従う（移り先は 1 本、分割は確かめた行き先、終了・決められないは無し）。
     /// - 判定の無い merge / split / replace の組は、旧の合計と当年の有報の前年の合計が合うときだけ入れる。
     ///   組の旧区分に、組の外へ移る判定・終了・決められないがあれば、その組は入れない。
+    /// - 消えた旧区分を残る 1 区分が受け入れた年（`deterministicAbsorption`）は absorbed。
     /// - 名称の一致だけの対応と regroup の組は入れない。
     /// - 両端のどちらかの外部売上が無い・0 の組は入れない（棒が無い区分に帯は引けない）。
     static func reorgFlows(
         fyEnd: String,
         previous: (fyEnd: String, docID: String, payload: BreakdownSnapshotPayload)?,
         payload: BreakdownSnapshotPayload, transitions: [SegmentTransitionDraft],
-        groups: [ReorgGroup], successors: [SegmentTransitionDraft]
+        groups: [ReorgGroup], successors: [SegmentTransitionDraft],
+        absorption: (from: [String], to: String)? = nil
     ) -> [SegmentReorgLink] {
         guard let previous, isAdjacentYear(newer: fyEnd, older: previous.fyEnd) else { return [] }
         func byKey(_ rows: [BreakdownRowPayload]) -> [String: BreakdownRowPayload] {
@@ -561,6 +598,10 @@ public enum SegmentWaterfall {
                 let from = draft.oldKey, let to = draft.newKey, from != to
             else { continue }
             add(from, to, segmentWaterfallFlowKindRename)
+        }
+        // 受け入れた区分は同じキーの帯（restated）も持つ。消えた旧区分からの帯を足す。
+        if let absorption {
+            for from in absorption.from { add(from, absorption.to, segmentWaterfallFlowKindAbsorbed) }
         }
         guard !successors.contains(where: { $0.decision == segmentTransitionDecisionBasisChanged })
         else { return flows }
