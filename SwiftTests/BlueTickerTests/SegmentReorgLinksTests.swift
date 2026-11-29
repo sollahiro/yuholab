@@ -223,3 +223,106 @@ private actor ReorgAnswers: SegmentReorgDeciding {
         #expect(!text.contains("1,234"))
     }
 }
+
+@Suite struct SegmentReorgPriorityTests {
+    private func row(_ key: String, _ label: String, _ value: Double, prior: Double? = nil) -> BreakdownRowPayload {
+        var row = BreakdownRowPayload(
+            labelRaw: label, label: label, amount: value, profit: nil, rowKind: "segment")
+        row.segmentKey = key
+        row.externalSales = BreakdownMetricCellPayload(
+            value: value, basis: breakdownSourceXbrlFacts, source: "Sales", decimals: -6)
+        if let prior {
+            row.priorYearExternalSales = BreakdownMetricCellPayload(
+                value: prior, basis: breakdownSourceXbrlFacts, source: "Sales", decimals: -6)
+        }
+        return row
+    }
+
+    private func payload(_ rows: [BreakdownRowPayload]) -> BreakdownSnapshotPayload {
+        BreakdownSnapshotPayload(
+            axis: breakdownAxisSegment, denominator: 1, denominatorTag: "Sales",
+            rows: rows, sourceKind: breakdownSourceXbrlFacts, needsReview: false, warnings: [])
+    }
+
+    // 旧 A(374) B(234) C(309) → 新 X(362 前期) Y(555 前期)。金額だけだと A→X、B+C→Y に分かれる。
+    private var old: BreakdownSnapshotPayload {
+        payload([row("A", "旧A", 374), row("B", "旧B", 234), row("C", "旧C", 309)])
+    }
+    private var new: BreakdownSnapshotPayload {
+        payload([row("X", "新X", 354, prior: 362), row("Y", "新Y", 550, prior: 555)])
+    }
+
+    @Test func valueSplitIsKeptWithoutAVerdict() {
+        let groups = SegmentWaterfall.reorgGroups(
+            fyEnd: "2025-12-31", previous: ("2024-12-31", "A", old), payload: new,
+            metric: segmentWaterfallMetricExternalSales, transitions: [])
+        #expect(groups.count == 2)
+    }
+
+    @Test func aVerdictThatCrossesTheValueSplitDropsIt() {
+        let verdict = SegmentTransitionDraft(
+            oldKey: "A", newKey: "Y", fyEnd: "2025-12-31",
+            decision: segmentTransitionDecisionSuccessor, basis: segmentTransitionBasisJev,
+            matched: segmentTransitionMatchedReorg)
+        let groups = SegmentWaterfall.reorgGroups(
+            fyEnd: "2025-12-31", previous: ("2024-12-31", "A", old), payload: new,
+            metric: segmentWaterfallMetricExternalSales, transitions: [], verdicts: [verdict])
+        #expect(groups.count == 1)
+        #expect(groups.first?.kind == segmentWaterfallReorgKindRegroup)
+    }
+
+    @Test func tinyOldSegmentsAreNotAsked() throws {
+        let previous = payload([
+            row("A", "旧A", 500_000), row("B", "旧B", 499_000), row("S", "旧S", 100),
+        ])
+        let current = payload([
+            row("X", "新X", 300_000, prior: 480_000), row("Y", "新Y", 700_000, prior: 520_000),
+        ])
+        let question = SegmentWaterfall.reorgQuestion(
+            fyEnd: "2025-12-31", previous: ("2024-12-31", "A", previous), payload: current,
+            transitions: [])
+        #expect(question?.old.map(\.key).contains("S") != true)
+    }
+}
+
+@Suite struct SegmentReorgValueSplitQuestionTests {
+    @Test func oldSegmentsOfAValueSplitReplaceAreAskedToo() throws {
+        func row(_ key: String, _ label: String, _ value: Double, prior: Double? = nil) -> BreakdownRowPayload {
+            var row = BreakdownRowPayload(
+                labelRaw: label, label: label, amount: value, profit: nil, rowKind: "segment")
+            row.segmentKey = key
+            row.externalSales = BreakdownMetricCellPayload(
+                value: value, basis: breakdownSourceXbrlFacts, source: "Sales", decimals: -6)
+            if let prior {
+                row.priorYearExternalSales = BreakdownMetricCellPayload(
+                    value: prior, basis: breakdownSourceXbrlFacts, source: "Sales", decimals: -6)
+            }
+            return row
+        }
+        func payload(_ rows: [BreakdownRowPayload]) -> BreakdownSnapshotPayload {
+            BreakdownSnapshotPayload(
+                axis: breakdownAxisSegment, denominator: 1, denominatorTag: "Sales",
+                rows: rows, sourceKind: breakdownSourceXbrlFacts, needsReview: false, warnings: [])
+        }
+        // 金額の近さで、A(374) → X(362)、B(234)+C(309) → Y(555) に分かれる（花王 2021 の形）。
+        // 旧 3・新 3 にして regroup が残るよう、金額で合う組に 1 つ入らない D → Z を足す。
+        let previous = payload([
+            row("A", "旧A", 374), row("B", "旧B", 234), row("C", "旧C", 309),
+            row("D", "旧D", 100), row("E", "旧E", 60),
+        ])
+        let current = payload([
+            row("X", "新X", 354, prior: 362), row("Y", "新Y", 550, prior: 555),
+            row("Z", "新Z", 90, prior: 106), row("W", "新W", 70, prior: 54),
+        ])
+        let groups = SegmentWaterfall.reorgGroups(
+            fyEnd: "2025-12-31", previous: ("2024-12-31", "A", previous), payload: current,
+            metric: segmentWaterfallMetricExternalSales, transitions: [])
+        try #require(groups.contains { $0.kind == segmentWaterfallReorgKindRegroup })
+        let question = try #require(
+            SegmentWaterfall.reorgQuestion(
+                fyEnd: "2025-12-31", previous: ("2024-12-31", "A", previous), payload: current,
+                transitions: []))
+        // regroup だけでなく、金額で分けた replace の旧区分 A も聞く。
+        #expect(question.old.map(\.key).contains("A"))
+    }
+}

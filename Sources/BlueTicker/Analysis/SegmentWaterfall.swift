@@ -76,7 +76,7 @@ public enum SegmentWaterfall {
             seriesKeys == nil
             ? reorgGroups(
                 fyEnd: fyEnd, previous: previous, payload: payload, metric: metric,
-                transitions: yearTransitions)
+                transitions: yearTransitions, verdicts: successors)
             : []
         object[segmentWaterfallSegmentsKey] = items.filter { $0.row.rowKind == "segment" }.map {
             entry -> [String: Any] in
@@ -235,7 +235,8 @@ public enum SegmentWaterfall {
         fyEnd: String,
         previous: (fyEnd: String, docID: String, payload: BreakdownSnapshotPayload)?,
         payload: BreakdownSnapshotPayload, metric: String,
-        transitions: [SegmentTransitionDraft]
+        transitions: [SegmentTransitionDraft],
+        verdicts: [SegmentTransitionDraft] = []
     ) -> [ReorgGroup] {
         guard let previous, isAdjacentYear(newer: fyEnd, older: previous.fyEnd) else { return [] }
         var connectedOld: Set<String> = []
@@ -352,6 +353,15 @@ public enum SegmentWaterfall {
                 added: added.map { ($0.key, total([$0])) },
                 tolerance: regroupSplitTolerance)
         guard let parts else { return [whole] }
+        // モデルが選んだ移り先（旧 → 新）が、値で分けた組をまたぐときは、値の一致は偶然とみなして分けない。
+        // 値で分ける組は補助で、モデルの判定を優先する。
+        for verdict in verdicts where verdict.decision == segmentTransitionDecisionSuccessor {
+            guard let from = verdict.oldKey, let to = verdict.newKey,
+                let part = parts.first(where: { $0.from.contains(from) }),
+                parts.contains(where: { $0.to.contains(to) })
+            else { continue }
+            if !part.to.contains(to) { return [whole] }
+        }
         return parts.map { part in
             group(
                 from: gone.filter { part.from.contains($0.key) },
@@ -392,8 +402,8 @@ public enum SegmentWaterfall {
     }
 
     /// Jev に聞く再編年の問い。旧区分 1 つにつき「主な移り先」を聞く。
-    /// 聞くのは、複数の新区分に分かれる regroup の旧区分のうち、新しい年に同じキーの区分がないもの。
-    /// 旧 1・新 1 や、金額で新区分 1 つに決まった組は聞かない。
+    /// 聞くのは、regroup を含む年で、regroup と金額で分けた組の旧区分のうち、新しい年に同じキーの区分がないもの。
+    /// regroup の無い年（旧 1・新 1 など）は聞かない。
     public static func reorgQuestion(
         fyEnd: String,
         previous: (fyEnd: String, docID: String, payload: BreakdownSnapshotPayload),
@@ -402,8 +412,12 @@ public enum SegmentWaterfall {
         let groups = reorgGroups(
             fyEnd: fyEnd, previous: previous, payload: payload,
             metric: segmentWaterfallMetricExternalSales, transitions: transitions)
-        let regroups = groups.filter { $0.kind == segmentWaterfallReorgKindRegroup }
-        guard !regroups.isEmpty else { return nil }
+        // 聞くのは regroup の組と、regroup を金額で分けた組（replace / merge / split でも金額の近さで決めただけで、
+        // 金額が偶然近いと誤った対応になりうる）。
+        let regroups = groups.filter {
+            $0.kind == segmentWaterfallReorgKindRegroup || ($0.json["balanced"] as? Bool) == true
+        }
+        guard groups.contains(where: { $0.kind == segmentWaterfallReorgKindRegroup }) else { return nil }
         func segment(_ key: String, _ rows: [BreakdownRowPayload]) -> SegmentReorgQuestion.Segment? {
             rows.first { $0.rowKind == "segment" && $0.segmentKey == key }.map {
                 SegmentReorgQuestion.Segment(
@@ -416,9 +430,16 @@ public enum SegmentWaterfall {
         // 当年に同じ名前の区分がある旧区分は、名称の対応（reorg_links）で決まるので聞かない。
         let newLabels = Set(newRows.map { normalizedSegmentLabel($0.label) })
         let askedKeys = regroups.flatMap(\.fromKeys).filter { !newKeys.contains($0) }
-        // 売上が無い・0 の旧区分は移り先を聞いても意味がない。
+        // 売上が無い・0 の旧区分と、前年の売上の 0.5% に満たない小さな旧区分（残りを集めた区分など）は、
+        // 移り先を聞いても意味がない。語の一覧は持たず、売上の大きさだけで決める。
+        let oldTotal = previous.payload.rows
+            .filter { $0.rowKind == "segment" }.compactMap { $0.externalSales?.value }.reduce(0, +)
         let old = askedKeys.compactMap { segment($0, previous.payload.rows) }
-            .filter { ($0.sales ?? 0) > 0 && !newLabels.contains(normalizedSegmentLabel($0.label)) }
+            .filter {
+                ($0.sales ?? 0) >= oldTotal * regroupQuestionMinShare
+                    && ($0.sales ?? 0) > 0
+                    && !newLabels.contains(normalizedSegmentLabel($0.label))
+            }
         // 移り先の候補は、当年の売上のある区分すべて（再編の組に入っていない区分も含む）。同じ名前は 1 つにする。
         var seenLabels: Set<String> = []
         let new = newRows.compactMap { $0.segmentKey.flatMap { segment($0, payload.rows) } }
@@ -439,6 +460,8 @@ public enum SegmentWaterfall {
     /// 旧・新とも 6 区分までを調べる。
     static let regroupSplitTolerance = 0.10
     /// 前期列の値で分けるときの許容（丸め幅の累積に収まる 0.1%）。
+    /// 移り先を聞く旧区分の最小の売上の割合（前年の区分の売上の合計に対して）。
+    static let regroupQuestionMinShare = 0.005
     static let regroupExactTolerance = 0.001
     /// 前期列の値と旧の値が丸め幅では合わないとき（旧区分の一部が別の新区分へ移る再編）の許容。
     /// 同じ年の値どうしなので、今期の値で分ける 10% より厳しくする。
