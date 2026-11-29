@@ -148,8 +148,8 @@ protocol SegmentReorgDeciding: Sendable {
 enum SegmentReorgJev {
     static let question = "segment_reorg_destination"
     static let cannotDecide = "cannot_decide"
-    /// 移り先を採る確率の中央値の下限。有報 60 社の記録で、0.85 で増える採用に説明文・金額と食い違うものが
-    /// 無かったので、他の注記の判定（0.9）より下げている。
+    /// 移り先を採る確率の中央値の下限。60 社の試行の記録で、0.85 で増える採用のうち線になるものに
+    /// 明らかな誤りが無かったので、他の注記の判定（0.9）より下げている。
     static let destinationThreshold = 0.85
     static let jevPolicy = JevDecisionPolicy(
         kind: .select,
