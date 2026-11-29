@@ -475,7 +475,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 reorg_splits[]（from / to は分かった行き先で空のことがある / basis。配分の金額は無い）に出す。
                 区分の切り方（事業別・地域別など）を変えた年は reorg_basis_changed が true。いずれも判定できた分だけ。
                 前年と当年の間に帯を引いてよい組は reorg_flows[]（from / to は segment_key、kind は continue / rename /
-                restated / successor / split / group / absorbed。restated は同じキーで中身が組み替えられた区分、
+                restated / successor / split / group / absorbed。restated は同じ区分（同じキーか改称）で中身が組み替えられたもの、
                 absorbed は消えた旧区分を受け入れた区分）。
                 載らない組には帯を引かないでください。帯の太さは移った金額を表しません。
                 metric は external_sales / profit / segment_assets / capital_expenditures /

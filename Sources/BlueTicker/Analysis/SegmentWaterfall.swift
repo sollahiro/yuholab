@@ -551,7 +551,7 @@ public enum SegmentWaterfall {
     }
 
     /// 年と年の間に帯を引いてよい組（`basis` に帯の種類を入れる）。旧→新の同じ組は 1 つ。
-    /// - 同じ区分の続き（同じキー・改称）は常に入れる。同じキーで前年の値が組み替えられた区分は restated。
+    /// - 同じ区分の続き（同じキー・改称）は常に入れる。前年の値が組み替えられた区分は restated。
     /// - 区分の切り方を変えた年は、続き以外を入れない。
     /// - モデルの判定がある旧区分は、その判定だけに従う（移り先は 1 本、分割は確かめた行き先、終了・決められないは無し）。
     /// - 判定の無い merge / split / replace の組は、旧の合計と当年の有報の前年の合計が合うときだけ入れる。
@@ -597,7 +597,14 @@ public enum SegmentWaterfall {
                 || decision == segmentWaterfallDecisionRename,
                 let from = draft.oldKey, let to = draft.newKey, from != to
             else { continue }
-            add(from, to, segmentWaterfallFlowKindRename)
+            // 改称でも、当年の有報の前年の値が前年の開示と違えば、範囲が変わっている。
+            var restated = false
+            if let prior = new[to]?.priorYearExternalSales, let filed = old[from]?.externalSales {
+                let decimals = [prior.decimals, filed.decimals].compactMap { $0 }.min()
+                let tolerance = decimals.map { $0 < 0 ? pow(10.0, Double(-$0)) : 1.0 } ?? 1.0
+                restated = abs(prior.value - filed.value) > tolerance
+            }
+            add(from, to, restated ? segmentWaterfallFlowKindRestated : segmentWaterfallFlowKindRename)
         }
         // 受け入れた区分は同じキーの帯（restated）も持つ。消えた旧区分からの帯を足す。
         if let absorption {

@@ -73,6 +73,12 @@ import Testing
         #expect(try flows(old, new, [rename]) == [
             "MOVED>MOVED:restated", "SAME>SAME:continue", "OLDKEY>NEWKEY:rename",
         ])
+        // 東洋製罐 5901: 改称した区分の前年の値が組み替えられていれば restated。
+        let moved = [row("SAME", 510, prior: 500), row("NEWKEY", 80_000_000, prior: 60_000_000)]
+        #expect(
+            try flows([row("SAME", 500), row("OLDKEY", 100_000_000)], moved, [rename]) == [
+                "SAME>SAME:continue", "OLDKEY>NEWKEY:restated",
+            ])
     }
 
     @Test func verdictsOverrideTheGroup() throws {
