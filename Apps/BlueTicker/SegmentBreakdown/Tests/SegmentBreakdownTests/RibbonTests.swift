@@ -83,4 +83,28 @@ import Testing
         let layout = StackedLayout.make(columns: cols)
         #expect(layout.ribbons.map(\.id).sorted() == ["0|merged|0|F|merged|1|F", "1|merged|1|F|F"])
     }
+    // 地域別: 同じ塊の年は、同じキーの地域を帯でつなぐ。塊が変わる年は、同じ構成の地域だけつなぐ。
+    @Test func geographyRegionsAreConnectedWithRibbons() throws {
+        let response = try JSONDecoder().decode(
+            GeographyWaterfallResponse.self,
+            from: Data(
+                """
+                {"years":[
+                 {"fy_end":"2026-03-31","comparable_group":0,"comparable_regions":[
+                   {"region":"japan","members":["japan"],"value":50},{"region":"asia","members":["asia"],"value":30},
+                   {"region":"europe","members":["europe"],"value":20}]},
+                 {"fy_end":"2025-03-31","comparable_group":0,"comparable_regions":[
+                   {"region":"japan","members":["japan"],"value":45},{"region":"asia","members":["asia"],"value":25},
+                   {"region":"europe","members":["europe"],"value":22}]},
+                 {"fy_end":"2024-03-31","comparable_group":1,"comparable_regions":[
+                   {"region":"japan","members":["japan"],"value":40},{"region":"americas","members":["americas"],"value":35}]}]}
+                """.utf8))
+        let cols = BreakdownBuilder.geographyColumns(response) { $0.fyEnd ?? "" }
+        let layout = StackedLayout.make(columns: cols)
+        // 2024→2025 は日本だけ、2025→2026 は全地域。
+        #expect(
+            layout.ribbons.map(\.id).sorted() == [
+                "0|japan|japan", "1|asia|asia", "1|europe|europe", "1|japan|japan",
+            ])
+    }
 }
