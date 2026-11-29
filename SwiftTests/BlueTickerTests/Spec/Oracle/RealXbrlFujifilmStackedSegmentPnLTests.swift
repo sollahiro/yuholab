@@ -113,4 +113,94 @@ import Foundation
         #expect(segmentProfitSum == 388_235 * Financial.millionYen)
         #expect(segmentProfitSum != 150_327 * Financial.millionYen)
     }
+
+    // MARK: - 事業見出し型（売上と営業利益が別の表）
+
+    private func assertSegmentHeadingBlocks(
+        docID: String, expected: [(label: String, sales: Double, profit: Double)],
+        total: (sales: Double, profit: Double)
+    ) async throws {
+        guard await Self.ensureAvailable(docID) else { return }
+
+        let segments = BreakdownExtractor.extractReportableSegmentInfo(
+            xbrlDir: Self.xbrlDir(docID))
+        #expect(segments.method == "html_table")
+
+        let sales = total.sales * Financial.millionYen
+        let (snapshot, source, audit) = await SegmentBreakdownResolver.resolve(
+            reportable: segments, consolidatedSales: sales
+        )
+
+        #expect(source == .stackedSegmentPnL)
+        #expect(audit == nil)
+        let snap = try #require(snapshot)
+        #expect(snap.sourceKind == "stacked_segment_pnl")
+        #expect(snap.needsReview == false)
+        #expect(snap.warnings.isEmpty)
+        #expect(snap.denominator == sales)
+
+        let rows = snap.rows.filter { $0.rowKind == "segment" }
+        #expect(rows.map(\.labelRaw) == expected.map(\.label))
+        #expect(rows.map(\.amount) == expected.map { $0.sales * Financial.millionYen })
+        #expect(rows.map(\.profit) == expected.map { $0.profit * Financial.millionYen })
+
+        #expect(snap.rows.count == expected.count + 1)
+        let subtotal = try #require(snap.rows.last)
+        #expect(subtotal.rowKind == "subtotal")
+        #expect(subtotal.labelRaw == "連結合計")
+        #expect(subtotal.label == "売上高 計")
+        #expect(subtotal.amount == sales)
+        #expect(subtotal.profit == total.profit * Financial.millionYen)
+    }
+
+    // source: code=4901 fy_end=2021-03-31 doc_id=S100LV2D page=0 field=segment.イメージング_ソリューション.profit
+    @Test func s100LV2DReadsSalesAndProfitFromSeparateTables() async throws {
+        try await assertSegmentHeadingBlocks(
+            docID: "S100LV2D",
+            expected: [
+                ("イメージング ソリューション", 285_236, 15_591),
+                ("ヘルスケア＆マテリアルズ ソリューション", 1_052_593, 107_507),
+                ("ドキュメント ソリューション", 854_690, 73_284),
+            ],
+            total: (2_192_519, 196_382))
+    }
+
+    // source: code=4901 fy_end=2022-03-31 doc_id=S100OLEH page=0 field=segment.ヘルスケア.profit
+    @Test func s100OLEHReadsSalesAndProfitFromSeparateTables() async throws {
+        try await assertSegmentHeadingBlocks(
+            docID: "S100OLEH",
+            expected: [
+                ("ヘルスケア", 801_743, 100_536),
+                ("マテリアルズ", 627_118, 68_386),
+                ("ビジネスイノベーション", 763_549, 57_914),
+                ("イメージング", 333_363, 36_977),
+            ],
+            total: (2_525_773, 263_813))
+    }
+
+    // source: code=4901 fy_end=2023-03-31 doc_id=S100R9YB page=0 field=segment.ヘルスケア.profit
+    @Test func s100R9YBReadsSalesAndProfitFromSeparateTables() async throws {
+        try await assertSegmentHeadingBlocks(
+            docID: "S100R9YB",
+            expected: [
+                ("ヘルスケア", 917_945, 100_507),
+                ("マテリアルズ", 692_723, 67_729),
+                ("ビジネスイノベーション", 838_080, 69_491),
+                ("イメージング", 410_293, 72_876),
+            ],
+            total: (2_859_041, 310_603))
+    }
+
+    // source: code=4901 fy_end=2024-03-31 doc_id=S100TWKF page=0 field=segment.ヘルスケア.profit
+    @Test func s100TWKFReadsSalesAndProfitFromSeparateTables() async throws {
+        try await assertSegmentHeadingBlocks(
+            docID: "S100TWKF",
+            expected: [
+                ("ヘルスケア", 975_081, 97_378),
+                ("マテリアルズ", 690_041, 42_897),
+                ("ビジネスイノベーション", 826_136, 70_750),
+                ("イメージング", 469_658, 101_947),
+            ],
+            total: (2_960_916, 312_972))
+    }
 }
