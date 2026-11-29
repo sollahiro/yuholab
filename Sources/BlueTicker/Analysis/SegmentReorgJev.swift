@@ -305,7 +305,12 @@ enum SegmentReorgJev {
             let calls = await JevDecisionSampler.collect {
                 await decider.chooseRecipients(pair, options: options, model: model)
             }
-            if calls.contains(where: { $0 == nil }) { incomplete = true }
+            // 呼び出しの失敗も、一部の区分の答えの欠けも、次回に聞き直す。
+            if calls.contains(where: { call in
+                call == nil || options.contains { call?[$0]?.selected == nil }
+            }) {
+                incomplete = true
+            }
             var keys: [String] = []
             for key in options {
                 let samples = calls.map {

@@ -47,8 +47,9 @@ private actor ClassAnswers: SegmentReorgDeciding {
         asked.append("recipients \(pair.oldLabel)")
         guard let keys = recipients[pair.oldLabel] else { return nil }
         let yesNo = [SegmentReorgJev.received, SegmentReorgJev.notReceived]
+        let answered = reasons[pair.oldLabel + " partial"] == nil ? options : Array(options.prefix(1))
         return Dictionary(
-            uniqueKeysWithValues: options.map { key in
+            uniqueKeysWithValues: answered.map { key in
                 (key, sample(keys.contains(key) ? yesNo[0] : yesNo[1], yesNo, model))
             })
     }
@@ -145,6 +146,17 @@ private actor ClassAnswers: SegmentReorgDeciding {
         question.classifyOnly = [segment("A", 100)]
         let retried = await judge(question, decider)
         #expect(retried.verdicts.isEmpty)
+    }
+
+    @Test func missingRecipientAnswersAreAskedAgain() async {
+        var question = question()
+        question.old = [segment("B", 60)]
+        let decider = ClassAnswers(
+            reasons: ["B": "split", "B partial": "1"], recipients: ["B": ["X", "Y"]])
+        let result = await judge(question, decider)
+        #expect(result.verdicts == [
+            SegmentReorgVerdict(oldKey: "B", newKey: nil, decision: segmentTransitionDecisionSuccessorReview)
+        ])
     }
 
     @Test func classifyOnlySkipsTheDestinationQuestion() async {
