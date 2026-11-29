@@ -115,7 +115,8 @@ actor APIClient {
     /// サーバーは応答の `latest_status`（200）または 404 の `reason` で伝える。どちらも無い古いサーバーは、
     /// 従来どおり `breakdown?axis=geography` を別に取って判定する。
     /// `missingReason` は `geographyMissingReason` と同じ意味（実データありは nil。省略は
-    /// `domestic_dominant_90pct` / `no_overseas_sales` / `same_as_segment`、それ以外の 404 は `unavailable`、通信エラーなどは nil）。
+    /// `domestic_dominant_90pct` / `no_overseas_sales` / `sales_by_region_unavailable` / `same_as_segment`、
+    /// それ以外の 404 は `unavailable`、通信エラーなどは nil）。
     func geographyWaterfallResult(
         code: String, years: Int = APIClient.breakdownYears
     ) async -> (response: GeographyWaterfallResponse?, missingReason: String?) {
@@ -140,7 +141,8 @@ actor APIClient {
     private static func geographyMissingReason(forStatus status: String) -> String? {
         switch status {
         case "ok": return nil
-        case "domestic_dominant_90pct", "no_overseas_sales", "same_as_segment": return status
+        case "domestic_dominant_90pct", "no_overseas_sales", "sales_by_region_unavailable", "same_as_segment":
+            return status
         default: return "unavailable"
         }
     }
@@ -151,7 +153,8 @@ actor APIClient {
         return notFoundReasons[url.absoluteString]
     }
 
-    /// 最新の地域別内訳が 404 のときの理由。省略は `domestic_dominant_90pct` / `no_overseas_sales`、
+    /// 最新の地域別内訳が 404 のときの理由。省略は `domestic_dominant_90pct` / `no_overseas_sales` /
+    /// `sales_by_region_unavailable`、
     /// それ以外の 404（未算出・不明）は `unavailable`。取得失敗（通信エラーなど）は nil。
     func geographyMissingReason(code: String) async -> String? {
         do {
@@ -160,7 +163,7 @@ actor APIClient {
         } catch APIClientError.http(let status, _) where status == 404 {
             guard let url = try? queryURL("v1/companies/\(code)/breakdown", [("axis", "geography")]),
                 let reason = notFoundReasons[url.absoluteString],
-                reason == "domestic_dominant_90pct" || reason == "no_overseas_sales"
+                ["domestic_dominant_90pct", "no_overseas_sales", "sales_by_region_unavailable"].contains(reason)
             else { return "unavailable" }
             return reason
         } catch {

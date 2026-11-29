@@ -982,6 +982,20 @@ enum BreakdownExtractor {
         "(売上|営業収益|収益)[^。]{0,20}(全て|すべて|全額)[^。]{0,10}(本邦|日本|国内)(?!以外)",
     ].map { try! NSRegularExpression(pattern: $0) }
 
+    /// 地域（販売先）の把握が困難という文。製品別や固定資産だけの文は拾わないよう、下の判定で除く。
+    private static let geographyUntrackablePattern = try! NSRegularExpression(
+        pattern: "(地域|所在地|販売先|提供を受ける者)[^。]{0,40}(把握|区分|特定|分類)[^。]{0,15}困難")
+
+    /// 地域ごとの売上高を「地域（販売先）の把握が困難なため」記載していないという 1 文か。
+    private static func statesSalesByRegionUnavailable(_ sentence: String) -> Bool {
+        let withholds = ["記載を省略", "記載しておりません", "記載していません", "記載はしておりません"]
+        guard withholds.contains(where: sentence.contains),
+            !["固定資産", "非流動資産", "製品"].contains(where: sentence.contains)
+        else { return false }
+        return geographyUntrackablePattern.firstMatch(
+            in: sentence, range: NSRange(sentence.startIndex..., in: sentence)) != nil
+    }
+
     /// geography の same_as 判定に使う文。のれん・減損注記の「セグメント情報に同様」は
     /// 地域ごとの情報ではないので落とす。本邦90%・海外なし・地域別の省略文だけ残す。
     static func geographyDisclosureSentences(from sentences: [String]) -> [String] {
@@ -1073,7 +1087,7 @@ enum BreakdownExtractor {
             || reason == breakdownNotApplicableNoOverseasSales
     }
 
-    /// 省略理由を文だけから分類する（テスト可能な純関数）。海外売上なしを 90% 超より優先する。
+    /// 省略理由を文だけから分類する（テスト可能な純関数）。海外売上なし、90% 超、地域の把握が困難の順に優先する。
     /// 当てはまらなければ nil。
     static func classifyGeographyOmission(sentences: [String]) -> String? {
         func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
@@ -1092,6 +1106,9 @@ enum BreakdownExtractor {
             matches(geographyDomesticDominantPattern, $0) || matches(geographyDomesticMajorityPattern, $0)
         }) {
             return breakdownNotApplicableDomesticDominant90pct
+        }
+        if normalized.contains(where: statesSalesByRegionUnavailable) {
+            return breakdownNotApplicableSalesByRegionUnavailable
         }
         return nil
     }

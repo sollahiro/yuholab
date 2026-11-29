@@ -209,7 +209,27 @@ import Testing
         ])
     }
 
+    /// 顧客の地域（販売先）の把握が困難なため地域ごとの売上高を記載しない文。
+    /// source: code=8304 fy_end=2026-03-31 doc_id=S100YCRO field=geography
+    /// source: code=4176 doc_id=S100ZIZM field=geography
+    /// source: code=3668 doc_id=S100XB7G field=geography
+    @Test func untrackableRegionIsSalesByRegionUnavailable() {
+        let sentences = [
+            "顧客との取引データのうち、資金運用収益、有価証券の売却益等及びデリバティブ取引関連収益等については、顧客の地域別に把握することが困難なため、地域毎の経常収益は記載しておりません。",
+            "(1）売上高当社はネットワーク上のプラットフォームを通じて顧客へ役務提供を行っており、個別の役務の提供を受ける者の把握が困難であるため、記載を省略しております。",
+            "当社グループはネットワーク上でプラットフォームを通じて外部顧客へ販売を行っていることから個別の販売先の把握が困難であるため、記載を省略しております。",
+        ]
+        for sentence in sentences {
+            #expect(
+                classify([sentence]) == breakdownNotApplicableSalesByRegionUnavailable, "\(sentence)")
+        }
+        // 固定資産・製品別の把握困難は、地域ごとの売上高の理由にしない。
+        #expect(classify(["有形固定資産は地域別に区分することが困難なため、記載を省略しております。"]) == nil)
+        #expect(classify(["製品及びサービスごとの販売先の区分が困難であるため、記載を省略しております。"]) == nil)
+    }
+
     @Test func newReasonsAreDeterministic() {
+        #expect(isDeterministicBreakdownNotApplicableReason(breakdownNotApplicableSalesByRegionUnavailable))
         #expect(isDeterministicBreakdownNotApplicableReason(breakdownNotApplicableDomesticDominant90pct))
         #expect(isDeterministicBreakdownNotApplicableReason(breakdownNotApplicableNoOverseasSales))
     }

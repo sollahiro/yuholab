@@ -222,6 +222,8 @@ private struct RegionOmittedCard: View {
             return "有価証券報告書では、地域ごとの情報はセグメント情報と同じとして省略されています。セグメント別売上高をご覧ください。"
         case "domestic_dominant_90pct":
             return "本邦の外部顧客への売上高が連結売上高の90%を超えるため、有価証券報告書では地域ごとの売上高を開示していません。"
+        case "sales_by_region_unavailable":
+            return "顧客の地域の把握が困難なため、有価証券報告書では地域ごとの売上高を開示していません。"
         default:
             return "本邦以外の外部顧客への売上高がないため、有価証券報告書では地域ごとの売上高を開示していません。"
         }
