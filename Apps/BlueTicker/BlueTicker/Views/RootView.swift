@@ -16,6 +16,9 @@ struct RootView: View {
     @State private var hasSideControls = false
     @Query(sort: \WatchedCompany.sortOrder) private var watched: [WatchedCompany]
 
+    /// 同業比較タブを出すか。一旦非公開にしている間は false。画面の実装は残してあるので、true に戻すだけで復活する。
+    private static let showsCompareTab = false
+
     var body: some View {
         TabView(selection: $tab) {
             homeTab
@@ -26,9 +29,11 @@ struct RootView: View {
                 .tabItem { Label("リスト", systemImage: "list.bullet") }
                 .tag(1)
 
-            compareTab
-                .tabItem { Label("同業比較", systemImage: "chart.bar") }
-                .tag(2)
+            if Self.showsCompareTab {
+                compareTab
+                    .tabItem { Label("同業比較", systemImage: "chart.bar") }
+                    .tag(2)
+            }
         }
         .environment(\.hasSideControls, hasSideControls)
         .onGeometryChange(for: Bool.self) { SideControls.isPresent($0.safeAreaInsets) } action: { hasSideControls = $0 }
