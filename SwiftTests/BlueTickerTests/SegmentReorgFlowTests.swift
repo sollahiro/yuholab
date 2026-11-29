@@ -81,6 +81,39 @@ import Testing
             ])
     }
 
+    // 帝人 3401: ITが消えた再編の年。名前が完全に同じ区分はキーが変わっても続きとして帯を引く（前年の値が組み替えられていれば restated）。
+    @Test func identicalLabelsAreFlowsButSimilarNamesAreNot() throws {
+        func named(
+            _ key: String, _ label: String, _ value: Double, prior: Double? = nil
+        ) -> BreakdownRowPayload {
+            var named = row(key, value, prior: prior)
+            named.label = label
+            return named
+        }
+        let old = [
+            named("OLDFIBER", "繊維・製品", 321_000_000_000), named("OLDHEALTH", "ヘルスケア", 145_000_000_000),
+            named("OLDIT", "IT", 72_000_000_000), named("OLDHV", "ヒューマンヘルスケア", 50_000_000_000),
+        ]
+        let new = [
+            // 繊維・製品は前年の値が組み替えられた（321 → 330 十億円）、ヘルスケアは前年の開示と一致。
+            named("NEWFIBER", "繊維・製品", 352_000_000_000, prior: 330_000_000_000), named("NEWHEALTH", "ヘルスケア", 137_000_000_000, prior: 145_000_000_000),
+            named("NEWBEAUTY", "ヘルス＆ビューティ", 200_000_000_000),
+            named("NEWNOPRIOR", "前年の値なし", 10_000_000_000),
+        ]
+        let flows = try flows(old, new)
+        #expect(flows.contains("OLDFIBER>NEWFIBER:restated"))
+        #expect(flows.contains("OLDHEALTH>NEWHEALTH:rename"))
+        // 名前が似ているだけ（ヒューマンヘルスケア → ヘルス＆ビューティ）や、対応する名前が無い IT は引かない。
+        #expect(!flows.contains { $0.hasPrefix("OLDHV>") || $0.hasPrefix("OLDIT>") })
+        // 当年の有報に前年の値が無い区分へは、同じ名前でも引かない（レゾナック2022のその他）。
+        let noPrior = try self.flows(
+            old + [named("OLDNP", "前年の値なし", 20_000_000_000)], new)
+        #expect(!noPrior.contains { $0.hasPrefix("OLDNP>") })
+        // モデルの判定がある旧区分は、同じ名前でも判定に従う（終了なら引かない）。
+        let ended = try self.flows(old, new, [draft(segmentTransitionDecisionSuccessorNone, "OLDFIBER", nil)])
+        #expect(!ended.contains { $0.hasPrefix("OLDFIBER>") })
+    }
+
     @Test func verdictsOverrideTheGroup() throws {
         let old = [row("A", 100), row("B", 60)]
         let new = [row("M", 170, prior: 160)]

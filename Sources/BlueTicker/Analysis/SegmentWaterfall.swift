@@ -562,7 +562,7 @@ public enum SegmentWaterfall {
     /// - 判定の無い merge / split / replace の組は、旧の合計と当年の有報の前年の合計が合うときだけ入れる。
     ///   組の旧区分に、組の外へ移る判定・終了・決められないがあれば、その組は入れない。
     /// - 消えた旧区分を残る 1 区分が受け入れた年（`deterministicAbsorption`）は absorbed。
-    /// - 名称の一致だけの対応と regroup の組は入れない。
+    /// - 区分名が完全に同じ旧区分（モデルの判定なし）は、当年の有報に前年の値があれば、同じ名前の新区分へ入れる（前年の開示と合えば rename、違えば restated）。名称が似ているだけの対応と regroup の組は入れない。
     /// - 両端のどちらかの外部売上が無い・0 の組は入れない（棒が無い区分に帯は引けない）。
     static func reorgFlows(
         fyEnd: String,
@@ -625,6 +625,22 @@ public enum SegmentWaterfall {
             grouping: successors.filter { !segmentTransitionBasisDecisions.contains($0.decision) }
         ) { $0.oldKey ?? "" }
         let reorgOld = Set(groups.flatMap(\.fromKeys))
+        // 区分名が（記号・空白・全半角を除いて）完全に同じで、モデルの判定の無い旧区分は、同じ名前の新区分への続きとする
+        // （キーだけが変わった）。当年の有報に前年の値がある区分だけで、前年の開示と合えば改称、違えば restated。
+        // 名前が似ているだけの対応は入れない。
+        for from in reorgOld.sorted() where verdicts[from] == nil && new[from] == nil {
+            guard let fromRow = old[from] else { continue }
+            let label = normalizedSegmentLabel(fromRow.label)
+            guard !label.isEmpty else { continue }
+            let same = new.filter { normalizedSegmentLabel($0.value.label) == label }.keys.sorted()
+            guard same.count == 1, let to = same.first, !unverified(to),
+                let prior = new[to]?.priorYearExternalSales, let filed = fromRow.externalSales
+            else { continue }
+            let decimals = [prior.decimals, filed.decimals].compactMap { $0 }.min()
+            let tolerance = decimals.map { $0 < 0 ? pow(10.0, Double(-$0)) : 1.0 } ?? 1.0
+            let restated = abs(prior.value - filed.value) > tolerance
+            add(from, to, restated ? segmentWaterfallFlowKindRestated : segmentWaterfallFlowKindRename)
+        }
         for from in reorgOld.sorted() {
             for draft in (verdicts[from] ?? []).sorted(by: { ($0.newKey ?? "") < ($1.newKey ?? "") }) {
                 guard let to = draft.newKey else { continue }
