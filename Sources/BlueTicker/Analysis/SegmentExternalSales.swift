@@ -17,6 +17,30 @@ enum SegmentExternalSales {
     ) -> BreakdownSnapshot? {
         BreakdownNormalizer.normalizeTrueExternalSales(
             facts: facts, labelsByTag: labelsByTag, memberParents: memberParents)
+            ?? uneliminatedSegmentRevenue(
+                facts: facts, labelsByTag: labelsByTag, memberParents: memberParents)
+    }
+
+    /// 外部顧客売上のタグが無く、セグメント売上が `RevenueIFRS` 等（セグメント間を含みうる計のタグ）だけの書類。
+    /// セグメント + その他の和が連結値に一致し、消去の調整行（0 でない reconciling）も無ければ、
+    /// セグメント間取引は消去済み（または無い）ので、その値は外部顧客売上と読める
+    /// （ファーストリテイリング 9983: 4 区分 + その他 = 連結売上収益、調整額は nil）。
+    /// 和が連結値に合わない、または消去の調整行があるときは従来どおり external_sales にしない。
+    static func uneliminatedSegmentRevenue(
+        facts: [BreakdownFact], labelsByTag: [String: String] = [:],
+        memberParents: [String: String] = [:]
+    ) -> BreakdownSnapshot? {
+        for tag in Xbrl.segmentIntersegmentInclusiveRevenueTags {
+            guard let snapshot = BreakdownNormalizer.normalizeSegmentSalesTotal(
+                facts: facts, tag: tag, labelsByTag: labelsByTag, memberParents: memberParents),
+                snapshot.denominator > 0,
+                !snapshot.rows.contains(where: { $0.rowKind == "reconciling" && $0.amount != 0 }),
+                snapshot.rows.filter({ $0.rowKind == "segment" }).count >= 2,
+                additiveRowsClose(snapshot)
+            else { continue }
+            return snapshot
+        }
+        return nil
     }
 
     /// 連結売上高（Summary sales）が分かるときの解決。外部顧客売上の連結値が連結売上高と合わず、
