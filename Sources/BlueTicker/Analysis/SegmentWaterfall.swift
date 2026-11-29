@@ -522,6 +522,7 @@ public enum SegmentWaterfall {
     /// - 判定の無い merge / split / replace の組は、旧の合計と当年の有報の前年の合計が合うときだけ入れる。
     ///   組の旧区分に、組の外へ移る判定・終了・決められないがあれば、その組は入れない。
     /// - 名称の一致だけの対応と regroup の組は入れない。
+    /// - 両端のどちらかの外部売上が無い・0 の組は入れない（棒が無い区分に帯は引けない）。
     static func reorgFlows(
         fyEnd: String,
         previous: (fyEnd: String, docID: String, payload: BreakdownSnapshotPayload)?,
@@ -532,7 +533,8 @@ public enum SegmentWaterfall {
         func byKey(_ rows: [BreakdownRowPayload]) -> [String: BreakdownRowPayload] {
             Dictionary(
                 rows.compactMap { row -> (String, BreakdownRowPayload)? in
-                    guard row.rowKind == "segment", let key = row.segmentKey, row.externalSales != nil
+                    guard row.rowKind == "segment", let key = row.segmentKey,
+                        (row.externalSales?.value ?? 0) > 0
                     else { return nil }
                     return (key, row)
                 }, uniquingKeysWith: { first, _ in first })

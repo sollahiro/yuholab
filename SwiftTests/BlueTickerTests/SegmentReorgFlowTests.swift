@@ -57,6 +57,12 @@ import Testing
         #expect(try flows(old, [row("KEEP", 510, prior: 500), row("M", 170)]) == ["KEEP>KEEP:continue"])
     }
 
+    // 石垣食品 2901: 売上 0 の旧区分は、組の合計が合っても帯を引かない。
+    @Test func zeroSalesEndsHaveNoFlow() throws {
+        let old = [row("A", 12), row("ZERO", 0)]
+        #expect(try flows(old, [row("M", 262, prior: 12)]) == ["A>M:group"])
+    }
+
     @Test func verdictsOverrideTheGroup() throws {
         let old = [row("A", 100), row("B", 60)]
         let new = [row("M", 170, prior: 160)]
