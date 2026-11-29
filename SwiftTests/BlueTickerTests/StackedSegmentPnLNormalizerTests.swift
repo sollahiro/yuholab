@@ -192,4 +192,94 @@ import Foundation
         #expect(StackedSegmentPnLNormalizer.normalizePeriodStackedColumns(
             md, consolidatedSales: Self.m(100)) == nil)
     }
+
+    // MARK: - 事業見出し型（売上と営業利益が別の表）。値は合成。
+
+    private static let headingSales = """
+        |            |  | 前連結会計年度(百万円) |  | 当連結会計年度(百万円) |
+        |------------|--|--------------|--|--------------|
+        | 甲事業        |  |              |  |              |
+        | 外部顧客に対するもの |  | 90           |  | 100          |
+        | セグメント間取引   |  | 1            |  | 2            |
+        | 計          |  | 91           |  | 102          |
+        | 乙事業        |  |              |  |              |
+        | 外部顧客に対するもの |  | 180          |  | 200          |
+        | セグメント間取引   |  | 3            |  | 4            |
+        | 計          |  | 183          |  | 204          |
+        | セグメント間取引消去 |  | △4           |  | △6           |
+        | 連結合計       |  | 270          |  | 300          |
+        """
+
+    private static let headingProfit = """
+        |           |  | 前連結会計年度(百万円) |  | 当連結会計年度(百万円) |
+        |-----------|--|--------------|--|--------------|
+        | 営業利益：     |  |              |  |              |
+        | 乙事業       |  | 18           |  | 30           |
+        | 甲事業       |  | 9            |  | △5           |
+        | 計         |  | 27           |  | 25           |
+        | 全社費用      |  | △2           |  | △3           |
+        | 連結合計      |  | 25           |  | 22           |
+        """
+
+    private static func headingResult(_ markdowns: [String], sales: Double? = 300)
+        -> BreakdownSnapshot?
+    {
+        StackedSegmentPnLNormalizer.normalize(
+            ExtractedBreakdown(
+                method: "html_table",
+                tables: markdowns.map { BreakdownTable(heading: "セグメント情報", markdown: $0) },
+                facts: []),
+            consolidatedSales: sales.map { $0 * Financial.millionYen })
+    }
+
+    private static func expectHeadingRows(_ snapshot: BreakdownSnapshot) {
+        #expect(snapshot.sourceKind == "stacked_segment_pnl")
+        #expect(snapshot.needsReview == false)
+        #expect(snapshot.rows.map(\.rowKind) == ["segment", "segment", "subtotal"])
+        #expect(snapshot.rows.map(\.labelRaw) == ["甲事業", "乙事業", "連結合計"])
+        #expect(snapshot.rows.map(\.label) == ["甲事業", "乙事業", "売上高 計"])
+        #expect(snapshot.rows.map(\.amount) == [100, 200, 300].map { $0 * Financial.millionYen })
+        #expect(snapshot.rows.map(\.profit) == [-5, 30, 25].map { $0 * Financial.millionYen })
+    }
+
+    @Test func segmentHeadingBlocksJoinSalesAndOperatingProfitByName() throws {
+        Self.expectHeadingRows(
+            try #require(Self.headingResult([Self.headingSales, Self.headingProfit])))
+    }
+
+    /// 先頭が空行で、期間見出しが2行目にある表。
+    @Test func segmentHeadingBlocksAcceptPeriodHeaderOnSecondRow() throws {
+        let blank = "|  |  |  |  |  |\n|--|--|--|--|--|\n"
+        let tables = [Self.headingSales, Self.headingProfit].map {
+            blank + $0.replacingOccurrences(
+                of: "\\|-[-|]*\\|\n", with: "", options: .regularExpression)
+        }
+        Self.expectHeadingRows(try #require(Self.headingResult(tables)))
+    }
+
+    @Test func segmentHeadingBlocksRejectSalesSumMismatch() {
+        let broken = Self.headingSales.replacingOccurrences(
+            of: "| 270          |  | 300 ", with: "| 270          |  | 350 ")
+        #expect(broken != Self.headingSales)
+        #expect(Self.headingResult([broken, Self.headingProfit]) == nil)
+    }
+
+    @Test func segmentHeadingBlocksRejectProfitSumMismatch() {
+        let broken = Self.headingProfit.replacingOccurrences(
+            of: "| 27           |  | 25 ", with: "| 27           |  | 40 ")
+        #expect(broken != Self.headingProfit)
+        #expect(Self.headingResult([Self.headingSales, broken]) == nil)
+    }
+
+    @Test func segmentHeadingBlocksRejectSegmentNameMismatch() {
+        let broken = Self.headingProfit.replacingOccurrences(of: "乙事業", with: "丙事業")
+        #expect(Self.headingResult([Self.headingSales, broken]) == nil)
+    }
+
+    @Test func segmentHeadingBlocksIgnoreAssetAndDepreciationSections() {
+        let assets = Self.headingProfit.replacingOccurrences(of: "営業利益：", with: "総資産：")
+        let depreciation = Self.headingProfit.replacingOccurrences(
+            of: "営業利益：", with: "減価償却費：")
+        #expect(Self.headingResult([Self.headingSales, assets, depreciation]) == nil)
+    }
 }
