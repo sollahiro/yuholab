@@ -342,6 +342,23 @@ private actor RecipientClient: DecisionsCompleting {
         #expect(year[segmentWaterfallLineCutKey] as? Bool == true)
     }
 
+    // 3326: 前年の連結計が消えた区分を含んでいても、当年の合計が合えば終了。当年の合計が合わなければ判定しない。
+    @Test func currentTotalGuardsAgainstDroppedRows() throws {
+        func total(_ value: Double) -> BreakdownRowPayload {
+            var row = row("TOTAL", value, prior: 9_999_000_000_000)
+            row.rowKind = breakdownRowKindEntityTotal
+            return row
+        }
+        let current = [
+            row("GAME", 4_570_000_000_000, prior: 4_543_571_000_000),
+            row("MUSIC", 2_090_000_000_000, prior: 1_820_263_000_000),
+        ]
+        let matched = try newest(current + [total(6_660_000_000_000)])
+        #expect(matched[segmentWaterfallReorgEndsKey] != nil)
+        let dropped = try newest(current + [total(7_660_000_000_000)])
+        #expect(dropped[segmentWaterfallReorgEndsKey] == nil)
+    }
+
     @Test func movedOrUnverifiablePriorsAreNotEnded() throws {
         // 音楽の前年の値が増えた（消えた区分の事業が移った可能性）。
         let moved = try newest([

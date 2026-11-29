@@ -63,6 +63,18 @@ import Testing
         #expect(try flows(old, [row("M", 262, prior: 12)]) == ["A>M:group"])
     }
 
+    @Test func restatedSameKeyAndRenameHaveTheirOwnKinds() throws {
+        let old = [row("SAME", 500), row("MOVED", 8_000_000_000), row("OLDKEY", 100)]
+        let new = [
+            row("SAME", 510, prior: 500), row("MOVED", 1_100_000_000, prior: 988_000_000),
+            row("NEWKEY", 110),
+        ]
+        let rename = draft(segmentTransitionDecisionConnect, "OLDKEY", "NEWKEY")
+        #expect(try flows(old, new, [rename]) == [
+            "MOVED>MOVED:restated", "SAME>SAME:continue", "OLDKEY>NEWKEY:rename",
+        ])
+    }
+
     @Test func verdictsOverrideTheGroup() throws {
         let old = [row("A", 100), row("B", 60)]
         let new = [row("M", 170, prior: 160)]

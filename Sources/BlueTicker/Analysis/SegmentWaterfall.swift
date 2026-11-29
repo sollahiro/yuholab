@@ -477,8 +477,8 @@ public enum SegmentWaterfall {
 
     /// 新しい区分が無く、旧区分だけが消えた年の終了。モデルは使わない。残る区分がすべて同じキーで、当年の有報の
     /// 前年の値が前年の開示と一致する（消えた区分の事業が他の区分に移っていない）ときだけ、消えた旧区分を返す。
-    /// 当年の有報に連結計の前年の値があれば、残る区分と調整の前年の値の合計と合うことも求める
-    /// （当年の行の取りこぼしを終了としない）。前年の値が 1 つでも無ければ判定しない。
+    /// 当年の有報に連結計があれば、当年の区分と調整の合計がそれと合うことも求める（当年の行の取りこぼしを
+    /// 終了としない。前年の連結計は消えた区分を含むことがあるので使わない）。前年の値が 1 つでも無ければ判定しない。
     static func deterministicEnds(
         fyEnd: String,
         previous: (fyEnd: String, docID: String, payload: BreakdownSnapshotPayload)?,
@@ -505,10 +505,10 @@ public enum SegmentWaterfall {
             })
         else { return [] }
         if let total = payload.rows.first(where: { $0.rowKind == breakdownRowKindEntityTotal })?
-            .priorYearExternalSales
+            .externalSales
         {
             let parts = payload.rows.filter { $0.rowKind == "segment" || $0.rowKind == "reconciling" }
-                .compactMap(\.priorYearExternalSales)
+                .compactMap(\.externalSales)
             let tolerance = max(1.0, abs(total.value) * regroupExactTolerance)
             guard abs(parts.reduce(0) { $0 + $1.value } - total.value) <= tolerance else { return [] }
         }
@@ -516,7 +516,7 @@ public enum SegmentWaterfall {
     }
 
     /// 年と年の間に帯を引いてよい組（`basis` に帯の種類を入れる）。旧→新の同じ組は 1 つ。
-    /// - 同じ区分の続き（同じキー・改称）は常に入れる。
+    /// - 同じ区分の続き（同じキー・改称）は常に入れる。同じキーで前年の値が組み替えられた区分は restated。
     /// - 区分の切り方を変えた年は、続き以外を入れない。
     /// - モデルの判定がある旧区分は、その判定だけに従う（移り先は 1 本、分割は確かめた行き先、終了・決められないは無し）。
     /// - 判定の無い merge / split / replace の組は、旧の合計と当年の有報の前年の合計が合うときだけ入れる。
@@ -548,8 +548,10 @@ public enum SegmentWaterfall {
             else { return }
             flows.append(SegmentReorgLink(fromKey: from, toKey: to, basis: kind))
         }
+        // 同じキーでも、当年の有報の前年の値が前年の開示と違う区分は、中身が入れ替わっているので種類を分ける。
         for key in new.keys.sorted() where old[key] != nil {
-            add(key, key, segmentWaterfallFlowKindContinue)
+            let restated = new[key].map { isRestated(row: $0, previous: previous.payload) } ?? false
+            add(key, key, restated ? segmentWaterfallFlowKindRestated : segmentWaterfallFlowKindContinue)
         }
         for draft in transitions {
             let decision = publicDecision(

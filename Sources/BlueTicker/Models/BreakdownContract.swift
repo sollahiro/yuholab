@@ -255,6 +255,8 @@ public let segmentWaterfallReorgSplitsKey = "reorg_splits"
 public let segmentWaterfallReorgFlowsKey = "reorg_flows"
 /// 同じキーの区分の続き。
 public let segmentWaterfallFlowKindContinue = "continue"
+/// 同じキーだが、当年の有報で前年の値が組み替えられた区分（範囲が変わっている。割合は分からない）。
+public let segmentWaterfallFlowKindRestated = "restated"
 /// キーが変わった同じ区分。
 public let segmentWaterfallFlowKindRename = "rename"
 /// モデルが選んだ主な移り先。
