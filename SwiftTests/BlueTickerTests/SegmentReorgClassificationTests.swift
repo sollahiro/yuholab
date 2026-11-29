@@ -295,3 +295,62 @@ private actor RecipientClient: DecisionsCompleting {
         #expect(samples[keys[0]]?.probability == 0.97)
     }
 }
+
+// ソニー 6758: 2026 年 3 月期に金融だけが消え、残る区分の前年の値は前年の開示のまま。
+@Suite struct SegmentDeterministicEndTests {
+    private func row(_ key: String, _ value: Double, prior: Double? = nil) -> BreakdownRowPayload {
+        var row = BreakdownRowPayload(
+            labelRaw: key, label: key, amount: value, profit: nil, rowKind: "segment")
+        row.segmentKey = key
+        row.externalSales = BreakdownMetricCellPayload(
+            value: value, basis: breakdownSourceXbrlFacts, source: "Sales", decimals: -6)
+        if let prior {
+            row.priorYearExternalSales = BreakdownMetricCellPayload(
+                value: prior, basis: breakdownSourceXbrlFacts, source: "Sales", decimals: -6)
+        }
+        return row
+    }
+
+    private func newest(_ current: [BreakdownRowPayload]) throws -> [String: Any] {
+        func payload(_ rows: [BreakdownRowPayload]) -> BreakdownSnapshotPayload {
+            BreakdownSnapshotPayload(
+                axis: breakdownAxisSegment, denominator: 1, denominatorTag: "Sales",
+                rows: rows, sourceKind: breakdownSourceXbrlFacts, needsReview: false, warnings: [])
+        }
+        let json = SegmentWaterfall.jsonObject(
+            code: "6758", metric: segmentWaterfallMetricExternalSales,
+            years: [
+                (fyEnd: "2025-03-31", docID: "A", payload: payload([
+                    row("GAME", 4_543_571_000_000), row("MUSIC", 1_820_263_000_000),
+                    row("FIN", 922_147_000_000),
+                ])),
+                (fyEnd: "2026-03-31", docID: "B", payload: payload(current)),
+            ],
+            transitions: [])
+        return try #require((json["years"] as? [[String: Any]])?.first)
+    }
+
+    @Test func onlyDisappearedSegmentWithUnchangedPriorsIsEnded() throws {
+        let year = try newest([
+            row("GAME", 4_570_053_000_000, prior: 4_543_571_000_000),
+            row("MUSIC", 2_090_534_000_000, prior: 1_820_263_000_000),
+        ])
+        #expect(year[segmentWaterfallReorgEndsKey] as? [[String: String]] == [
+            ["from": "FIN", "basis": "deterministic"]
+        ])
+        #expect(year[segmentWaterfallLineCutKey] as? Bool == true)
+    }
+
+    @Test func movedOrUnverifiablePriorsAreNotEnded() throws {
+        // 音楽の前年の値が増えた（消えた区分の事業が移った可能性）。
+        let moved = try newest([
+            row("GAME", 4_570_053_000_000, prior: 4_543_571_000_000),
+            row("MUSIC", 2_090_534_000_000, prior: 2_742_410_000_000),
+        ])
+        #expect(moved[segmentWaterfallReorgEndsKey] == nil)
+        let missing = try newest([
+            row("GAME", 4_570_053_000_000, prior: 4_543_571_000_000), row("MUSIC", 2_090_534_000_000),
+        ])
+        #expect(missing[segmentWaterfallReorgEndsKey] == nil)
+    }
+}

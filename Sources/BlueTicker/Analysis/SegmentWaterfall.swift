@@ -78,6 +78,16 @@ public enum SegmentWaterfall {
                 fyEnd: fyEnd, previous: previous, payload: payload, metric: metric,
                 transitions: yearTransitions, verdicts: successors)
             : []
+        let ended =
+            seriesKeys == nil && reorgGroups.isEmpty
+            ? deterministicEnds(
+                fyEnd: fyEnd, previous: previous, payload: payload, transitions: yearTransitions)
+            : []
+        if !ended.isEmpty {
+            object[segmentWaterfallReorgEndsKey] = ended.map {
+                ["from": $0, "basis": segmentTransitionBasisDeterministic]
+            }
+        }
         object[segmentWaterfallSegmentsKey] = items.filter { $0.row.rowKind == "segment" }.map {
             entry -> [String: Any] in
             var item = entry.item
@@ -452,6 +462,46 @@ public enum SegmentWaterfall {
             object[segmentWaterfallReorgBasisChangedKey] = true
         }
         return object
+    }
+
+    /// 新しい区分が無く、旧区分だけが消えた年の終了。モデルは使わない。残る区分がすべて同じキーで、当年の有報の
+    /// 前年の値が前年の開示と一致する（消えた区分の事業が他の区分に移っていない）ときだけ、消えた旧区分を返す。
+    /// 当年の有報に連結計の前年の値があれば、残る区分と調整の前年の値の合計と合うことも求める
+    /// （当年の行の取りこぼしを終了としない）。前年の値が 1 つでも無ければ判定しない。
+    static func deterministicEnds(
+        fyEnd: String,
+        previous: (fyEnd: String, docID: String, payload: BreakdownSnapshotPayload)?,
+        payload: BreakdownSnapshotPayload, transitions: [SegmentTransitionDraft]
+    ) -> [String] {
+        guard let previous, isAdjacentYear(newer: fyEnd, older: previous.fyEnd) else { return [] }
+        let current = payload.rows.filter { $0.rowKind == "segment" && $0.externalSales != nil }
+        let oldKeys = Set(
+            previous.payload.rows.compactMap { row -> String? in
+                row.rowKind == "segment" && (row.externalSales?.value ?? 0) > 0 ? row.segmentKey : nil
+            })
+        let newKeys = Set(current.compactMap(\.segmentKey))
+        let connected = Set(
+            transitions.filter {
+                let decision = publicDecision(
+                    stored: $0.decision, oldKey: $0.oldKey, newKey: $0.newKey)
+                return decision == segmentTransitionDecisionConnect
+                    || decision == segmentWaterfallDecisionRename
+            }.compactMap(\.oldKey))
+        let gone = oldKeys.subtracting(newKeys).subtracting(connected)
+        guard !gone.isEmpty, !current.isEmpty, newKeys.isSubset(of: oldKeys),
+            current.allSatisfy({
+                $0.priorYearExternalSales != nil && !isRestated(row: $0, previous: previous.payload)
+            })
+        else { return [] }
+        if let total = payload.rows.first(where: { $0.rowKind == breakdownRowKindEntityTotal })?
+            .priorYearExternalSales
+        {
+            let parts = payload.rows.filter { $0.rowKind == "segment" || $0.rowKind == "reconciling" }
+                .compactMap(\.priorYearExternalSales)
+            let tolerance = max(1.0, abs(total.value) * regroupExactTolerance)
+            guard abs(parts.reduce(0) { $0 + $1.value } - total.value) <= tolerance else { return [] }
+        }
+        return gone.sorted()
     }
 
     /// Jev に聞く再編年の問い。旧区分 1 つにつき「主な移り先」を聞く。
