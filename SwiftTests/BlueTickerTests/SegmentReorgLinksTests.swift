@@ -136,6 +136,23 @@ private actor ReorgAnswers: SegmentReorgDeciding {
         #expect(asked.filter { $0[0] == "業務用システム事業" }.map { $0[1] }.contains(second))
     }
 
+    @Test func sameNamedOldSegmentIsNotAskedAndCandidatesIncludeUngroupedSegments() throws {
+        let previous = payload([
+            row("A", "通信事業", 100), row("B", "業務用システム事業", 50), row("C", "店舗サービス事業", 70),
+        ])
+        let current = payload([
+            // 旧の「通信事業」と同じ名前（キーは違う）。組に入らない区分 EXTRA も候補に入る。
+            row("T2", "通信事業", 200), row("S", "店舗・施設", 15), row("F", "金融事業", 5),
+            row("EXTRA", "新規事業", 30),
+        ])
+        let question = try #require(
+            SegmentWaterfall.reorgQuestion(
+                fyEnd: "2025-08-31", previous: ("2024-08-31", "A", previous), payload: current,
+                transitions: []))
+        #expect(question.old.map(\.label) == ["業務用システム事業", "店舗サービス事業"])
+        #expect(question.new.map(\.key).contains("EXTRA"))
+    }
+
     @Test func storedSuccessorsBecomeJevLinksWithoutChangingPriorOrLineCut() throws {
         let years = [
             (fyEnd: "2024-08-31", docID: "A", payload: old),
@@ -168,5 +185,18 @@ private actor ReorgAnswers: SegmentReorgDeciding {
             return try JSONSerialization.data(withJSONObject: copy, options: [.sortedKeys])
         }
         #expect(try stripped(plain) == stripped(judged))
+    }
+}
+
+@Suite struct SegmentNoteTableTests {
+    @Test func keepsTextTablesAndDropsNumericOnes() {
+        let html = """
+            <p>報告セグメント</p>
+            <table><tr><td>通信事業</td><td>携帯電話の販売</td></tr></table>
+            <table><tr><td>通信事業</td><td>1,234</td></tr><tr><td>合計</td><td>5,678</td></tr></table>
+            """
+        let text = BreakdownExtractor.textOnlyTables(html)
+        #expect(text.contains("携帯電話の販売"))
+        #expect(!text.contains("1,234"))
     }
 }

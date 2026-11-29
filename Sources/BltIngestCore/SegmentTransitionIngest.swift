@@ -61,7 +61,7 @@ private func writeSuccessors(
         model.id = id
         model.decision = verdict.decision
         model.basis = segmentTransitionBasisJev
-        model.matched = segmentTransitionMatchedReorg
+        model.matched = segmentTransitionMatchedReorgCurrent
         model.needsReview = verdict.decision == segmentTransitionDecisionSuccessorReview
         try await model.create(on: db)
     }
@@ -93,8 +93,11 @@ private func writeSegmentTransitions(
             fyEnd: current.fyEnd, previous: previous, payload: current.payload, transitions: drafts)
         {
             let judged = Set(
-                stored.filter { segmentTransitionSuccessorDecisions.contains($0.decision) }
-                    .compactMap(\.oldKey))
+                stored.filter {
+                    $0.decision == segmentTransitionDecisionSuccessor
+                        || ($0.decision == segmentTransitionDecisionSuccessorReview
+                            && $0.matched == segmentTransitionMatchedReorgCurrent)
+                }.compactMap(\.oldKey))
             question.old = question.old.filter { !judged.contains($0.key) }
             if !question.old.isEmpty {
                 pending.append(

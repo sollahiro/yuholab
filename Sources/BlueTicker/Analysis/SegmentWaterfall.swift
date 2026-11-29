@@ -382,7 +382,8 @@ public enum SegmentWaterfall {
         let decided = Set(verdicts.compactMap(\.oldKey))
         let judged = verdicts.compactMap { draft -> SegmentReorgLink? in
             guard let from = draft.oldKey, let to = draft.newKey,
-                fromKeys.contains(from), toKeys.contains(to)
+                fromKeys.contains(from),
+                payload.rows.contains(where: { $0.rowKind == "segment" && $0.segmentKey == to })
             else { return nil }
             return SegmentReorgLink(fromKey: from, toKey: to, basis: segmentTransitionBasisJev)
         }
@@ -410,13 +411,26 @@ public enum SegmentWaterfall {
                     priorSales: $0.priorYearExternalSales?.value)
             }
         }
-        let newKeys = Set(payload.rows.filter { $0.rowKind == "segment" }.compactMap(\.segmentKey))
+        let newRows = payload.rows.filter { $0.rowKind == "segment" && $0.segmentKey != nil }
+        let newKeys = Set(newRows.compactMap(\.segmentKey))
+        // 当年に同じ名前の区分がある旧区分は、名称の対応（reorg_links）で決まるので聞かない。
+        let newLabels = Set(newRows.map { normalizedSegmentLabel($0.label) })
         let askedKeys = regroups.flatMap(\.fromKeys).filter { !newKeys.contains($0) }
+        // 売上が無い・0 の旧区分は移り先を聞いても意味がない。
         let old = askedKeys.compactMap { segment($0, previous.payload.rows) }
-        let new = regroups.flatMap(\.toKeys).compactMap { segment($0, payload.rows) }
+            .filter { ($0.sales ?? 0) > 0 && !newLabels.contains(normalizedSegmentLabel($0.label)) }
+        // 移り先の候補は、当年の売上のある区分すべて（再編の組に入っていない区分も含む）。同じ名前は 1 つにする。
+        var seenLabels: Set<String> = []
+        let new = newRows.compactMap { $0.segmentKey.flatMap { segment($0, payload.rows) } }
+            .filter { ($0.sales ?? 0) > 0 && seenLabels.insert($0.label).inserted }
         guard !old.isEmpty, new.count >= 2 else { return nil }
         let allOld = groups.flatMap(\.fromKeys).compactMap { segment($0, previous.payload.rows) }
         return SegmentReorgQuestion(fyEnd: fyEnd, old: old, new: new, allOld: allOld)
+    }
+
+    /// 区分名の同一判定用。全角半角・空白の違いだけをならす。
+    static func normalizedSegmentLabel(_ label: String) -> String {
+        label.precomposedStringWithCompatibilityMapping.filter { !$0.isWhitespace }
     }
 
     /// regroup を、旧の合計と新の合計が近い部分集合の組に分ける。

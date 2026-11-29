@@ -147,6 +147,16 @@ private func seedYear(
             let second = try await CompanySegmentTransition.query(on: db).filter(\.$code == "1234").all()
 
             #expect(await calls.values == [["S2025", "S2026"]])
+
+            // 古い版の「決められない」は聞き直す。決まった行と今の版の行は聞き直さない。
+            for row in second where row.decision == segmentTransitionDecisionSuccessorReview {
+                row.matched = segmentTransitionMatchedReorg
+                try await row.update(on: db)
+            }
+            try await runSegmentTransitionIngest(db: db, listedCodes: ["1234"], judge: judge)
+            #expect(await calls.values.count == 2)
+            try await runSegmentTransitionIngest(db: db, listedCodes: ["1234"], judge: judge)
+            #expect(await calls.values.count == 2)
             #expect(Set(first.compactMap(\.id)) == Set(second.compactMap(\.id)))
             #expect(second.filter { segmentTransitionSuccessorDecisions.contains($0.decision) }.count == 2)
 
