@@ -719,6 +719,28 @@ import Testing
         #expect(drafts[0].basis == segmentTransitionBasisDeterministic)
     }
 
+    @Test func keysDifferingOnlyInCaseAreConnectedAsRename() {
+        // ファーストリテイリング: 国内ユニクロの識別名の大文字小文字だけが変わった（UNIQLOJAPAN → UNIQLOJapan）。
+        func row(_ key: String, _ amount: Double) -> BreakdownRowPayload {
+            var row = BreakdownRowPayload(
+                labelRaw: key, label: "国内ユニクロ", amount: amount, profit: nil, rowKind: "segment")
+            row.segmentKey = key
+            return row
+        }
+        let drafts = SegmentTransitionMatcher.match(
+            oldRows: [row("E1:ext:UNIQLOJAPANMember", 100)],
+            newRows: [row("E1:ext:UNIQLOJapanMember", 120)], fyEnd: "2026-08-31")
+        #expect(drafts.count == 1)
+        #expect(drafts[0].decision == segmentTransitionDecisionConnect)
+        #expect(drafts[0].matched == segmentTransitionMatchedCaseOnly)
+        #expect(drafts[0].oldKey == "E1:ext:UNIQLOJAPANMember")
+        #expect(drafts[0].newKey == "E1:ext:UNIQLOJapanMember")
+        // 会社や種類が違えば、大文字小文字が同じでも結ばない。
+        #expect(!SegmentTransitionMatcher.isCaseOnlyRename(oldKey: "E1:ext:AMember", newKey: "E2:ext:aMember"))
+        #expect(!SegmentTransitionMatcher.isCaseOnlyRename(oldKey: "E1:ext:AMember", newKey: "E1:std:aMember"))
+        #expect(!SegmentTransitionMatcher.isCaseOnlyRename(oldKey: "E1:ext:AMember", newKey: "E1:ext:AMember"))
+    }
+
     @Test func jevConnectRequiresConfidence() {
         let draft = SegmentTransitionDraft(
             oldKey: "a", newKey: "b", fyEnd: "2026-03-31",
