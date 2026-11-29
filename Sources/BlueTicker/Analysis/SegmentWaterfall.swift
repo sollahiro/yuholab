@@ -449,9 +449,11 @@ public enum SegmentWaterfall {
         return SegmentReorgQuestion(fyEnd: fyEnd, old: old, new: new, allOld: allOld)
     }
 
-    /// 区分名の同一判定用。全角半角・空白の違いだけをならす。
+    /// 区分名の同一判定用。全角半角・空白・記号（＆・括弧など）の違いだけをならす。
     static func normalizedSegmentLabel(_ label: String) -> String {
-        label.precomposedStringWithCompatibilityMapping.filter { !$0.isWhitespace }
+        String(
+            label.precomposedStringWithCompatibilityMapping
+                .filter { !$0.isWhitespace && !$0.isPunctuation && !$0.isSymbol })
     }
 
     /// regroup を、旧の合計と新の合計が近い部分集合の組に分ける。

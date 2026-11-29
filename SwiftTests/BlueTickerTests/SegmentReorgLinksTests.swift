@@ -326,3 +326,17 @@ private actor ReorgAnswers: SegmentReorgDeciding {
         #expect(question.old.map(\.key).contains("A"))
     }
 }
+
+@Suite struct SegmentLabelNormalizationTests {
+    @Test func ignoresAmpersandsAndWidthDifferences() {
+        #expect(
+            SegmentWaterfall.normalizedSegmentLabel("ヘルス＆ビューティケア事業")
+                == SegmentWaterfall.normalizedSegmentLabel("ヘルスビューティケア事業"))
+        #expect(
+            SegmentWaterfall.normalizedSegmentLabel("ＩＴ・サービス")
+                == SegmentWaterfall.normalizedSegmentLabel("ITサービス"))
+        #expect(
+            SegmentWaterfall.normalizedSegmentLabel("通信事業")
+                != SegmentWaterfall.normalizedSegmentLabel("通信・エネルギー事業"))
+    }
+}
