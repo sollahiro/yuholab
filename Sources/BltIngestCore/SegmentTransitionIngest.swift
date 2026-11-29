@@ -26,6 +26,15 @@ func runSegmentTransitionIngest(
         for item in pending {
             let verdicts = await judge(item.question, item.previousDocID, item.docID)
             guard !verdicts.isEmpty else { continue }
+            for verdict in verdicts {
+                logger?.info(
+                    "segment reorg verdict",
+                    metadata: [
+                        "code": .string(code), "fy_end": .string(item.question.fyEnd),
+                        "old": .string(verdict.oldKey), "new": .string(verdict.newKey ?? "-"),
+                        "decision": .string(verdict.decision), "samples": .string(verdict.detail),
+                    ])
+            }
             try await withDbRetry(
                 logger: logger, context: "company_segment_transitions successor code=\(code)"
             ) {

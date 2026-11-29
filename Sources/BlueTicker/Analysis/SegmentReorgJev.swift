@@ -44,11 +44,19 @@ public struct SegmentReorgVerdict: Equatable, Sendable {
     public var oldKey: String
     public var newKey: String?
     public var decision: String
+    /// 各段の 3 回の選択と確率（ログ用。保存しない）。
+    public var detail: String
 
-    public init(oldKey: String, newKey: String?, decision: String) {
+    public init(oldKey: String, newKey: String?, decision: String, detail: String = "") {
         self.oldKey = oldKey
         self.newKey = newKey
         self.decision = decision
+        self.detail = detail
+    }
+
+    /// ログ用の `detail` は比べない。
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.oldKey == rhs.oldKey && lhs.newKey == rhs.newKey && lhs.decision == rhs.decision
     }
 }
 
@@ -90,24 +98,34 @@ enum SegmentReorgJev {
                 fyEnd: question.fyEnd, oldLabel: old.label,
                 filedOld: question.allOld, currentNew: question.new,
                 previousFilingText: previousFilingText, currentFilingText: currentFilingText)
-            var reached = false
+            var incomplete = false
             var chosen: String?
+            var detail: [String] = []
             for model in models {
                 let result = await JevDecisionSampler.decide(policy: jevPolicy, options: options) {
                     await decider.chooseDestination(pair, options: options, model: model)
                 }
-                if result.calls.contains(where: { $0.selected != nil }) { reached = true }
+                if result.calls.contains(where: { $0.selected == nil }) { incomplete = true }
+                detail.append(
+                    "\(model): "
+                        + result.calls.map {
+                            ($0.selected ?? "failed") + "@"
+                                + ($0.probability.map { String(format: "%.2f", $0) } ?? "-")
+                        }.joined(separator: ","))
                 if case .accepted(let key) = result.status, key != cannotDecide {
                     chosen = key
                     break
                 }
             }
-            guard reached else { continue }
+            // 呼び出しが 1 回でも失敗した（混雑・接続エラー）のに移り先が決まらなかった旧区分は保存しない。
+            // 「決められない」を保存すると、失敗が原因でも聞き直されなくなる。
+            guard chosen != nil || !incomplete else { continue }
             verdicts.append(
                 SegmentReorgVerdict(
                     oldKey: old.key, newKey: chosen,
                     decision: chosen == nil
-                        ? segmentTransitionDecisionSuccessorReview : segmentTransitionDecisionSuccessor))
+                        ? segmentTransitionDecisionSuccessorReview : segmentTransitionDecisionSuccessor,
+                    detail: detail.joined(separator: " | ")))
         }
         return verdicts
     }
