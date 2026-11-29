@@ -1006,16 +1006,17 @@ public extension BltServerContext {
     /// 再編の移り先を Jev で判定できるか（Decisions キーがあるか）。
     var judgesSegmentReorg: Bool { segmentReorgDecider != nil }
 
-    /// 前年と当年の有報のセグメント注記を根拠に、旧区分ごとの主な移り先を判定する。書類か注記が取れなければ空。
+    /// 前年と当年の有報のセグメント注記を根拠に、旧区分ごとの主な移り先（決められなければ理由）と区分の切り方の
+    /// 変更を判定する。書類か注記が取れなければ空。
     func judgeSegmentReorg(
         _ question: SegmentReorgQuestion, previousDocID: String, docID: String
-    ) async -> [SegmentReorgVerdict] {
+    ) async -> SegmentReorgJudgement {
         guard let decider = segmentReorgDecider,
             let previousDir = await downloadAnnualFilingXbrl(docID: previousDocID),
             let currentDir = await downloadAnnualFilingXbrl(docID: docID),
             let previousText = BreakdownExtractor.segmentNoteOverviewText(xbrlDir: previousDir),
             let currentText = BreakdownExtractor.segmentNoteOverviewText(xbrlDir: currentDir)
-        else { return [] }
+        else { return SegmentReorgJudgement(verdicts: []) }
         return await SegmentReorgJev.judge(
             question, previousFilingText: previousText, currentFilingText: currentText,
             decider: decider)

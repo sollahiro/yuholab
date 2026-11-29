@@ -243,21 +243,44 @@ func isNonRetryableDecisionsError(_ error: any Error) -> Bool {
     return false
 }
 
+/// 混雑による拒否、または接続の失敗。時間を置けば通ることがある。
+func isCongestedDecisionsError(_ error: any Error) -> Bool {
+    if case ChatCompletionError.httpError(let status, _) = error { return status == 429 }
+    if let url = error as? URLError {
+        return url.code == .cannotConnectToHost || url.code == .networkConnectionLost
+    }
+    return false
+}
+
 enum JevDecisionTransport {
+    /// 429・接続失敗のときに、順に待ってから送り直す秒数。
+    static let rateLimitRetryDelays: [Double] = [2, 5, 15]
+
     static func decide(
         client: any DecisionsCompleting,
         requestJSON: Data,
         retries: Int = JevDecisionPolicy.defaultTransportRetries,
-        onFailure: String
+        onFailure: String,
+        rateLimitDelays: [Double] = rateLimitRetryDelays
     ) async -> Data? {
         var lastError: (any Error)?
-        for _ in 0...max(retries, 0) {
+        var attempt = 0
+        var waited = 0
+        while true {
             do {
                 return try await client.decide(requestJSON: requestJSON)
             } catch {
                 lastError = error
                 // 認証・課金・権限の拒否は、再送しても通らない。無駄な呼び出しを増やさない。
                 if isNonRetryableDecisionsError(error) { break }
+                // 混雑（429）と接続できないときは、間を空けてから送り直す。すぐ再送しても通らない。
+                if isCongestedDecisionsError(error), waited < rateLimitDelays.count {
+                    try? await Task.sleep(nanoseconds: UInt64(rateLimitDelays[waited] * 1_000_000_000))
+                    waited += 1
+                    continue
+                }
+                if attempt >= max(retries, 0) { break }
+                attempt += 1
             }
         }
         if let lastError {

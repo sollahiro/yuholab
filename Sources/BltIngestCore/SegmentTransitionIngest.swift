@@ -24,30 +24,39 @@ func runSegmentTransitionIngest(
         guard let judge else { continue }
         // 書類の取得と Jev の呼び出しは長いので、DB の再試行・タイムアウトの外で行う。
         for item in pending {
-            let verdicts = await judge(item.question, item.previousDocID, item.docID)
-            guard !verdicts.isEmpty else { continue }
-            for verdict in verdicts {
+            let judgement = await judge(item.question, item.previousDocID, item.docID)
+            guard !judgement.isEmpty else { continue }
+            if let basis = judgement.basis {
+                logger?.info(
+                    "segment reorg basis",
+                    metadata: [
+                        "code": .string(code), "fy_end": .string(item.question.fyEnd),
+                        "decision": .string(basis), "samples": .string(judgement.basisDetail),
+                    ])
+            }
+            for verdict in judgement.verdicts {
                 logger?.info(
                     "segment reorg verdict",
                     metadata: [
                         "code": .string(code), "fy_end": .string(item.question.fyEnd),
                         "old": .string(verdict.oldKey), "new": .string(verdict.newKey ?? "-"),
+                        "split": .string(verdict.splitKeys.joined(separator: ",")),
                         "decision": .string(verdict.decision), "samples": .string(verdict.detail),
                     ])
             }
             try await withDbRetry(
                 logger: logger, context: "company_segment_transitions successor code=\(code)"
             ) {
-                try await writeSuccessors(verdicts, code: code, fyEnd: item.question.fyEnd, db: db)
+                try await writeJudgement(judgement, code: code, fyEnd: item.question.fyEnd, db: db)
             }
         }
     }
 }
 
-/// 移り先の判定（問い・前年の docID・当年の docID → 旧区分ごとの結果）。判定済みの旧区分は問いに含めない。
+/// 移り先の判定（問い・前年の docID・当年の docID → 判定結果）。判定済みのものは問いに含めない。
 typealias SegmentReorgJudge = @Sendable (
     SegmentReorgQuestion, String, String
-) async -> [SegmentReorgVerdict]
+) async -> SegmentReorgJudgement
 
 private struct PendingReorg: Sendable {
     var question: SegmentReorgQuestion
@@ -55,25 +64,104 @@ private struct PendingReorg: Sendable {
     var docID: String
 }
 
-/// 同じ旧区分の行があれば置き換える（再試行しても結果は同じ）。
-private func writeSuccessors(
-    _ verdicts: [SegmentReorgVerdict], code: String, fyEnd: String, db: Database
+/// 同じ旧区分の判定の行（分割は複数行）があれば置き換える（再試行しても結果は同じ）。
+private func writeJudgement(
+    _ judgement: SegmentReorgJudgement, code: String, fyEnd: String, db: Database
 ) async throws {
-    for verdict in verdicts {
-        // 年のつなぎの行（同じ旧・新の組がありうる）と ID を分ける。
-        let id = CompanySegmentTransition.compositeID(
-            code: code, fyEnd: fyEnd, oldKey: verdict.oldKey, newKey: nil)
-            + "#successor"
-        try await CompanySegmentTransition.find(id, on: db)?.delete(on: db)
+    let stored = try await CompanySegmentTransition.query(on: db)
+        .filter(\.$code == code)
+        .filter(\.$fyEnd == fyEnd)
+        .all()
+        .filter { segmentTransitionSuccessorDecisions.contains($0.decision) }
+    // 年のつなぎの行（同じ旧・新の組がありうる）と ID を分ける。
+    func create(
+        oldKey: String?, newKey: String?, suffix: String, decision: String, matched: String
+    ) async throws {
         let model = CompanySegmentTransition(
-            code: code, fyEnd: fyEnd, oldKey: verdict.oldKey, newKey: verdict.newKey)
-        model.id = id
-        model.decision = verdict.decision
+            code: code, fyEnd: fyEnd, oldKey: oldKey, newKey: newKey)
+        model.id =
+            CompanySegmentTransition.compositeID(
+                code: code, fyEnd: fyEnd, oldKey: oldKey, newKey: nil) + suffix
+        model.decision = decision
         model.basis = segmentTransitionBasisJev
-        model.matched = segmentTransitionMatchedReorgCurrent
-        model.needsReview = verdict.decision == segmentTransitionDecisionSuccessorReview
+        model.matched = matched
+        model.needsReview = decision == segmentTransitionDecisionSuccessorReview
+            || decision == segmentTransitionDecisionBasisReview
         try await model.create(on: db)
     }
+    for verdict in judgement.verdicts {
+        for row in stored where row.oldKey == verdict.oldKey {
+            try await row.delete(on: db)
+        }
+        let matched =
+            verdict.classified
+            ? segmentTransitionMatchedReorgClassified : segmentTransitionMatchedReorgCurrent
+        if verdict.decision == segmentTransitionDecisionSuccessorSplit, !verdict.splitKeys.isEmpty {
+            for key in verdict.splitKeys {
+                try await create(
+                    oldKey: verdict.oldKey, newKey: key, suffix: "#successor#\(key)",
+                    decision: verdict.decision, matched: matched)
+            }
+        } else {
+            try await create(
+                oldKey: verdict.oldKey, newKey: verdict.newKey, suffix: "#successor",
+                decision: verdict.decision, matched: matched)
+        }
+    }
+    if let basis = judgement.basis {
+        for row in stored where segmentTransitionBasisDecisions.contains(row.decision) {
+            try await row.delete(on: db)
+        }
+        try await create(
+            oldKey: nil, newKey: nil, suffix: "#basis", decision: basis,
+            matched: segmentTransitionMatchedReorgClassified)
+    }
+}
+
+/// 判定済みの行を問いから外す。採用した移り先は聞き直さない。決められない・終了・分割は、移り先の質問の版が
+/// 今のものなら移り先は聞かず、分類の版が古ければ分類だけ聞く。切り方の変更は年に 1 回。
+private func pendingQuestion(
+    _ question: SegmentReorgQuestion, stored: [CompanySegmentTransition]
+) -> SegmentReorgQuestion {
+    var question = question
+    let currentDestination = segmentTransitionMatchedReorgCurrent + "/"
+    let verdicts = stored.filter {
+        segmentTransitionSuccessorDecisions.contains($0.decision)
+            && !segmentTransitionBasisDecisions.contains($0.decision)
+    }
+    var done: Set<String> = []
+    var classifyOnly: Set<String> = []
+    for row in verdicts {
+        guard let key = row.oldKey else { continue }
+        if row.decision == segmentTransitionDecisionSuccessor
+            || row.matched == segmentTransitionMatchedReorgClassified
+        {
+            done.insert(key)
+        } else if row.matched == segmentTransitionMatchedReorgCurrent
+            || row.matched.hasPrefix(currentDestination)
+        {
+            classifyOnly.insert(key)
+        }
+    }
+    let endedKeys = Set(
+        verdicts.filter {
+            $0.decision == segmentTransitionDecisionSuccessorNone && done.contains($0.oldKey ?? "")
+        }.compactMap(\.oldKey))
+    question.endedSales = question.old.filter { endedKeys.contains($0.key) }
+        .compactMap(\.sales).reduce(0, +)
+    question.classifyOnly = question.old.filter {
+        classifyOnly.contains($0.key) && !done.contains($0.key)
+    }
+    question.old = question.old.filter {
+        !done.contains($0.key) && !classifyOnly.contains($0.key)
+    }
+    let basis = stored.filter {
+        segmentTransitionBasisDecisions.contains($0.decision)
+            && $0.matched == segmentTransitionMatchedReorgClassified
+    }
+    question.asksBasis = basis.isEmpty
+    question.basisChanged = basis.contains { $0.decision == segmentTransitionDecisionBasisChanged }
+    return question
 }
 
 private func writeSegmentTransitions(
@@ -98,17 +186,11 @@ private func writeSegmentTransitions(
             .all()
         let existing = stored.filter { !segmentTransitionSuccessorDecisions.contains($0.decision) }
         // 移り先の判定は残す。判定済みの組は聞き直さない。
-        if var question = SegmentWaterfall.reorgQuestion(
+        if let asked = SegmentWaterfall.reorgQuestion(
             fyEnd: current.fyEnd, previous: previous, payload: current.payload, transitions: drafts)
         {
-            let judged = Set(
-                stored.filter {
-                    $0.decision == segmentTransitionDecisionSuccessor
-                        || ($0.decision == segmentTransitionDecisionSuccessorReview
-                            && $0.matched == segmentTransitionMatchedReorgCurrent)
-                }.compactMap(\.oldKey))
-            question.old = question.old.filter { !judged.contains($0.key) }
-            if !question.old.isEmpty {
+            let question = pendingQuestion(asked, stored: stored)
+            if !question.isEmpty {
                 pending.append(
                     PendingReorg(
                         question: question, previousDocID: previous.docID, docID: current.docID))

@@ -470,6 +470,14 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 決める。複数対複数（regroup）は組では全行を並べる。終了・新規だけの年は reorgs を出さない。
                 旧も新も複数の年で移り先が分かる行は reorg_links[]（from / to は segment_key、basis は
                 same_key / name / jev＝有報のセグメント注記から判定）に出す。多対多で、組をまたぐことがある。載らない行の移り先は分からない。
+                当年の区分に移っていない旧区分（終了）は reorg_ends[]（from / basis は jev、または新しい区分が無く
+                残る区分の前年の値が変わらない年の deterministic）、主な移り先が無く分かれた旧区分は
+                reorg_splits[]（from / to は分かった行き先で空のことがある / basis。配分の金額は無い）に出す。
+                区分の切り方（事業別・地域別など）を変えた年は reorg_basis_changed が true。いずれも判定できた分だけ。
+                前年と当年の間に帯を引いてよい組は reorg_flows[]（from / to は segment_key、kind は continue / rename /
+                restated / successor / split / group / absorbed。restated は同じ区分（同じキーか改称）で中身が組み替えられたもの、
+                absorbed は消えた旧区分を受け入れた区分）。
+                載らない組には帯を引かないでください。帯の太さは移った金額を表しません。
                 metric は external_sales / profit / segment_assets / capital_expenditures /
                 noncurrent_asset_additions（省略時 external_sales）。
                 key または segment_key を付けるとそのキーの系列（rename でキーが変わった年も含む）。
