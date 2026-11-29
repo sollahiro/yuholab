@@ -47,7 +47,10 @@ enum StackedSegmentPnLNormalizer {
                 best = candidate
             }
         }
-        return best
+        // 表をまたぐ型は、1表で完結する型がどれも当たらないときだけ試す。
+        return best ?? normalizeSegmentHeadingBlocks(
+            result.tables.map(\.markdown), consolidatedSales: consolidatedSales,
+            salesDenominatorTag: salesDenominatorTag)
     }
 
     /// 単一 Markdown 表を正規化する（単体テスト用に internal）。
@@ -253,6 +256,179 @@ enum StackedSegmentPnLNormalizer {
             sourceKind: "stacked_segment_pnl",
             needsReview: false,
             warnings: [])
+    }
+
+    // MARK: - 事業見出し型（売上と営業利益が別の表）
+
+    /// 指標の1ブロック。事業名→当期値（開示順）と、ブロック末尾の合計。
+    private struct NamedValues {
+        var segments: [(label: String, value: Double)]
+        var total: Double
+    }
+
+    /// 売上表が「事業名だけの見出し行／外部顧客に対するもの／セグメント間取引／計」を事業ごとに繰り返し、
+    /// 営業利益が別の見出し「営業利益：」の下に事業名と値で並ぶ型（実測: S100LV2D / S100OLEH /
+    /// S100R9YB / S100TWKF）。事業の売上は外部顧客の当期値。
+    ///
+    /// 次のどれかが崩れたら nil（fail closed）: 外部顧客の和＝「連結合計」、利益の和＝利益ブロックの「計」、
+    /// 売上と利益の事業名の集合一致、該当ブロックがそれぞれ1つ。
+    static func normalizeSegmentHeadingBlocks(
+        _ markdowns: [String], consolidatedSales: Double?,
+        salesDenominatorTag: String? = nil
+    ) -> BreakdownSnapshot? {
+        var salesBlocks: [(values: NamedValues, unit: Double)] = []
+        var profitBlocks: [(values: NamedValues, unit: Double)] = []
+        for markdown in markdowns {
+            let grid = parseMarkdownGrid(markdown)
+            guard let unit = declaredUnitMultiplier(markdown),
+                  let valueCol = declaredCurrentPeriodColumn(grid)
+            else { continue }
+            if let sales = externalSalesByHeading(grid, valueCol: valueCol) {
+                salesBlocks.append((sales, unit))
+            }
+            profitBlocks.append(
+                contentsOf: operatingProfitSections(grid, valueCol: valueCol).map { ($0, unit) })
+        }
+        guard salesBlocks.count == 1, profitBlocks.count == 1,
+              let sales = salesBlocks.first, let profit = profitBlocks.first,
+              sumsToTotal(sales.values), sumsToTotal(profit.values)
+        else { return nil }
+
+        let salesNames = sales.values.segments.map { compactLabel($0.label) }
+        let profitByName = Dictionary(
+            profit.values.segments.map { (compactLabel($0.label), $0.value) },
+            uniquingKeysWith: { first, _ in first })
+        guard salesNames.count >= 2,
+              Set(salesNames).count == salesNames.count,
+              profitByName.count == profit.values.segments.count,
+              Set(salesNames) == Set(profitByName.keys)
+        else { return nil }
+
+        var rows: [BreakdownRow] = sales.values.segments.map { segment in
+            BreakdownRow(
+                labelRaw: segment.label, label: segment.label,
+                amount: segment.value * sales.unit, share: nil,
+                profit: profitByName[compactLabel(segment.label)].map { $0 * profit.unit },
+                rowKind: "segment")
+        }
+        let segmentSum = rows.reduce(0.0) { $0 + $1.amount }
+        let salesTotal = sales.values.total * sales.unit
+        // 小計の表示名は同じ会社の積み上げ型と揃える。labelRaw は開示の行名のまま。
+        rows.append(BreakdownRow(
+            labelRaw: "連結合計", label: "売上高 計", amount: salesTotal, share: nil,
+            profit: profit.values.total * profit.unit, rowKind: "subtotal"))
+
+        let denominator: Double
+        let denominatorTag: String
+        if let consolidatedSales, consolidatedSales != 0 {
+            guard denominatorTolerance.contains(segmentSum / consolidatedSales) else { return nil }
+            denominator = consolidatedSales
+            denominatorTag = salesDenominatorTag ?? "income_statement.sales"
+        } else {
+            denominator = salesTotal
+            denominatorTag = "stacked_table_sales_total"
+        }
+        guard denominator != 0 else { return nil }
+
+        return BreakdownSnapshot(
+            axis: breakdownAxisProductService,
+            denominator: denominator,
+            denominatorTag: denominatorTag,
+            rows: rows.map { row in
+                var r = row
+                r.share = r.amount / denominator
+                return r
+            },
+            sourceKind: "stacked_segment_pnl",
+            needsReview: false,
+            warnings: [])
+    }
+
+    /// 単位が表に書かれていないときは nil（推測しない）。
+    private static func declaredUnitMultiplier(_ markdown: String) -> Double? {
+        if markdown.contains("百万円") { return Financial.millionYen }
+        if markdown.contains("千円") { return 1_000 }
+        return nil
+    }
+
+    /// 期間見出し行（先頭の空行の次にあることもある）から当期の列を取る。
+    private static func declaredCurrentPeriodColumn(_ grid: [[String]]) -> Int? {
+        for row in grid where row.contains(where: { $0.contains("前") }) {
+            if let col = row.indices.last(where: {
+                row[$0].contains("当") && !row[$0].contains("前")
+            }) {
+                return col
+            }
+        }
+        return nil
+    }
+
+    /// 先頭セルだけに文字がある行（事業名の見出し・指標の見出し）。
+    private static func headingOnlyLabel(_ row: [String]) -> String? {
+        guard let first = row.first, !first.isEmpty, row.dropFirst().allSatisfy(\.isEmpty)
+        else { return nil }
+        return first
+    }
+
+    private static func currentValue(_ row: [String], _ col: Int) -> Double? {
+        col < row.count ? XBRLUtils.parseHtmlNumber(row[col]) : nil
+    }
+
+    /// 見出し行の直下が「外部顧客に対するもの」の組を集め、後続の「連結合計」で閉じる。
+    /// 見出しの無い外部顧客行や、値の読めない行があれば nil。
+    private static func externalSalesByHeading(_ grid: [[String]], valueCol: Int) -> NamedValues? {
+        var segments: [(label: String, value: Double)] = []
+        var heading: String?
+        for row in grid {
+            if let label = headingOnlyLabel(row) {
+                heading = label
+                continue
+            }
+            let label = compactLabel(row.first ?? "")
+            if label == "外部顧客に対するもの" {
+                guard let name = heading, let value = currentValue(row, valueCol) else { return nil }
+                segments.append((name, value))
+            } else if label == "連結合計", !segments.isEmpty {
+                guard let total = currentValue(row, valueCol) else { return nil }
+                return NamedValues(segments: segments, total: total)
+            }
+            heading = nil
+        }
+        return nil
+    }
+
+    /// 見出し「営業利益：」の下の事業行を「計」まで読む。総資産・減価償却費などの節は対象外。
+    private static func operatingProfitSections(_ grid: [[String]], valueCol: Int) -> [NamedValues] {
+        var sections: [NamedValues] = []
+        var current: [(label: String, value: Double)]?
+        for row in grid {
+            if let heading = headingOnlyLabel(row) {
+                let c = compactLabel(heading)
+                current = (c == "営業利益：" || c == "営業利益:" || c == "営業利益") ? [] : nil
+                continue
+            }
+            guard current != nil else { continue }
+            guard let label = row.first, !label.isEmpty,
+                  let value = currentValue(row, valueCol)
+            else {
+                current = nil
+                continue
+            }
+            if compactLabel(label) == "計" {
+                sections.append(NamedValues(segments: current ?? [], total: value))
+                current = nil
+            } else {
+                current?.append((label, value))
+            }
+        }
+        return sections
+    }
+
+    /// 開示の丸め（1行あたり1単位）まで許して、事業の和が合計行と一致するか。
+    private static func sumsToTotal(_ block: NamedValues) -> Bool {
+        guard !block.segments.isEmpty else { return false }
+        let sum = block.segments.reduce(0.0) { $0 + $1.value }
+        return abs(sum - block.total) <= Double(block.segments.count)
     }
 
     private static func compactLabel(_ text: String) -> String {
