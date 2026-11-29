@@ -623,6 +623,35 @@ import Testing
             SegmentExternalSales.resolve(facts: facts, consolidatedSales: nil))
         #expect(resolved.salesBasis == segmentSalesBasisExternal)
     }
+
+    /// 9983 型: セグメント売上が RevenueIFRS だけ。4 区分 + その他 = 連結で、消去の調整額が無い。外部顧客として採る。
+    @Test func uneliminatedRevenueIFRSIsExternalWhenSegmentsSumToConsolidated() throws {
+        let facts = [
+            fact("RevenueIFRS", "UNIQLOJapanReportableSegmentMember", 1_084_843_000_000),
+            fact("RevenueIFRS", "UNIQLOInternationalReportableSegmentMember", 2_411_135_000_000),
+            fact("RevenueIFRS", "GUReportableSegmentMember", 336_717_000_000),
+            fact("RevenueIFRS", "GlobalBrandsReportableSegmentMember", 128_561_000_000),
+            fact("RevenueIFRS", "OperatingSegmentsNotIncludedInReportableSegmentsAndOtherRevenueGeneratingBusinessActivitiesMember", 2_131_000_000),
+            fact("RevenueIFRS", "TotalOfReportableSegmentsAndOthersMember", 3_961_257_000_000),
+            fact("RevenueIFRS", nil, 3_963_389_000_000),
+        ]
+        let resolved = try #require(
+            SegmentExternalSales.resolve(facts: facts, consolidatedSales: 3_963_389_000_000))
+        #expect(resolved.salesBasis == segmentSalesBasisExternal)
+        #expect(
+            resolved.snapshot.rows.first { $0.labelRaw == "GUReportableSegmentMember" }?.amount
+                == 336_717_000_000)
+    }
+
+    /// RevenueIFRS のセグメント和が連結に届かない（セグメント間を含む計）ときは external_sales にしない。
+    @Test func revenueIFRSWithIntersegmentIsNotExternal() {
+        let facts = [
+            fact("RevenueIFRS", "AReportableSegmentMember", 80),
+            fact("RevenueIFRS", "BReportableSegmentMember", 60),
+            fact("RevenueIFRS", nil, 120),
+        ]
+        #expect(SegmentExternalSales.resolve(facts: facts, consolidatedSales: 120) == nil)
+    }
 }
 
 @Suite struct SegmentTransitionMatcherTests {
