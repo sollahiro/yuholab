@@ -71,6 +71,9 @@ private actor ReorgAnswers: SegmentReorgDeciding {
     ) async -> JevChoiceAggregate.Sample {
         asked.append([pair.oldLabel, model])
         let label = answers[pair.oldLabel]?[model] ?? SegmentReorgJev.cannotDecide
+        if label == "FAIL" {
+            return JevChoiceAggregate.Sample(selected: nil, probability: nil, options: options, model: model)
+        }
         let selected = pair.currentNew.first { $0.label == label }?.key ?? SegmentReorgJev.cannotDecide
         return JevChoiceAggregate.Sample(
             selected: selected, probability: 0.99, options: options, model: model)
@@ -134,6 +137,26 @@ private actor ReorgAnswers: SegmentReorgDeciding {
         // 決まった段で止まる（TEL は 1 段、BIZ は 2 段、SHOP0 は 2 段）。
         #expect(asked.filter { $0[0] == "通信事業" }.count == 3)
         #expect(asked.filter { $0[0] == "業務用システム事業" }.map { $0[1] }.contains(second))
+    }
+
+    @Test func failedCallsAreNotStoredAsCannotDecide() async throws {
+        let question = try #require(
+            SegmentWaterfall.reorgQuestion(
+                fyEnd: "2025-08-31", previous: ("2024-08-31", "A", old), payload: new, transitions: []))
+        let first = Api.openrouterReorgModels[0]
+        let second = Api.openrouterReorgModels[1]
+        let decider = ReorgAnswers(answers: [
+            // 呼び出しが失敗して決まらない旧区分は保存しない（次回に聞き直す）。
+            "通信事業": [first: "FAIL", second: "FAIL"],
+            // 失敗があっても、別の段で決まれば保存する。
+            "業務用システム事業": [first: "FAIL", second: "店舗・施設ソリューション事業"],
+            // 失敗なしで決められない旧区分は保存する。
+            "店舗サービス事業": [:],
+        ])
+        let verdicts = await SegmentReorgJev.judge(
+            question, previousFilingText: "前", currentFilingText: "当", decider: decider)
+        #expect(verdicts.map(\.oldKey) == ["BIZ", "SHOP0"])
+        #expect(verdicts.first?.newKey == "SHOP")
     }
 
     @Test func sameNamedOldSegmentIsNotAskedAndCandidatesIncludeUngroupedSegments() throws {

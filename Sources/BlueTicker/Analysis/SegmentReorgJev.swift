@@ -90,19 +90,21 @@ enum SegmentReorgJev {
                 fyEnd: question.fyEnd, oldLabel: old.label,
                 filedOld: question.allOld, currentNew: question.new,
                 previousFilingText: previousFilingText, currentFilingText: currentFilingText)
-            var reached = false
+            var incomplete = false
             var chosen: String?
             for model in models {
                 let result = await JevDecisionSampler.decide(policy: jevPolicy, options: options) {
                     await decider.chooseDestination(pair, options: options, model: model)
                 }
-                if result.calls.contains(where: { $0.selected != nil }) { reached = true }
+                if result.calls.contains(where: { $0.selected == nil }) { incomplete = true }
                 if case .accepted(let key) = result.status, key != cannotDecide {
                     chosen = key
                     break
                 }
             }
-            guard reached else { continue }
+            // 呼び出しが 1 回でも失敗した（混雑・接続エラー）のに移り先が決まらなかった旧区分は保存しない。
+            // 「決められない」を保存すると、失敗が原因でも聞き直されなくなる。
+            guard chosen != nil || !incomplete else { continue }
             verdicts.append(
                 SegmentReorgVerdict(
                     oldKey: old.key, newKey: chosen,
