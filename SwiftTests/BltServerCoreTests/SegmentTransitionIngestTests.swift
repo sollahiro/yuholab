@@ -130,7 +130,7 @@ private func seedYear(
             let calls = JudgeCalls()
             let judge: SegmentReorgJudge = { question, previousDocID, docID in
                 await calls.record([previousDocID, docID])
-                return question.old.map { old in
+                return SegmentReorgJudgement(verdicts: question.old.map { old in
                     old.key.hasSuffix("AlphaMember")
                         ? SegmentReorgVerdict(
                             oldKey: old.key,
@@ -138,8 +138,8 @@ private func seedYear(
                             decision: segmentTransitionDecisionSuccessor)
                         : SegmentReorgVerdict(
                             oldKey: old.key, newKey: nil,
-                            decision: segmentTransitionDecisionSuccessorReview)
-                }
+                            decision: segmentTransitionDecisionSuccessorReview, classified: true)
+                }, basis: question.asksBasis ? segmentTransitionDecisionBasisUnchanged : nil)
             }
             try await runSegmentTransitionIngest(db: db, listedCodes: ["1234"], judge: judge)
             let first = try await CompanySegmentTransition.query(on: db).filter(\.$code == "1234").all()
@@ -158,7 +158,8 @@ private func seedYear(
             try await runSegmentTransitionIngest(db: db, listedCodes: ["1234"], judge: judge)
             #expect(await calls.values.count == 2)
             #expect(Set(first.compactMap(\.id)) == Set(second.compactMap(\.id)))
-            #expect(second.filter { segmentTransitionSuccessorDecisions.contains($0.decision) }.count == 2)
+            // 移り先の判定 2 行と、切り方の変更の 1 行。
+            #expect(second.filter { segmentTransitionSuccessorDecisions.contains($0.decision) }.count == 3)
 
             guard
                 case .found(let object) = try await loadStoredSegmentWaterfall(
@@ -173,6 +174,71 @@ private func seedYear(
                 year[segmentWaterfallReorgLinksKey] as? [[String: String]] == [
                     ["from": "E00001:ext:AlphaMember", "to": "E00001:ext:GammaMember", "basis": "jev"]
                 ])
+        }
+    }
+
+    @Test func undecidedRowsAreClassifiedOnceAndSplitsAreStoredPerDestination() async throws {
+        try await withMigratedApp { app in
+            let db = app.db
+            try await seedYear(
+                docID: "S2025", periodEnd: "2025-03-31", submit: "2025-06-20 09:00",
+                rows: [segmentRow("AlphaMember", value: 10_000_000), segmentRow("BetaMember", value: 5_000_000)],
+                db: db)
+            try await seedYear(
+                docID: "S2026", periodEnd: "2026-03-31", submit: "2026-06-20 09:00",
+                rows: [segmentRow("GammaMember", value: 9_000_000), segmentRow("DeltaMember", value: 8_000_000)],
+                db: db)
+            // 分類を持たない版の判定: どちらも決められない。
+            try await runSegmentTransitionIngest(db: db, listedCodes: ["1234"]) { question, _, _ in
+                SegmentReorgJudgement(verdicts: question.old.map {
+                    SegmentReorgVerdict(
+                        oldKey: $0.key, newKey: nil, decision: segmentTransitionDecisionSuccessorReview)
+                })
+            }
+            let calls = JudgeCalls()
+            let classify: SegmentReorgJudge = { question, _, _ in
+                await calls.record(
+                    ["\(question.old.count)", "\(question.classifyOnly.count)", "\(question.asksBasis)"])
+                return SegmentReorgJudgement(
+                    verdicts: question.classifyOnly.map { old in
+                        old.key.hasSuffix("AlphaMember")
+                            ? SegmentReorgVerdict(
+                                oldKey: old.key, newKey: nil,
+                                decision: segmentTransitionDecisionSuccessorSplit,
+                                splitKeys: question.new.map(\.key), classified: true)
+                            : SegmentReorgVerdict(
+                                oldKey: old.key, newKey: nil,
+                                decision: segmentTransitionDecisionSuccessorNone, classified: true)
+                    },
+                    basis: segmentTransitionDecisionBasisChanged)
+            }
+            try await runSegmentTransitionIngest(db: db, listedCodes: ["1234"], judge: classify)
+            let first = try await CompanySegmentTransition.query(on: db).filter(\.$code == "1234").all()
+            try await runSegmentTransitionIngest(db: db, listedCodes: ["1234"], judge: classify)
+            let second = try await CompanySegmentTransition.query(on: db).filter(\.$code == "1234").all()
+
+            // 移り先は聞き直さず、分類だけを 1 回聞く。
+            #expect(await calls.values == [["0", "2", "true"]])
+            #expect(Set(first.compactMap(\.id)) == Set(second.compactMap(\.id)))
+            // 分割の行き先 2 行、終了 1 行、切り方 1 行。
+            #expect(second.filter { segmentTransitionSuccessorDecisions.contains($0.decision) }.count == 4)
+
+            guard
+                case .found(let object) = try await loadStoredSegmentWaterfall(
+                    code: "1234", metric: segmentWaterfallMetricExternalSales, key: nil, years: 5,
+                    fiscalYear: nil, db: db)
+            else {
+                Issue.record("年次応答が無い")
+                return
+            }
+            let year = try #require((object["years"] as? [[String: Any]])?.first)
+            #expect((year[segmentWaterfallReorgSplitsKey] as? [[String: Any]])?.count == 1)
+            #expect((year[segmentWaterfallReorgEndsKey] as? [[String: String]])?.count == 1)
+            #expect(year[segmentWaterfallReorgBasisChangedKey] as? Bool == true)
+            let segments = try #require(year[segmentWaterfallSegmentsKey] as? [[String: Any]])
+            #expect(segments.allSatisfy {
+                ($0[segmentWaterfallPriorKey] as? [String: Any])?["basis"] as? String != segmentTransitionBasisJev
+            })
         }
     }
 }

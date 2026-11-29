@@ -191,19 +191,36 @@ public let segmentTransitionDecisionNeedsReview = "needs_review"
 public let segmentTransitionBasisDeterministic = "deterministic"
 public let segmentTransitionBasisJev = "jev"
 /// 再編の旧区分 → 新区分の Jev 判定の行（`company_segment_transitions`）。年のつなぎ（`prior` / `line_cut`）には使わない。
-/// successor は移った、successor_none は移っていない、successor_review は決められなかった。
+/// successor は移った、successor_none は当年の区分に移っていない（終了）、successor_review は決められなかった、
+/// successor_split は主な移り先が無く複数の区分に分かれた（分かった行き先ごとに 1 行。分からなければ新キー無しの 1 行）。
+/// successor_basis_* は再編年に 1 行（旧・新キー無し）で、区分の切り方（事業別・地域別など）を変えたかの判定。
+/// ここに無い値の行は年のつなぎとして扱われるので、新しい値は必ず `segmentTransitionSuccessorDecisions` に入れ、
+/// サーバーと取り込みホストを更新してから書く。
 public let segmentTransitionDecisionSuccessor = "successor"
 public let segmentTransitionDecisionSuccessorNone = "successor_none"
 public let segmentTransitionDecisionSuccessorReview = "successor_review"
-public let segmentTransitionSuccessorDecisions: Set<String> = [
-    segmentTransitionDecisionSuccessor, segmentTransitionDecisionSuccessorNone,
-    segmentTransitionDecisionSuccessorReview,
+public let segmentTransitionDecisionSuccessorSplit = "successor_split"
+public let segmentTransitionDecisionBasisChanged = "successor_basis_changed"
+public let segmentTransitionDecisionBasisUnchanged = "successor_basis_unchanged"
+public let segmentTransitionDecisionBasisReview = "successor_basis_review"
+public let segmentTransitionBasisDecisions: Set<String> = [
+    segmentTransitionDecisionBasisChanged, segmentTransitionDecisionBasisUnchanged,
+    segmentTransitionDecisionBasisReview,
 ]
+public let segmentTransitionSuccessorDecisions: Set<String> = Set([
+    segmentTransitionDecisionSuccessor, segmentTransitionDecisionSuccessorNone,
+    segmentTransitionDecisionSuccessorReview, segmentTransitionDecisionSuccessorSplit,
+]).union(segmentTransitionBasisDecisions)
 public let segmentTransitionMatchedReorg = "reorg"
 /// 移り先の判定の入力・質問の版。「決められない」(successor_review) はこの版で判定したものだけ聞き直さない。
 /// 入力や質問を直したら上げる（古い版の「決められない」は次の取り込みで聞き直す）。
 public let segmentReorgJudgeVersion = 3
 public let segmentTransitionMatchedReorgCurrent = "reorg:v\(segmentReorgJudgeVersion)"
+/// 「決められない」の旧区分の分類（終了・分割）と、再編年の切り方の変更の質問の版。移り先の質問の版とは別に上げる。
+public let segmentReorgClassVersion = 1
+/// 今の版で分類まで済んだ行。`segmentTransitionMatchedReorgCurrent` だけの「決められない」行は分類だけ聞く。
+public let segmentTransitionMatchedReorgClassified =
+    "\(segmentTransitionMatchedReorgCurrent)/class:v\(segmentReorgClassVersion)"
 public let segmentTransitionMatchedSameKey = "same_key"
 public let segmentTransitionMatchedLabelAndValue = "label_and_value"
 public let segmentTransitionMatchedPluralOnly = "plural_only"
@@ -230,6 +247,12 @@ public let segmentWaterfallReorgKindRegroup = "regroup"
 /// 複数対複数の再編で、どの旧区分がどの新区分へ移ったかの組（年の `reorg_links[]`）。多対多で、
 /// regroup を分けた組をまたぐこともある。対応を決められない行は載せない。
 public let segmentWaterfallReorgLinksKey = "reorg_links"
+/// 当年の区分に移っていない旧区分（年の `reorg_ends[]`。`from` / `basis`）。
+public let segmentWaterfallReorgEndsKey = "reorg_ends"
+/// 主な移り先が無く分かれた旧区分（年の `reorg_splits[]`。`from` / `to`（分かった行き先。空のことがある） / `basis`）。
+public let segmentWaterfallReorgSplitsKey = "reorg_splits"
+/// 区分の切り方を変えた再編年だけ true。
+public let segmentWaterfallReorgBasisChangedKey = "reorg_basis_changed"
 /// 旧と新が同じ segment_key（前期列が組み替えられた同キーの区分）。
 public let segmentWaterfallReorgLinkBasisSameKey = segmentTransitionMatchedSameKey
 /// 区分名の「・」などで区切った要素が一致する（通信 → 通信・エネルギー）。

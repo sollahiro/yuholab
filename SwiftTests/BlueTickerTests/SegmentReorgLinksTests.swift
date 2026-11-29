@@ -78,6 +78,23 @@ private actor ReorgAnswers: SegmentReorgDeciding {
         return JevChoiceAggregate.Sample(
             selected: selected, probability: 0.99, options: options, model: model)
     }
+
+    func chooseReason(
+        _ pair: SegmentReorgPair, options: [String], model: String
+    ) async -> JevChoiceAggregate.Sample {
+        JevChoiceAggregate.Sample(
+            selected: SegmentReorgJev.cannotDecide, probability: 0.99, options: options, model: model)
+    }
+
+    func chooseRecipients(
+        _ pair: SegmentReorgPair, options: [String], model: String
+    ) async -> [String: JevChoiceAggregate.Sample]? { nil }
+
+    func chooseBasis(
+        _ pair: SegmentReorgPair, options: [String], model: String
+    ) async -> JevChoiceAggregate.Sample {
+        JevChoiceAggregate.Sample(selected: nil, probability: nil, options: options, model: model)
+    }
 }
 
 @Suite struct SegmentReorgJevTests {
@@ -127,11 +144,14 @@ private actor ReorgAnswers: SegmentReorgDeciding {
             "店舗サービス事業": [:],
         ])
         let verdicts = await SegmentReorgJev.judge(
-            question, previousFilingText: "前", currentFilingText: "当", decider: decider)
+            question, previousFilingText: "前", currentFilingText: "当", decider: decider
+        ).verdicts
         #expect(verdicts == [
             SegmentReorgVerdict(oldKey: "TEL", newKey: "FIN", decision: segmentTransitionDecisionSuccessor),
             SegmentReorgVerdict(oldKey: "BIZ", newKey: "SHOP", decision: segmentTransitionDecisionSuccessor),
-            SegmentReorgVerdict(oldKey: "SHOP0", newKey: nil, decision: segmentTransitionDecisionSuccessorReview),
+            SegmentReorgVerdict(
+                oldKey: "SHOP0", newKey: nil, decision: segmentTransitionDecisionSuccessorReview,
+                classified: true),
         ])
         let asked = await decider.asked
         // 決まった段で止まる（TEL は 1 段、BIZ は 2 段、SHOP0 は 2 段）。
@@ -154,7 +174,8 @@ private actor ReorgAnswers: SegmentReorgDeciding {
             "店舗サービス事業": [:],
         ])
         let verdicts = await SegmentReorgJev.judge(
-            question, previousFilingText: "前", currentFilingText: "当", decider: decider)
+            question, previousFilingText: "前", currentFilingText: "当", decider: decider
+        ).verdicts
         #expect(verdicts.map(\.oldKey) == ["BIZ", "SHOP0"])
         #expect(verdicts.first?.newKey == "SHOP")
     }

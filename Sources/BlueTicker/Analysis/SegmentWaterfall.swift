@@ -16,7 +16,7 @@ public enum SegmentWaterfall {
     ) -> [String: Any] {
         let newestFirst = years.sorted { $0.fyEnd > $1.fyEnd }
         // 移り先の判定の行は、年のつなぎ（prior / line_cut / 系列）には混ぜない。
-        let successors = transitions.filter { $0.decision == segmentTransitionDecisionSuccessor }
+        let successors = transitions.filter { segmentTransitionSuccessorDecisions.contains($0.decision) }
         let transitions = transitions.filter { !segmentTransitionSuccessorDecisions.contains($0.decision) }
         let selected = selectYears(
             newestFirst, key: key, fiscalYear: fiscalYear, limit: limit, transitions: transitions)
@@ -104,6 +104,9 @@ public enum SegmentWaterfall {
                 ["from": $0.fromKey, "to": $0.toKey, "basis": $0.basis]
             }
         }
+        object.merge(
+            reorgClassifications(groups: reorgGroups, payload: payload, successors: successors)
+        ) { _, new in new }
 
         if seriesKeys == nil {
             let adjustments = items.filter { $0.row.rowKind == "reconciling" }.map(\.item)
@@ -353,14 +356,24 @@ public enum SegmentWaterfall {
                 added: added.map { ($0.key, total([$0])) },
                 tolerance: regroupSplitTolerance)
         guard let parts else { return [whole] }
-        // モデルが選んだ移り先（旧 → 新）が、値で分けた組をまたぐときは、値の一致は偶然とみなして分けない。
-        // 値で分ける組は補助で、モデルの判定を優先する。
-        for verdict in verdicts where verdict.decision == segmentTransitionDecisionSuccessor {
-            guard let from = verdict.oldKey, let to = verdict.newKey,
-                let part = parts.first(where: { $0.from.contains(from) }),
-                parts.contains(where: { $0.to.contains(to) })
+        // モデルが選んだ移り先（旧 → 新）や分かれた行き先が、値で分けた組をまたぐときは、値の一致は偶然とみなして
+        // 分けない。終了と判定した旧区分が組に入っているときも同じ。値で分ける組は補助で、モデルの判定を優先する。
+        for verdict in verdicts {
+            guard let from = verdict.oldKey,
+                let part = parts.first(where: { $0.from.contains(from) })
             else { continue }
-            if !part.to.contains(to) { return [whole] }
+            switch verdict.decision {
+            case segmentTransitionDecisionSuccessorSplit where verdict.newKey == nil:
+                return [whole]
+            case segmentTransitionDecisionSuccessor, segmentTransitionDecisionSuccessorSplit:
+                guard let to = verdict.newKey, parts.contains(where: { $0.to.contains(to) })
+                else { continue }
+                if !part.to.contains(to) { return [whole] }
+            case segmentTransitionDecisionSuccessorNone:
+                return [whole]
+            default:
+                continue
+            }
         }
         return parts.map { part in
             group(
@@ -387,9 +400,15 @@ public enum SegmentWaterfall {
         }
         let named = SegmentReorgLinks.deterministic(
             from: labeled(fromKeys, previous.rows), to: labeled(toKeys, payload.rows))
-        // モデルが主な移り先を選んだ旧区分は、名称で決まった対応より優先する（名称は似ているだけのことがある）。
+        // モデルが主な移り先を選んだ（または終了・分割と判定した）旧区分は、名称で決まった対応より優先する
+        // （名称は似ているだけのことがある）。分割の行き先は reorg_splits に載せ、ここには入れない。
         let verdicts = successors.filter { $0.decision == segmentTransitionDecisionSuccessor }
-        let decided = Set(verdicts.compactMap(\.oldKey))
+        let decided = Set(
+            successors.filter {
+                $0.decision == segmentTransitionDecisionSuccessor
+                    || $0.decision == segmentTransitionDecisionSuccessorNone
+                    || $0.decision == segmentTransitionDecisionSuccessorSplit
+            }.compactMap(\.oldKey))
         let judged = verdicts.compactMap { draft -> SegmentReorgLink? in
             guard let from = draft.oldKey, let to = draft.newKey,
                 fromKeys.contains(from),
@@ -399,6 +418,40 @@ public enum SegmentWaterfall {
         }
         let kept = named.filter { !decided.contains($0.fromKey) }
         return kept + judged.sorted { ($0.fromKey, $0.toKey) < ($1.fromKey, $1.toKey) }
+    }
+
+    /// 年の終了・分割・切り方の変更。再編の組がある年だけ、組に入る旧区分について返す。
+    static func reorgClassifications(
+        groups: [ReorgGroup], payload: BreakdownSnapshotPayload, successors: [SegmentTransitionDraft]
+    ) -> [String: Any] {
+        guard !groups.isEmpty else { return [:] }
+        let fromKeys = Set(groups.flatMap(\.fromKeys))
+        let current = Set(payload.rows.filter { $0.rowKind == "segment" }.compactMap(\.segmentKey))
+        func drafts(_ decision: String) -> [String: [SegmentTransitionDraft]] {
+            Dictionary(
+                grouping: successors.filter {
+                    $0.decision == decision && $0.oldKey.map(fromKeys.contains) == true
+                }
+            ) { $0.oldKey ?? "" }
+        }
+        var object: [String: Any] = [:]
+        let ends = drafts(segmentTransitionDecisionSuccessorNone).keys.sorted()
+        if !ends.isEmpty {
+            object[segmentWaterfallReorgEndsKey] = ends.map {
+                ["from": $0, "basis": segmentTransitionBasisJev]
+            }
+        }
+        let splits = drafts(segmentTransitionDecisionSuccessorSplit)
+        if !splits.isEmpty {
+            object[segmentWaterfallReorgSplitsKey] = splits.keys.sorted().map { from -> [String: Any] in
+                let to = (splits[from] ?? []).compactMap(\.newKey).filter(current.contains).sorted()
+                return ["from": from, "to": to, "basis": segmentTransitionBasisJev]
+            }
+        }
+        if successors.contains(where: { $0.decision == segmentTransitionDecisionBasisChanged }) {
+            object[segmentWaterfallReorgBasisChangedKey] = true
+        }
+        return object
     }
 
     /// Jev に聞く再編年の問い。旧区分 1 つにつき「主な移り先」を聞く。
@@ -446,7 +499,16 @@ public enum SegmentWaterfall {
             .filter { ($0.sales ?? 0) > 0 && seenLabels.insert($0.label).inserted }
         guard !old.isEmpty, new.count >= 2 else { return nil }
         let allOld = groups.flatMap(\.fromKeys).compactMap { segment($0, previous.payload.rows) }
-        return SegmentReorgQuestion(fyEnd: fyEnd, old: old, new: new, allOld: allOld)
+        // 終了の判定の裏付けに使う、報告セグメント全体の合計（前年の開示と、当年の有報での前年の値）。
+        // 1 区分でも値が無ければ合計は出さない。
+        func total(_ rows: [BreakdownRowPayload], _ value: (BreakdownRowPayload) -> Double?) -> Double? {
+            let segments = rows.filter { $0.rowKind == "segment" }
+            let values = segments.compactMap(value)
+            return values.count == segments.count && !values.isEmpty ? values.reduce(0, +) : nil
+        }
+        return SegmentReorgQuestion(fyEnd: fyEnd, old: old, new: new, allOld: allOld,
+            filedTotal: total(previous.payload.rows) { $0.externalSales?.value },
+            restatedTotal: total(payload.rows) { $0.priorYearExternalSales?.value })
     }
 
     /// 区分名の同一判定用。全角半角・空白・記号（＆・括弧など）の違いだけをならす。
