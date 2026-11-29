@@ -276,7 +276,8 @@ enum BreakdownBuilder {
                 previousGroup != nil && !sameGroup
                 && !(afterGap && Set(previousMembers.keys) == Set(members.keys))
             columns.append(
-                BreakdownColumnInput(label: columnLabel(year), items: items, reorged: reorged))
+                BreakdownColumnInput(
+                    label: columnLabel(year), items: items, flows: connectedFlows(items), reorged: reorged))
             previousGroup = group
             previousMembers = members
         }
@@ -326,7 +327,16 @@ enum BreakdownBuilder {
             }
             return BreakdownItemInput(key: row.label, label: row.label, value: amount, link: link)
         }
-        return BreakdownColumnInput(label: label, items: items)
+        return BreakdownColumnInput(label: label, items: items, flows: connectedFlows(items))
+    }
+
+    /// 前年とつないだ地域（同じ塊キー・同じ名前）に帯を引く。地域のつなぎは `link` が決めている。
+    /// 前の列に相手の棒が無ければ、描画側が引かない。
+    private static func connectedFlows(_ items: [BreakdownItemInput]) -> [BreakdownFlow] {
+        items.compactMap { item in
+            guard let from = connectSource(item.link) else { return nil }
+            return BreakdownFlow(fromKey: from, toKey: item.key, style: .solid)
+        }
     }
 }
 
