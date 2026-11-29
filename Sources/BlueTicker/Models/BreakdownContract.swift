@@ -251,6 +251,18 @@ public let segmentWaterfallReorgLinksKey = "reorg_links"
 public let segmentWaterfallReorgEndsKey = "reorg_ends"
 /// 主な移り先が無く分かれた旧区分（年の `reorg_splits[]`。`from` / `to`（分かった行き先。空のことがある） / `basis`）。
 public let segmentWaterfallReorgSplitsKey = "reorg_splits"
+/// 年と年の間に帯を引いてよい旧区分 → 新区分（年の `reorg_flows[]`。`from` / `to` / `kind`）。
+public let segmentWaterfallReorgFlowsKey = "reorg_flows"
+/// 同じキーの区分の続き。
+public let segmentWaterfallFlowKindContinue = "continue"
+/// キーが変わった同じ区分。
+public let segmentWaterfallFlowKindRename = "rename"
+/// モデルが選んだ主な移り先。
+public let segmentWaterfallFlowKindSuccessor = "successor"
+/// 主な移り先が無く分かれた旧区分の、確かめられた行き先。
+public let segmentWaterfallFlowKindSplit = "split"
+/// merge / split / replace の組で、旧の合計と当年の有報の前年の合計が合うもの。
+public let segmentWaterfallFlowKindGroup = "group"
 /// 区分の切り方を変えた再編年だけ true。
 public let segmentWaterfallReorgBasisChangedKey = "reorg_basis_changed"
 /// 旧と新が同じ segment_key（前期列が組み替えられた同キーの区分）。

@@ -240,6 +240,7 @@ private actor ClassAnswers: SegmentReorgDeciding {
             for key in [
                 segmentWaterfallReorgEndsKey, segmentWaterfallReorgSplitsKey,
                 segmentWaterfallReorgBasisChangedKey, segmentWaterfallReorgLinksKey,
+                segmentWaterfallReorgFlowsKey,
             ] { copy.removeValue(forKey: key) }
             return try JSONSerialization.data(withJSONObject: copy, options: [.sortedKeys])
         }

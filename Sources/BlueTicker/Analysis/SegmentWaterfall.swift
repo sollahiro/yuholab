@@ -88,6 +88,17 @@ public enum SegmentWaterfall {
                 ["from": $0, "basis": segmentTransitionBasisDeterministic]
             }
         }
+        let flows =
+            seriesKeys == nil
+            ? reorgFlows(
+                fyEnd: fyEnd, previous: previous, payload: payload, transitions: yearTransitions,
+                groups: reorgGroups, successors: successors)
+            : []
+        if !flows.isEmpty {
+            object[segmentWaterfallReorgFlowsKey] = flows.map {
+                ["from": $0.fromKey, "to": $0.toKey, "kind": $0.basis]
+            }
+        }
         object[segmentWaterfallSegmentsKey] = items.filter { $0.row.rowKind == "segment" }.map {
             entry -> [String: Any] in
             var item = entry.item
@@ -502,6 +513,87 @@ public enum SegmentWaterfall {
             guard abs(parts.reduce(0) { $0 + $1.value } - total.value) <= tolerance else { return [] }
         }
         return gone.sorted()
+    }
+
+    /// 年と年の間に帯を引いてよい組（`basis` に帯の種類を入れる）。旧→新の同じ組は 1 つ。
+    /// - 同じ区分の続き（同じキー・改称）は常に入れる。
+    /// - 区分の切り方を変えた年は、続き以外を入れない。
+    /// - モデルの判定がある旧区分は、その判定だけに従う（移り先は 1 本、分割は確かめた行き先、終了・決められないは無し）。
+    /// - 判定の無い merge / split / replace の組は、旧の合計と当年の有報の前年の合計が合うときだけ入れる。
+    ///   組の旧区分に、組の外へ移る判定・終了・決められないがあれば、その組は入れない。
+    /// - 名称の一致だけの対応と regroup の組は入れない。
+    static func reorgFlows(
+        fyEnd: String,
+        previous: (fyEnd: String, docID: String, payload: BreakdownSnapshotPayload)?,
+        payload: BreakdownSnapshotPayload, transitions: [SegmentTransitionDraft],
+        groups: [ReorgGroup], successors: [SegmentTransitionDraft]
+    ) -> [SegmentReorgLink] {
+        guard let previous, isAdjacentYear(newer: fyEnd, older: previous.fyEnd) else { return [] }
+        func byKey(_ rows: [BreakdownRowPayload]) -> [String: BreakdownRowPayload] {
+            Dictionary(
+                rows.compactMap { row -> (String, BreakdownRowPayload)? in
+                    guard row.rowKind == "segment", let key = row.segmentKey, row.externalSales != nil
+                    else { return nil }
+                    return (key, row)
+                }, uniquingKeysWith: { first, _ in first })
+        }
+        let old = byKey(previous.payload.rows)
+        let new = byKey(payload.rows)
+        var flows: [SegmentReorgLink] = []
+        var seen: Set<String> = []
+        func add(_ from: String, _ to: String, _ kind: String) {
+            guard old[from] != nil, new[to] != nil, seen.insert(from + "\u{1F}" + to).inserted
+            else { return }
+            flows.append(SegmentReorgLink(fromKey: from, toKey: to, basis: kind))
+        }
+        for key in new.keys.sorted() where old[key] != nil {
+            add(key, key, segmentWaterfallFlowKindContinue)
+        }
+        for draft in transitions {
+            let decision = publicDecision(
+                stored: draft.decision, oldKey: draft.oldKey, newKey: draft.newKey)
+            guard decision == segmentTransitionDecisionConnect
+                || decision == segmentWaterfallDecisionRename,
+                let from = draft.oldKey, let to = draft.newKey, from != to
+            else { continue }
+            add(from, to, segmentWaterfallFlowKindRename)
+        }
+        guard !successors.contains(where: { $0.decision == segmentTransitionDecisionBasisChanged })
+        else { return flows }
+        let verdicts = Dictionary(
+            grouping: successors.filter { !segmentTransitionBasisDecisions.contains($0.decision) }
+        ) { $0.oldKey ?? "" }
+        let reorgOld = Set(groups.flatMap(\.fromKeys))
+        for from in reorgOld.sorted() {
+            for draft in (verdicts[from] ?? []).sorted(by: { ($0.newKey ?? "") < ($1.newKey ?? "") }) {
+                guard let to = draft.newKey else { continue }
+                if draft.decision == segmentTransitionDecisionSuccessor {
+                    add(from, to, segmentWaterfallFlowKindSuccessor)
+                } else if draft.decision == segmentTransitionDecisionSuccessorSplit {
+                    add(from, to, segmentWaterfallFlowKindSplit)
+                }
+            }
+        }
+        for group in groups where group.kind != segmentWaterfallReorgKindRegroup {
+            let contradicted = group.fromKeys.contains { from in
+                (verdicts[from] ?? []).contains { draft in
+                    draft.decision != segmentTransitionDecisionSuccessor
+                        || draft.newKey.map(group.toKeys.contains) != true
+                }
+            }
+            let filed = group.fromKeys.compactMap { old[$0]?.externalSales?.value }
+            let restated = group.toKeys.compactMap { new[$0]?.priorYearExternalSales?.value }
+            guard !contradicted, filed.count == group.fromKeys.count,
+                restated.count == group.toKeys.count
+            else { continue }
+            let total = filed.reduce(0, +)
+            guard abs(total - restated.reduce(0, +)) <= max(1.0, abs(total) * regroupExactTolerance)
+            else { continue }
+            for from in group.fromKeys where verdicts[from] == nil {
+                for to in group.toKeys { add(from, to, segmentWaterfallFlowKindGroup) }
+            }
+        }
+        return flows
     }
 
     /// Jev に聞く再編年の問い。旧区分 1 つにつき「主な移り先」を聞く。

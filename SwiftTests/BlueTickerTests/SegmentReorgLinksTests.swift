@@ -226,6 +226,7 @@ private actor ReorgAnswers: SegmentReorgDeciding {
         func stripped(_ object: [String: Any]) throws -> Data {
             var copy = object
             copy.removeValue(forKey: segmentWaterfallReorgLinksKey)
+            copy.removeValue(forKey: segmentWaterfallReorgFlowsKey)
             return try JSONSerialization.data(withJSONObject: copy, options: [.sortedKeys])
         }
         #expect(try stripped(plain) == stripped(judged))

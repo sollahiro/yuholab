@@ -1,0 +1,81 @@
+import Foundation
+import Testing
+
+@testable import BlueTickerCore
+
+@Suite struct SegmentReorgFlowTests {
+    private func row(_ key: String, _ value: Double, prior: Double? = nil) -> BreakdownRowPayload {
+        var row = BreakdownRowPayload(
+            labelRaw: key, label: key, amount: value, profit: nil, rowKind: "segment")
+        row.segmentKey = key
+        row.externalSales = BreakdownMetricCellPayload(
+            value: value, basis: breakdownSourceXbrlFacts, source: "Sales", decimals: -6)
+        if let prior {
+            row.priorYearExternalSales = BreakdownMetricCellPayload(
+                value: prior, basis: breakdownSourceXbrlFacts, source: "Sales", decimals: -6)
+        }
+        return row
+    }
+
+    private func flows(
+        _ old: [BreakdownRowPayload], _ new: [BreakdownRowPayload],
+        _ transitions: [SegmentTransitionDraft] = []
+    ) throws -> [String] {
+        func payload(_ rows: [BreakdownRowPayload]) -> BreakdownSnapshotPayload {
+            BreakdownSnapshotPayload(
+                axis: breakdownAxisSegment, denominator: 1, denominatorTag: "Sales",
+                rows: rows, sourceKind: breakdownSourceXbrlFacts, needsReview: false, warnings: [])
+        }
+        let json = SegmentWaterfall.jsonObject(
+            code: "1234", metric: segmentWaterfallMetricExternalSales,
+            years: [
+                (fyEnd: "2024-03-31", docID: "A", payload: payload(old)),
+                (fyEnd: "2025-03-31", docID: "B", payload: payload(new)),
+            ],
+            transitions: transitions)
+        let year = try #require((json["years"] as? [[String: Any]])?.first)
+        return (year[segmentWaterfallReorgFlowsKey] as? [[String: String]] ?? []).map {
+            "\($0["from"] ?? "")>\($0["to"] ?? ""):\($0["kind"] ?? "")"
+        }
+    }
+
+    private func draft(_ decision: String, _ from: String?, _ to: String?) -> SegmentTransitionDraft {
+        SegmentTransitionDraft(
+            oldKey: from, newKey: to, fyEnd: "2025-03-31", decision: decision,
+            basis: segmentTransitionBasisJev, matched: segmentTransitionMatchedReorgClassified)
+    }
+
+    @Test func balancedMergeFlowsAndUnbalancedOneDoesNot() throws {
+        let old = [row("KEEP", 500), row("A", 100), row("B", 60)]
+        #expect(try flows(old, [row("KEEP", 510, prior: 500), row("M", 170, prior: 160)]) == [
+            "KEEP>KEEP:continue", "A>M:group", "B>M:group",
+        ])
+        // 前年の合計が合わない（片方が売却などで消えた形）・前年の値が無い組は帯を引かない。
+        #expect(try flows(old, [row("KEEP", 510, prior: 500), row("M", 170, prior: 100)]) == [
+            "KEEP>KEEP:continue"
+        ])
+        #expect(try flows(old, [row("KEEP", 510, prior: 500), row("M", 170)]) == ["KEEP>KEEP:continue"])
+    }
+
+    @Test func verdictsOverrideTheGroup() throws {
+        let old = [row("A", 100), row("B", 60)]
+        let new = [row("M", 170, prior: 160)]
+        #expect(try flows(old, new, [draft(segmentTransitionDecisionSuccessorNone, "A", nil)]) == [])
+        #expect(try flows(old, new, [draft(segmentTransitionDecisionSuccessorReview, "A", nil)]) == [])
+        #expect(try flows(old, new, [draft(segmentTransitionDecisionBasisChanged, nil, nil)]) == [])
+    }
+
+    @Test func regroupDrawsOnlyModelDestinations() throws {
+        let old = [row("A", 100), row("B", 60), row("C", 40)]
+        // 金額で組に分けられない regroup。前年の値は無いので組の帯は出ない。
+        let new = [row("X", 500), row("Y", 15), row("Z", 5)]
+        #expect(try flows(old, new) == [])
+        #expect(
+            try flows(old, new, [
+                draft(segmentTransitionDecisionSuccessor, "A", "X"),
+                draft(segmentTransitionDecisionSuccessorSplit, "B", "Y"),
+                draft(segmentTransitionDecisionSuccessorSplit, "B", "Z"),
+                draft(segmentTransitionDecisionSuccessorReview, "C", nil),
+            ]) == ["A>X:successor", "B>Y:split", "B>Z:split"])
+    }
+}
