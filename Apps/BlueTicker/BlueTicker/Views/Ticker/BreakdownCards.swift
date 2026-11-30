@@ -307,8 +307,11 @@ private struct SegmentCard: View {
                     Text(profitText(row.profit))
                         .foregroundStyle(BreakdownFormat.signColor(row.profit, neutralPositive: true))
                         .frame(width: profitWidth, alignment: .leading)
-                    Text(marginText(row.margin))
-                        .foregroundStyle(Theme.text)
+                    Text(row.mark == .noSales ? "売上なし" : marginText(row.margin))
+                        .font(row.mark == .noSales ? .caption2 : nil)
+                        .foregroundStyle(row.mark == .noSales ? Theme.textMuted : Theme.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .frame(width: marginWidth, alignment: .leading)
                 }
                 .font(.footnote.monospacedDigit())
@@ -424,8 +427,10 @@ enum BreakdownPalette {
         case .new, .ended: return nil
         case .closed: return "終了"
         case .split: return "分割"
-        case .single: return "単一"
-        case .noSales: return "売上なし"
+        // 単一セグメントの年は棒に文字を出さない（凡例の灰色で足りる）。
+        case .single: return nil
+        // 売上なしは利益率の列に出す（名前の横には出さない）。
+        case .noSales: return nil
         case .missing: return "未取得"
         }
     }
