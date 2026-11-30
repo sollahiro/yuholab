@@ -280,7 +280,12 @@ private struct SegmentCard: View {
         AnalysisCard(title: "セグメント別売上高") {
             StackedBarChart(layout: model.layout, accessibilityText: "セグメント別の外部売上の年次推移")
             segmentTable
-            AnalysisNote(text: "棒は外部売上（\(model.layout.unitName)）。利益は最新期のセグメント利益（消去・全社を除く）です。")
+            AnalysisNote(
+                text: "棒は外部売上（\(model.layout.unitName)）。"
+                    + (model.layout.hasNegative
+                        ? "マイナスの区分は 0 から下向きに積み、折れ線と棒の上の数字は区分の合計（マイナスを差し引いた値）です。"
+                        : "")
+                    + "利益は最新期のセグメント利益（消去・全社を除く）です。")
         }
     }
 
@@ -376,7 +381,7 @@ private struct SeriesLabel: View {
 extension BreakdownLayout {
     /// 縦軸の単位名（最大の合計から決める。例: 億円）。
     var unitName: String {
-        Format.commonScale(for: [columnTotals.max()])?.unit ?? "円"
+        Format.commonScale(for: [max(axisMax, -axisMin)])?.unit ?? "円"
     }
 }
 
@@ -420,6 +425,7 @@ enum BreakdownPalette {
         case .closed: return "終了"
         case .split: return "分割"
         case .single: return "単一"
+        case .noSales: return "売上なし"
         case .missing: return "未取得"
         }
     }
@@ -461,18 +467,16 @@ private struct StackedBarChart: View {
         Canvas { context, size in
             let plotHeight = size.height - labelBand
             let plotWidth = size.width - axisInset
-            let totalUnit = Format.commonScale(for: [layout.columnTotals.max()])
+            let totalUnit = Format.commonScale(for: [max(layout.axisMax, -layout.axisMin)])
             func x(_ value: Double) -> CGFloat { axisInset + CGFloat(value) * plotWidth }
             func w(_ value: Double) -> CGFloat { CGFloat(value) * plotWidth }
             func y(_ value: Double) -> CGFloat { CGFloat(value) * plotHeight }
 
             // 目盛り線（他のグラフと同じ破線・色）と縦軸の文字（共通の単位、単位名は注記）。
-            let maxTotal = layout.columnTotals.max() ?? 0
-            if maxTotal > 0 {
-                let scale = (1 - layout.headroom) / maxTotal
-                let unit = Format.commonScale(for: [maxTotal])
-                for tick in NiceTicks.make(lower: 0, upper: maxTotal) {
-                    let position = 1 - tick * scale
+            if layout.axisMax - layout.axisMin > 0 {
+                let unit = totalUnit
+                for tick in NiceTicks.make(lower: layout.axisMin, upper: layout.axisMax) {
+                    let position = layout.y(forValue: tick)
                     guard position >= 0, position <= 1 else { continue }
                     var line = Path()
                     line.move(to: CGPoint(x: axisInset, y: y(position)))
@@ -524,8 +528,8 @@ private struct StackedBarChart: View {
 
             // 0 の線。
             var zero = Path()
-            zero.move(to: CGPoint(x: axisInset, y: plotHeight))
-            zero.addLine(to: CGPoint(x: size.width, y: plotHeight))
+            zero.move(to: CGPoint(x: axisInset, y: y(layout.zeroY)))
+            zero.addLine(to: CGPoint(x: size.width, y: y(layout.zeroY)))
             context.stroke(zero, with: .color(Theme.text.opacity(0.85)), lineWidth: 1.5)
 
             for (index, center) in layout.columnCenters.enumerated() {
@@ -540,12 +544,29 @@ private struct StackedBarChart: View {
                             Text(changed ? "切り方変更" : "再編").font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.textMuted.opacity(0.8))),
                         at: CGPoint(x: x(center), y: plotHeight + baseLabelBand + 6), anchor: .center)
                 }
-                let top = layout.bars[index].map(\.y).min() ?? 1
+                // 棒の上の数字は区分の合計（マイナスの区分を差し引いた値）。折れ線の点と同じ値。
+                let top = layout.bars[index].filter { $0.value > 0 }.map(\.y).min() ?? layout.zeroY
+                let net = index < layout.columnNets.count ? layout.columnNets[index] : layout.columnTotals[index]
                 context.draw(
                     context.resolve(
-                        Text(totalUnit.map { Format.scaledYen(layout.columnTotals[index], scale: $0) } ?? Format.autoYen(layout.columnTotals[index])).font(.caption2.monospacedDigit())
+                        Text(totalUnit.map { Format.scaledYen(net, scale: $0) } ?? Format.autoYen(net)).font(.caption2.monospacedDigit())
                             .foregroundStyle(Theme.text)),
                     at: CGPoint(x: x(center), y: y(top) - 9), anchor: .center)
+            }
+
+            // マイナスの区分がある会社だけ、区分合計の折れ線を重ねる（無いときは棒の上端と同じ高さで重複する）。
+            if layout.hasNegative, layout.columnNets.count == layout.columnCenters.count {
+                let points = zip(layout.columnCenters, layout.columnNets).map {
+                    CGPoint(x: x($0), y: y(layout.y(forValue: $1)))
+                }
+                var line = Path()
+                line.addLines(points)
+                context.stroke(line, with: .color(Theme.text), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+                for point in points {
+                    let dot = CGRect(x: point.x - 3.5, y: point.y - 3.5, width: 7, height: 7)
+                    context.fill(Path(ellipseIn: dot), with: .color(Theme.text))
+                    context.stroke(Path(ellipseIn: dot), with: .color(Theme.card), lineWidth: 1.5)
+                }
             }
         }
         .frame(height: chartHeight)
