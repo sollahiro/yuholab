@@ -13,7 +13,7 @@
 //                     [--axes capex,goodwill]
 //                                                            対象を DB へ取り込み（--stages で選択、既定は relations と industry-kpis 以外の全て）。
 //                                                            breakdowns: product_service/geography は上場全体（--limit 適用）、
-//                                                            employees/goodwill 等の決定論指標軸も上場全体
+//                                                            employees 等の決定論指標軸も上場全体
 //                                                            （1ジョブ 30。日経225は処理順の優先のみ）。
 //                                                            statements は上場全体（日経225は処理順の優先のみ）。
 //                                                            statement-notes も上場全体（日経225は処理順の優先のみ）。
@@ -25,7 +25,9 @@
 //                                                            cache_version / needs_review でも skip しない。
 //                                                            statements/statement-notes では --codes を対象母集団にも使う
 //                                                            （nikkei225.csv 未配置でも手動再ingest可能）。
-//                                                            --axes は breakdowns ステージを指定した軸だけに絞る（未指定は全軸）。
+//                                                            --axes は breakdowns ステージを指定した軸だけに絞る（未指定は goodwill /
+//                                                            fixed_assets 以外の全軸。この 2 軸は --axes で
+//                                                            指定したときだけ取り込む）。
 //                                                            segment を含む場合の segment transitions の再計算は、--doc-ids 指定時はその書類の会社だけ。
 //                                                            --note-types は statement-notes ステージで ingest する
 //                                                            note_type を絞る（未指定時は公開全4種）。

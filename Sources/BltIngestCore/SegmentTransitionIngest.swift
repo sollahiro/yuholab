@@ -7,7 +7,26 @@ import FluentKit
 import Foundation
 import Logging
 
-/// 全上場会社のつなぎを会社ごとに書く。DB 操作の再試行とタイムアウトは会社 1 社ごとに掛ける。
+/// 定期取り込みで、つなぎを書き直す会社を選ぶ期間。この時間内に segment の行が書かれた会社だけを読む。
+/// 全社の payload を毎回読むと DB の転送量が大きい。途中で止まった回の分は、期間内の次の回が拾う。
+let segmentTransitionLookbackSeconds: TimeInterval = 72 * 60 * 60
+
+/// `listedCodes` のうち、`since` 以降に segment の行が書かれた会社。payload は転送しない。
+func segmentTransitionUpdatedCodes(
+    db: Database, listedCodes: Set<String>, since: Date, logger: Logger? = nil
+) async throws -> Set<String> {
+    let rows = try await withDbRetry(logger: logger, context: "company_segment_transitions 対象会社") {
+        try await CompanyBreakdown.query(on: db)
+            .filter(\.$axis == breakdownAxisSegment)
+            .filter(\.$updatedAt >= since)
+            .field(\.$id)
+            .field(\.$code)
+            .all()
+    }
+    return Set(rows.map(\.code)).intersection(listedCodes)
+}
+
+/// 渡した会社のつなぎを会社ごとに書く。DB 操作の再試行とタイムアウトは会社 1 社ごとに掛ける。
 /// 全社のループ全体を 1 つの `withDbRetry`（1 試行 60 秒）で包むと、会社数が多いときに必ず
 /// タイムアウトし、再試行も先頭からやり直しになって取り込みが毎回異常終了する。
 /// 1 社の処理は、既存行との差分があるときだけ書き直すので、再試行しても結果は同じ。
