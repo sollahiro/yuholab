@@ -157,6 +157,8 @@ struct BreakdownLayout: Equatable {
     /// 縦軸の上端・下端の値（正の最大の積み上げ、マイナスの最大の積み下げ。下端は 0 以下）。
     var axisMax: Double = 0
     var axisMin: Double = 0
+    /// 100% 積み上げ棒（縦軸は 0〜1 の構成比）。
+    var isNormalized = false
     /// マイナスの区分がある（折れ線で区分合計を重ねる）。
     var hasNegative: Bool { axisMin < 0 }
 
@@ -185,7 +187,9 @@ enum StackedLayout {
     /// 旧も新も複数の組で、旧区分の色をそろえる先（新区分の最大）が組の新区分の合計に占める割合の下限。
     static let regroupDominantShare = 0.75
 
-    static func make(columns: [BreakdownColumnInput]) -> BreakdownLayout {
+    /// `normalized` は 100% 積み上げ棒（各列の正の区分の合計を同じ高さにそろえる）。縦軸は 0〜100%。
+    /// マイナスの区分がある会社は合計が定まらないので、`normalized` でも通常の積み上げで描く。
+    static func make(columns: [BreakdownColumnInput], normalized requested: Bool = false) -> BreakdownLayout {
         let n = columns.count
         guard n > 0 else {
             return BreakdownLayout(
@@ -202,6 +206,12 @@ enum StackedLayout {
             for item in column {
                 if k > 0, case .connect(let from) = item.link, let prev = seriesIDs[k - 1][from] {
                     ids[item.key] = prev
+                } else if k > 0, case .reorg = item.link,
+                    seriesIDs.contains(where: { $0.values.contains(item.key) })
+                {
+                    // 再編で生まれた区分が、過去に別の流れで消えた区分と同じキーを再利用したとき（日立: 旧モビリティ →
+                    // GEM → エナジー、のちに新モビリティ）、同じ系列にしない。同じ色の組に入って別の区分が同色になる。
+                    ids[item.key] = "\(item.key)#\(k)"
                 } else {
                     ids[item.key] = item.key
                 }
@@ -359,11 +369,14 @@ enum StackedLayout {
         // 3. 列ごとの合計と縮尺。
         let totals = items.map { $0.filter { $0.value > 0 }.reduce(0) { $0 + $1.value } }
         let negatives = items.map { $0.filter { $0.value < 0 }.reduce(0) { $0 - $1.value } }
+        let normalized = requested && !negatives.contains { $0 > 0 } && totals.contains { $0 > 0 }
         let nets = items.map { $0.reduce(0) { $0 + $1.value } }
         let maxTotal = totals.max() ?? 0
         let maxNegative = negatives.max() ?? 0
         let span = maxTotal + maxNegative
         let scale = span > 0 ? (1 - headroom) / span : 0
+        /// 列ごとの縮尺。100% 棒は各列の合計が同じ高さになる。
+        let scales = totals.map { normalized ? ($0 > 0 ? (1 - headroom) / $0 : 0) : scale }
         let zeroY = 1 - maxNegative * scale
         let barWidth = barWidthRatio / Double(n)
         let centers = (0..<n).map { (Double($0) + 0.5) / Double(n) }
@@ -482,7 +495,7 @@ enum StackedLayout {
             var column: [BreakdownBar] = []
             let sorted = stacked[k]
             for item in sorted {
-                let height = abs(item.value) * scale
+                let height = abs(item.value) * scales[k]
                 let top: Double
                 if item.value > 0 {
                     cumulative += height
@@ -511,7 +524,7 @@ enum StackedLayout {
             bars: bars, series: series, headroom: headroom,
             columnReorged: columns.map(\.reorged), columnBasisChanged: columns.map(\.basisChanged),
             ribbons: ribbons(columns: columns, bars: bars), columnNets: nets, zeroY: zeroY,
-            axisMax: maxTotal, axisMin: -maxNegative)
+            axisMax: normalized ? 1 : maxTotal, axisMin: normalized ? 0 : -maxNegative, isNormalized: normalized)
     }
 
     /// 隣り合う列の帯。1 本だけなら棒の高さ全体で結ぶ。同じ棒から出る（入る）帯が複数あれば、相手の棒の値の

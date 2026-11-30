@@ -249,8 +249,47 @@ private struct RegionOmittedCard: View {
     }
 }
 
+/// 積み上げ棒（金額）と 100% 積み上げ棒（構成比）の切り替え。
+private enum BarMode: String, CaseIterable, Identifiable {
+    case amount = "積み上げ"
+    case share = "100%"
+
+    var id: String { rawValue }
+
+    /// 切り替えにはアイコンを出す（読み上げ用の名前は `rawValue`）。
+    var symbol: String {
+        switch self {
+        case .amount: return "chart.bar.fill"
+        case .share: return "percent"
+        }
+    }
+}
+
+private struct BarModePicker: View {
+    @Binding var mode: BarMode
+
+    var body: some View {
+        Picker("棒グラフの表示", selection: $mode) {
+            ForEach(BarMode.allCases) { mode in
+                Image(systemName: mode.symbol)
+                    .accessibilityLabel(mode.rawValue)
+                    .tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+    }
+}
+
 private struct SegmentCard: View {
     var model: SegmentCardModel
+    @State private var mode: BarMode = .amount
+
+    /// マイナスの区分がある会社は合計が定まらないので、100% 棒には切り替えない。
+    private var canNormalize: Bool { !model.layout.hasNegative }
+    private var layout: BreakdownLayout {
+        mode == .share && canNormalize
+            ? StackedLayout.make(columns: model.columns, normalized: true) : model.layout
+    }
 
     private let profitWidth: CGFloat = 88
     private let marginWidth: CGFloat = 52
@@ -280,10 +319,11 @@ private struct SegmentCard: View {
 
     var body: some View {
         AnalysisCard(title: "セグメント別売上高") {
-            StackedBarChart(layout: model.layout, accessibilityText: "セグメント別の外部売上の年次推移")
+            if canNormalize { BarModePicker(mode: $mode) }
+            StackedBarChart(layout: layout, accessibilityText: "セグメント別の外部売上の年次推移")
             segmentTable
             AnalysisNote(
-                text: "棒は外部売上（\(model.layout.unitName)）。"
+                text: (layout.isNormalized ? "棒は外部売上の構成比（各年の合計を100%、棒の上の数字は合計 \(model.layout.unitName)）。" : "棒は外部売上（\(model.layout.unitName)）。")
                     + (model.layout.hasNegative
                         ? "マイナスの区分は 0 から下向きに積み、折れ線と棒の上の数字は区分の合計（マイナスを差し引いた値）です。"
                         : "")
@@ -324,37 +364,73 @@ private struct SegmentCard: View {
 
 private struct RegionCard: View {
     var model: RegionCardModel
+    @State private var mode: BarMode = .amount
+
+    private var canNormalize: Bool { !model.layout.hasNegative }
+    private var layout: BreakdownLayout {
+        mode == .share && canNormalize
+            ? StackedLayout.make(columns: model.columns, normalized: true) : model.layout
+    }
 
     var body: some View {
         AnalysisCard(title: "地域別売上高") {
-            StackedBarChart(layout: model.layout, accessibilityText: "地域別売上の年次推移")
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(model.layout.columnLabels.last ?? "")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("構成比").frame(width: 56, alignment: .trailing)
-                    Text("前年差").frame(width: 64, alignment: .trailing)
-                }
-                .font(.caption)
-                .foregroundStyle(Theme.textMuted)
+            if canNormalize { BarModePicker(mode: $mode) }
+            StackedBarChart(layout: layout, accessibilityText: "地域別売上の年次推移")
+            // 表は出さず、凡例（最新期の地域）だけ。
+            WrappingLayout(spacing: 14, lineSpacing: 8) {
                 ForEach(model.rows) { row in
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        SeriesLabel(label: row.label, colorIndex: row.colorIndex, mark: .none)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(Format.percent(row.share * 100, digits: 0))
-                            .foregroundStyle(Theme.text)
-                            .frame(width: 56, alignment: .trailing)
-                        Text(BreakdownFormat.signedPoints(row.deltaPoints))
-                            .foregroundStyle(BreakdownFormat.signColor(row.deltaPoints))
-                            .frame(width: 64, alignment: .trailing)
-                    }
-                    .font(.footnote.monospacedDigit())
+                    SeriesLabel(label: row.label, colorIndex: row.colorIndex, mark: .none)
+                        .font(.footnote)
                 }
             }
-            AnalysisNote(text: "棒は地域別売上高（\(model.layout.unitName)）。区分が前年と違う行の前年差は出しません。")
+            AnalysisNote(
+                text: layout.isNormalized
+                    ? "棒は地域別売上高の構成比（各年の合計を100%、棒の上の数字は合計 \(model.layout.unitName)）。"
+                    : "棒は地域別売上高（\(model.layout.unitName)）。")
             if model.columns.contains(where: \.isMissingYear) {
                 AnalysisNote(text: "灰色の棒は、地域別の内訳が無い年の連結売上高です。")
             }
+        }
+    }
+}
+
+/// 子を左から並べ、幅を超えたら次の行に折り返す（凡例用）。
+private struct WrappingLayout: Layout {
+    var spacing: CGFloat
+    var lineSpacing: CGFloat
+
+    private func rows(_ subviews: Subviews, width: CGFloat) -> [[Int]] {
+        var rows: [[Int]] = [[]]
+        var x: CGFloat = 0
+        for (index, view) in subviews.enumerated() {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width { rows.append([]); x = 0 }
+            rows[rows.count - 1].append(index)
+            x += size.width + spacing
+        }
+        return rows
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let grouped = rows(subviews, width: width)
+        let heights = grouped.map { $0.map { subviews[$0].sizeThatFits(.unspecified).height }.max() ?? 0 }
+        let height = heights.reduce(0, +) + lineSpacing * CGFloat(max(grouped.count - 1, 0))
+        return CGSize(width: proposal.width ?? 0, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(subviews, width: bounds.width) {
+            var x = bounds.minX
+            var rowHeight: CGFloat = 0
+            for index in row {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+                rowHeight = max(rowHeight, size.height)
+            }
+            y += rowHeight + lineSpacing
         }
     }
 }
@@ -474,7 +550,9 @@ private struct StackedBarChart: View {
         Canvas { context, size in
             let plotHeight = size.height - labelBand
             let plotWidth = size.width - axisInset
-            let totalUnit = Format.commonScale(for: [max(layout.axisMax, -layout.axisMin)])
+            // 100% 棒の縦軸は構成比。棒の上の合計の単位は金額の最大から決める。
+            let totalUnit = Format.commonScale(
+                for: [layout.isNormalized ? (layout.columnNets.max() ?? 0) : max(layout.axisMax, -layout.axisMin)])
             func x(_ value: Double) -> CGFloat { axisInset + CGFloat(value) * plotWidth }
             func w(_ value: Double) -> CGFloat { CGFloat(value) * plotWidth }
             func y(_ value: Double) -> CGFloat { CGFloat(value) * plotHeight }
@@ -489,7 +567,9 @@ private struct StackedBarChart: View {
                     line.move(to: CGPoint(x: axisInset, y: y(position)))
                     line.addLine(to: CGPoint(x: size.width, y: y(position)))
                     context.stroke(line, with: .color(ChartStyle.gridColor), style: ChartStyle.grid)
-                    let text = unit.map { Format.scaledYen(tick, scale: $0) } ?? Format.autoYen(tick)
+                    let text = layout.isNormalized
+                        ? String(format: "%.0f%%", tick * 100)
+                        : (unit.map { Format.scaledYen(tick, scale: $0) } ?? Format.autoYen(tick))
                     context.draw(
                         context.resolve(Text(text).font(.caption2).foregroundStyle(Theme.textMuted)),
                         at: CGPoint(x: axisInset - 6, y: y(position)), anchor: .trailing)
