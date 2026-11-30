@@ -85,6 +85,8 @@ enum BreakdownMark: Equatable {
     case closed
     /// 主な移り先が無く分かれた区分。
     case split
+    /// 売上が 0 の区分（棒は無く、表だけに残す）。
+    case noSales
     /// 報告セグメントが無い年（連結合計 1 本）。
     case single
     /// 地域別が取れていない年（その年の売上高 1 本。灰色）。
@@ -134,6 +136,7 @@ struct BreakdownSeries: Equatable, Identifiable {
 
 struct BreakdownLayout: Equatable {
     var columnLabels: [String]
+    /// 各列の正の区分の合計（棒の高さ。マイナスの区分は含まない）。
     var columnTotals: [Double]
     /// 各列の棒の中心 x（0...1）。
     var columnCenters: [Double]
@@ -147,6 +150,22 @@ struct BreakdownLayout: Equatable {
     /// 各列で、区分の切り方を変えたか。
     var columnBasisChanged: [Bool] = []
     var ribbons: [BreakdownRibbon] = []
+    /// 各列の区分合計（マイナスの区分を差し引いた値。折れ線と合計ラベルの値）。
+    var columnNets: [Double] = []
+    /// 0 の線の y（0...1、下向き）。マイナスの区分が無ければ 1（棒の下端）。
+    var zeroY: Double = 1
+    /// 縦軸の上端・下端の値（正の最大の積み上げ、マイナスの最大の積み下げ。下端は 0 以下）。
+    var axisMax: Double = 0
+    var axisMin: Double = 0
+    /// マイナスの区分がある（折れ線で区分合計を重ねる）。
+    var hasNegative: Bool { axisMin < 0 }
+
+    /// 値を 0...1 の y にする（0 が `zeroY`）。
+    func y(forValue value: Double) -> Double {
+        let span = axisMax - axisMin
+        guard span > 0 else { return zeroY }
+        return zeroY - value * (1 - StackedLayout.headroom) / span
+    }
 }
 
 /// 報告セグメントが無い年（単一セグメント）の棒のキー。系列の色は付けない。
@@ -173,7 +192,8 @@ enum StackedLayout {
                 columnLabels: [], columnTotals: [], columnCenters: [], bars: [], series: [],
                 headroom: headroom)
         }
-        let items = columns.map { $0.items.filter { $0.value > 0 } }
+        // 0 の区分は棒にしない（表には残す）。マイナスの区分は 0 から下向きに積む。
+        let items = columns.map { $0.items.filter { $0.value != 0 } }
 
         // 1. 系列の同一性。connect でつながった行は同じ系列（名称変更でも色が変わらない）。
         var seriesIDs: [[String: String]] = []
@@ -337,9 +357,14 @@ enum StackedLayout {
         }
 
         // 3. 列ごとの合計と縮尺。
-        let totals = items.map { $0.reduce(0) { $0 + $1.value } }
+        let totals = items.map { $0.filter { $0.value > 0 }.reduce(0) { $0 + $1.value } }
+        let negatives = items.map { $0.filter { $0.value < 0 }.reduce(0) { $0 - $1.value } }
+        let nets = items.map { $0.reduce(0) { $0 + $1.value } }
         let maxTotal = totals.max() ?? 0
-        let scale = maxTotal > 0 ? (1 - headroom) / maxTotal : 0
+        let maxNegative = negatives.max() ?? 0
+        let span = maxTotal + maxNegative
+        let scale = span > 0 ? (1 - headroom) / span : 0
+        let zeroY = 1 - maxNegative * scale
         let barWidth = barWidthRatio / Double(n)
         let centers = (0..<n).map { (Double($0) + 0.5) / Double(n) }
 
@@ -453,18 +478,26 @@ enum StackedLayout {
         var bars: [[BreakdownBar]] = []
         for k in 0..<n {
             var cumulative = 0.0
+            var cumulativeNegative = 0.0
             var column: [BreakdownBar] = []
             let sorted = stacked[k]
             for item in sorted {
-                let height = item.value * scale
-                cumulative += height
+                let height = abs(item.value) * scale
+                let top: Double
+                if item.value > 0 {
+                    cumulative += height
+                    top = zeroY - cumulative
+                } else {
+                    top = zeroY + cumulativeNegative
+                    cumulativeNegative += height
+                }
                 column.append(
                     BreakdownBar(
                         column: k, key: item.key, label: item.label, value: item.value,
                         mark: item.key == singleSegmentKey
                             ? .single : (item.key == missingRegionKey ? .missing : (marks[k][item.key] ?? .none)),
                         colorIndex: colorIndex[seriesIDs[k][item.key] ?? item.key] ?? 0,
-                        x: centers[k] - barWidth / 2, y: 1 - cumulative,
+                        x: centers[k] - barWidth / 2, y: top,
                         width: barWidth, height: height))
             }
             bars.append(column)
@@ -477,7 +510,8 @@ enum StackedLayout {
             columnLabels: columns.map(\.label), columnTotals: totals, columnCenters: centers,
             bars: bars, series: series, headroom: headroom,
             columnReorged: columns.map(\.reorged), columnBasisChanged: columns.map(\.basisChanged),
-            ribbons: ribbons(columns: columns, bars: bars))
+            ribbons: ribbons(columns: columns, bars: bars), columnNets: nets, zeroY: zeroY,
+            axisMax: maxTotal, axisMin: -maxNegative)
     }
 
     /// 隣り合う列の帯。1 本だけなら棒の高さ全体で結ぶ。同じ棒から出る（入る）帯が複数あれば、相手の棒の値の
@@ -485,8 +519,9 @@ enum StackedLayout {
     private static func ribbons(columns: [BreakdownColumnInput], bars: [[BreakdownBar]]) -> [BreakdownRibbon] {
         var result: [BreakdownRibbon] = []
         for k in 1..<max(columns.count, 1) {
-            let left = Dictionary(bars[k - 1].map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
-            let right = Dictionary(bars[k].map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+            // 帯は正の棒どうしだけ（マイナスの棒は 0 から下向きで、高さで結べない）。
+            let left = Dictionary(bars[k - 1].filter { $0.value > 0 }.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+            let right = Dictionary(bars[k].filter { $0.value > 0 }.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
             let flows = columns[k].flows.filter { left[$0.fromKey] != nil && right[$0.toKey] != nil }
             let full = flows.filter { $0.style != .split }
             /// `bar` の端のうち、`other` との帯が使う範囲（上、下）。

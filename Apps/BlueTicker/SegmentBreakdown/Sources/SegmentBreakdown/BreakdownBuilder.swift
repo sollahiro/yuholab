@@ -377,7 +377,7 @@ enum BreakdownSummary {
         guard let last = columns.last, let bars = layout.bars.last else { return [] }
         let previous = columns.count > 1 ? columns[columns.count - 2] : nil
         let items = Dictionary(last.items.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
-        return bars.compactMap { bar in
+        let rows: [SegmentSummaryRow] = bars.compactMap { bar in
             guard let item = items[bar.key] else { return nil }
             var yoy: Double?
             if case .connect(let from) = item.link,
@@ -388,8 +388,16 @@ enum BreakdownSummary {
             let profit = profitByKey[bar.key]
             return SegmentSummaryRow(
                 key: bar.key, label: bar.label, colorIndex: bar.colorIndex, value: item.value, yoy: yoy,
-                profit: profit, margin: profit.map { $0 / item.value }, mark: bar.mark)
+                profit: profit, margin: item.value > 0 ? profit.map { $0 / item.value } : nil, mark: bar.mark)
         }
+        // 売上が 0 の区分（ソフトバンクグループの持株会社投資事業など）は棒が無くても表に残す（利益は出る）。
+        let shown = Set(rows.map(\.key))
+        let empty = last.items.filter { $0.value == 0 && !shown.contains($0.key) }.map { item in
+            SegmentSummaryRow(
+                key: item.key, label: item.label, colorIndex: -1, value: 0, yoy: nil,
+                profit: profitByKey[item.key], margin: nil, mark: .noSales)
+        }
+        return rows + empty
     }
 
     static func shareRows(columns: [BreakdownColumnInput], layout: BreakdownLayout) -> [ShareSummaryRow] {
