@@ -967,11 +967,20 @@ enum BreakdownExtractor {
     /// 国内売上が「大部分を占める」ための省略（90% の数字を書かない言い回し。アイティメディア 2148）。
     /// 省略の語を必須にし、事業の説明（「国内売上が大部分を占めている」）だけの文は拾わない。
     private static let geographyDomesticMajorityPattern = try! NSRegularExpression(
-        pattern: "(本邦(?!以外)|日本(?!以外)|国内(?!外))[^。]{0,40}(売上|収益|収入)[^。]{0,60}(大部分|大半|ほぼすべて|ほぼ全て)を占め[^。]{0,40}省略")
+        pattern: "(本邦(?!以外)|日本(?!以外)|国内(?!外))[^。]{0,40}(売上|収益|収入)[^。]{0,60}(大部分|大半|ほとんど|ほぼすべて|ほぼ全て)を占め[^。]{0,40}省略")
     /// 顧客の地域別に売上・収益を把握できないため地域ごとの記載をしない（銀行。8304）。
     /// 売上・収益の語と「記載しない」を必須にし、有形固定資産だけの省略文は拾わない。
     private static let geographyNotTrackableByRegionPattern = try! NSRegularExpression(
         pattern: "地域(別|毎|ごと)に把握[^。]{0,12}困難[^。]{0,60}(売上|収益|収入)[^。]{0,30}記載(しておりません|していません|しない|を省略|は省略)")
+    /// 海外の売上が少ないための省略（国内中心）。「海外売上高の割合が10％未満」「本邦以外の外部顧客への売上高が僅少」。
+    /// 省略の語を必須にし、事業の説明だけの文は拾わない。
+    private static let geographyOverseasSmallPatterns: [NSRegularExpression] = [
+        "(本邦以外|日本以外|海外|国外)[^。]{0,40}(売上|収益|収入)[^。]{0,40}(10|１０)\\s*(％|%|パーセント)\\s*(未満|以下)[^。]{0,30}省略",
+        "(本邦以外|日本以外|海外|国外)[^。]{0,40}(売上|収益|収入)[^。]{0,30}(僅少|わずか|軽微)[^。]{0,30}省略",
+    ].map { try! NSRegularExpression(pattern: $0) }
+    /// 国内が売上のすべてを占めるための省略（海外売上なしと同じ扱い）。
+    private static let geographyDomesticAllPattern = try! NSRegularExpression(
+        pattern: "(本邦(?!以外)|日本(?!以外)|国内(?!外))[^。]{0,40}(売上|収益|収入)[^。]{0,60}(?<!ほぼ)(?<!ほとんど)(全て|すべて|全額)を占め[^。]{0,40}省略")
     /// 海外売上なし（「本邦以外の外部顧客への売上高がないため」「外部顧客への売上高は全て本邦」等）。
     private static let geographyNoOverseasSalesPatterns: [NSRegularExpression] = [
         "(本邦以外|日本以外|海外|国外)[^。]{0,40}(売上|収益|収入)[^。]{0,20}(が|は)(ない|無い|なく|ありません|存在しない|存在しません|ございません)",
@@ -1090,11 +1099,14 @@ enum BreakdownExtractor {
         for index in normalized.indices.dropLast() where !normalized[index].hasSuffix("。") {
             normalized.append(normalized[index] + normalized[index + 1])
         }
-        if normalized.contains(where: { s in geographyNoOverseasSalesPatterns.contains { matches($0, s) } }) {
+        if normalized.contains(where: { s in
+            geographyNoOverseasSalesPatterns.contains { matches($0, s) } || matches(geographyDomesticAllPattern, s)
+        }) {
             return breakdownNotApplicableNoOverseasSales
         }
-        if normalized.contains(where: {
-            matches(geographyDomesticDominantPattern, $0) || matches(geographyDomesticMajorityPattern, $0)
+        if normalized.contains(where: { s in
+            matches(geographyDomesticDominantPattern, s) || matches(geographyDomesticMajorityPattern, s)
+                || geographyOverseasSmallPatterns.contains { matches($0, s) }
         }) {
             return breakdownNotApplicableDomesticDominant90pct
         }

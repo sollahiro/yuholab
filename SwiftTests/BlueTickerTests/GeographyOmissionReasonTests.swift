@@ -209,6 +209,22 @@ import Testing
         ])
     }
 
+    /// 言い回し漏れ（地域別が未算出だった会社）。原文は実有報の「地域ごとの情報」。
+    /// source: code=3201 doc_id=S100XLV8 / code=2594 doc_id=S100YK1N / code=2961 doc_id=S100XCJ8 / code=9252
+    @Test func overseasSmallAndAllDomesticWordings() {
+        #expect(classify(["連結売上高に占める海外売上高の割合が10％未満であるため、記載を省略しております。"])
+            == breakdownNotApplicableDomesticDominant90pct)
+        #expect(classify(["本邦以外の外部顧客への売上高が僅少なため、記載を省略しております。"])
+            == breakdownNotApplicableDomesticDominant90pct)
+        #expect(classify(["本邦の外部顧客への売上収益が当社グループの売上収益のほとんどを占めるため、記載を省略しております。"])
+            == breakdownNotApplicableDomesticDominant90pct)
+        #expect(classify(["本邦の外部顧客への売上高が連結損益計算書の売上高の全てを占めるため、記載を省略しております。"])
+            == breakdownNotApplicableNoOverseasSales)
+        // 有形固定資産だけの文や、事業説明の文は拾わない
+        #expect(classify(["海外に所在する有形固定資産が僅少なため、記載を省略しております。"]) == nil)
+        #expect(classify(["海外売上高の割合は10％未満です。"]) == nil)
+    }
+
     /// 銀行: 顧客の地域別に収益を把握できず記載しない。有形固定資産の90%省略文だけでは売上の理由にしない。
     /// source: code=8304 doc_id=S100TV01 field=geography.segment_note
     @Test func regionNotTrackableIsRegionNotDisclosed() {
