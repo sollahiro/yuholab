@@ -255,6 +255,14 @@ private enum BarMode: String, CaseIterable, Identifiable {
     case share = "100%"
 
     var id: String { rawValue }
+
+    /// 切り替えにはアイコンを出す（読み上げ用の名前は `rawValue`）。
+    var symbol: String {
+        switch self {
+        case .amount: return "chart.bar.fill"
+        case .share: return "percent"
+        }
+    }
 }
 
 private struct BarModePicker: View {
@@ -262,7 +270,11 @@ private struct BarModePicker: View {
 
     var body: some View {
         Picker("棒グラフの表示", selection: $mode) {
-            ForEach(BarMode.allCases) { Text($0.rawValue).tag($0) }
+            ForEach(BarMode.allCases) { mode in
+                Image(systemName: mode.symbol)
+                    .accessibilityLabel(mode.rawValue)
+                    .tag(mode)
+            }
         }
         .pickerStyle(.segmented)
     }
