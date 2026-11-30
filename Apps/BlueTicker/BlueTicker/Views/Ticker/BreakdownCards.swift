@@ -566,7 +566,9 @@ private struct StackedBarChart: View {
             // 目盛り線（他のグラフと同じ破線・色）と縦軸の文字（共通の単位、単位名は注記）。
             if layout.axisMax - layout.axisMin > 0 {
                 let unit = totalUnit
-                for tick in NiceTicks.make(lower: layout.axisMin, upper: layout.axisMax) {
+                for rawTick in NiceTicks.make(lower: layout.axisMin, upper: layout.axisMax) {
+                    // -0.0 を「-0.0」と描かない。
+                    let tick = rawTick == 0 ? 0 : rawTick
                     let position = layout.y(forValue: tick)
                     guard position >= 0, position <= 1 else { continue }
                     var line = Path()

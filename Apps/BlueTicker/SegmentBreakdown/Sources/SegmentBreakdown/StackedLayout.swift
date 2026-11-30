@@ -524,7 +524,7 @@ enum StackedLayout {
             bars: bars, series: series, headroom: headroom,
             columnReorged: columns.map(\.reorged), columnBasisChanged: columns.map(\.basisChanged),
             ribbons: ribbons(columns: columns, bars: bars), columnNets: nets, zeroY: zeroY,
-            axisMax: normalized ? 1 : maxTotal, axisMin: normalized ? 0 : -maxNegative, isNormalized: normalized)
+            axisMax: normalized ? 1 : maxTotal, axisMin: normalized || maxNegative == 0 ? 0 : -maxNegative, isNormalized: normalized)
     }
 
     /// 隣り合う列の帯。1 本だけなら棒の高さ全体で結ぶ。同じ棒から出る（入る）帯が複数あれば、相手の棒の値の
