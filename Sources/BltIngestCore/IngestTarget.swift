@@ -65,7 +65,7 @@ public func parseIngestTargets(_ csv: String?) -> Set<IngestTarget>? {
 }
 
 /// `--axes` で名指ししたときだけ取り込む軸。定期取り込みには載せない（格納済みの行の read は変えない）。
-public let onDemandBreakdownAxes: Set<String> = [breakdownAxisGoodwill, breakdownAxisFixedAssets]
+public let onDemandBreakdownAxes: Set<String> = [breakdownAxisGoodwill]
 
 /// この実行で `axis` を取り込むか。`axes` が nil（`--axes` 未指定）なら `onDemandBreakdownAxes` 以外。
 func isBreakdownAxisSelected(_ axis: String, axes: Set<String>?) -> Bool {

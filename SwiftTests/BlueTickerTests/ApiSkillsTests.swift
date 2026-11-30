@@ -89,7 +89,7 @@ import Testing
         #expect(!skill.description.contains("axis=business"))
         #expect(skill.description.contains("needs_review"))
         #expect(skill.description.contains("interest_bearing_debt_lease_denominator_from_notes"))
-        #expect(apiSkillsSchemaVersion == 20)
+        #expect(apiSkillsSchemaVersion == 21)
         let waterfall = try #require(apiSkill(id: "get-segment-waterfall"))
         #expect(waterfall.path == "/v1/companies/{code}/waterfall/segment")
         #expect(waterfall.parameters.contains { $0.name == "years" })
@@ -106,14 +106,11 @@ import Testing
         #expect(skill.description.contains("dominant_90pct"))
     }
 
-    @Test func breakdownCatalogListsAssetCategoryAxes() throws {
+    @Test func breakdownCatalogOmitsRetiredFixedAssetsAxis() throws {
         let skill = try #require(apiSkill(id: "get-breakdown"))
         let axis = try #require(skill.parameters.first { $0.name == "axis" })
-        for name in breakdownAssetCategoryAxes {
-            #expect(axis.description.contains(name))
-            #expect(skill.description.contains(name))
-        }
-        #expect(skill.description.contains("subtotal"))
-        #expect(skill.description.contains("source_tag"))
+        #expect(!axis.description.contains(breakdownAxisFixedAssets))
+        #expect(retiredBreakdownAxes.contains(breakdownAxisFixedAssets))
+        #expect(!isSupportedBreakdownAxis(breakdownAxisFixedAssets))
     }
 }

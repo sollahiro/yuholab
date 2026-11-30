@@ -7,6 +7,7 @@ import Foundation
 
 /// REST skills 応答の `schema_version`。形を破壊的に変えたときのみ +1。
 /// v9（2026-10-26）: 金額を基本単位（円・ドル）へ統一し、financials / waterfall に `units` / `currency` を載せた。
+/// v21（2026-12-01）: breakdown の axis `fixed_assets` を廃止した（breaking。常に 404）。
 /// v20（2026-11-22）: get-filing-content（`GET /filing-content`）を廃止した（breaking。404）。
 /// v19（2026-11-17）: breakdown の axis `product_service` を廃止した（breaking。常に 404）。
 /// v18（2026-11-16）: relations は関連会社・その他の関係会社を返さない（親会社・子会社・顧客・出資先・大株主だけ。
@@ -24,7 +25,7 @@ import Foundation
 /// `GET /waterfall/segment` を追加。
 /// v16（2026-11-12）: 報告セグメント年次は `GET /waterfall/segment` 1 本。つなぎは years[] に載せ、
 /// `/waterfall/segment/transitions` は置かない。years（既定 5）と fiscal_year（単年）。
-public let apiSkillsSchemaVersion = 20
+public let apiSkillsSchemaVersion = 21
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -329,11 +330,10 @@ public func apiSkillsCatalog() -> [ApiSkill] {
             name: "報告セグメント・地域別売上内訳",
             description: """
                 有価証券報告書から報告セグメント別（segment）、地域別売上高、従業員数、のれん、
-                有利子負債（interest_bearing_debt）、
-                固定資産の種類別（fixed_assets。有形固定資産と無形固定資産・のれん）を取得します（格納済みデータのみ）。
+                有利子負債（interest_bearing_debt）を取得します（格納済みデータのみ）。
                 対象は取り込み済みの上場企業です。doc_id を省略すると最新の有価証券報告書を使用します。
                 axis は segment（既定）/ geography / employees / goodwill /
-                interest_bearing_debt / fixed_assets に対応。旧 axis=product_service は廃止（404）。
+                interest_bearing_debt に対応。旧 axis=product_service は廃止（404）。axis=fixed_assets も廃止（404）。
                 segment はセグメント情報の報告セグメント表（segment-v3）。行に segment_key・prefix・
                 segment_basis（business / geographic）が付きます。
                 行のセルは開示があるキーだけ出します: external_sales / profit / segment_assets /
@@ -389,16 +389,6 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 404 reason unknown（メッセージは「公開していません」。未算出の reason 無し 404 とは別）です。
                 金額（amount / denominator / 各セル）は基本単位で、応答の unit（currency_amount、employees 軸は persons）と
                 currency（ISO 4217。employees 軸は null）が単位です。
-                fixed_assets は報告セグメントではなく固定資産の種類別の正味帳簿価額（amount、円）です。
-                IFRS は連結の注記（有形固定資産、のれん及び無形資産）、日本基準は連結 BS の区分科目（建物及び構築物（純額）・土地・
-                ソフトウェア・のれん等）です。米国基準は not_found です。
-                行の asset_class は property_plant_equipment（有形固定資産）/ intangible_assets（無形固定資産。のれんを含む）です。
-                payload の property_plant_equipment / intangible_assets は区分ごとの合計（denominator / denominator_tag。
-                その区分の開示が無ければ null）、denominator は開示された区分合計の和です。
-                行の source_tag は値を読んだ XBRL 要素のローカル名です。
-                小計になる行は row_kind=subtotal で、その内訳行は category_group に小計の名前を持ちます。
-                区分の合計に入るのは category_group の無い行と subtotal 行です（内訳行は小計と二重になるので足さないでください）。
-                日本基準で無形固定資産を1行だけ載せる会社は、その区分合計の1行だけです。
                 IFRS の区分に合計科目が無いときは区分合計が最上位の行の和で、denominator_tag は要素名を + でつなぎます。
                 goodwill（報告セグメント別ののれん）とは別の軸です。
                 旧 axis=property_plant_equipment / goodwill_and_intangibles は廃止（404）。
@@ -441,19 +431,18 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                     name: "axis",
                     location: .query,
                     type: .string,
-                    description: "内訳の軸（segment / geography / employees / goodwill / interest_bearing_debt / fixed_assets。省略時 segment）",
+                    description: "内訳の軸（segment / geography / employees / goodwill / interest_bearing_debt。省略時 segment）",
                     required: false,
                     defaultValue: .string(breakdownAxisSegment)
                 ),
             ],
             instructions: """
                 Breakdown（報告セグメント/地域別売上、従業員数、のれん、報告セグメント別指標、設備投資マトリクス、
-                有利子負債、資産の種類別の構造化）。
+                有利子負債の構造化）。
                 格納済みデータのみ。未算出は 404、DB 非接続は 503。
                 例: GET /v1/companies/6758/breakdown?axis=segment
                 例: GET /v1/companies/6758/breakdown?axis=geography
                 例: GET /v1/companies/6758/breakdown?axis=employees
-                例: GET /v1/companies/6758/breakdown?axis=fixed_assets
                 """
         ),
         ApiSkill(

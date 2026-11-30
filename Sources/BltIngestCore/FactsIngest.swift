@@ -281,15 +281,6 @@ public func runFactsIngestCommand(
                     await context.resolveInterestBearingDebtBreakdown(
                         docID: docID, correctionDocIDs: correctionIDsByOriginal[docID] ?? [])
                 },
-                BreakdownStage(
-                    axis: breakdownAxisFixedAssets,
-                    target: "breakdowns-\(breakdownAxisFixedAssets)",
-                    listedCodes: deterministicMetricsListed, limit: unpublishedLimit,
-                    candidateSets: unpublishedSets
-                ) { docID in
-                    await context.resolveFixedAssetsBreakdown(
-                        docID: docID, correctionDocIDs: correctionIDsByOriginal[docID] ?? [])
-                },
             ]
             var summaries: [(stage: BreakdownStage, summary: BreakdownIngestSummary)] = []
             let selectedStages = stages.filter { isBreakdownAxisSelected($0.axis, axes: axes) }
@@ -301,7 +292,6 @@ public func runFactsIngestCommand(
                     forceDocIDs: forceDocIDs,
                     logger: app.logger,
                     resolve: stage.axis == breakdownAxisInterestBearingDebt
-                        || breakdownAssetCategoryAxes.contains(stage.axis)
                         ? stage.resolve
                         : { docID in
                             // セグメント member を分類する軸だけ、会社拡張の調整列の Jev 判定を載せる。
@@ -396,8 +386,7 @@ public func runFactsIngestCommand(
             // 先頭寄せのみ。2026-09: 日経225限定を廃止し statements と同じ上場全体へ拡大）。
             // EPS/発行済株式・資本金は注記からXBRL直接抽出（決定論）。
             // `borrowings_schedule` / `lease_liabilities` は公開面から廃止（パーサは IBD 軸が使う）。
-            // `property_plant_equipment_schedule` / `goodwill_and_intangibles` は Breakdown の
-            // `fixed_assets` 軸へ移した。
+            // `property_plant_equipment_schedule` / `goodwill_and_intangibles` は廃止した。
             // `sga_expense_breakdown` は未公開のためここにも job-03 にも載せない。
             let statementNotesListed = codes ?? listed
             if statementNotesListed.isEmpty {

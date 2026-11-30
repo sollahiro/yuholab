@@ -513,7 +513,6 @@ func breakdownNotFoundMessage(axis: String) -> String {
     case breakdownAxisEquityMethodInvestments: return "持分法会計処理される投資の内訳は未算出です"
     case breakdownAxisCapex: return "設備投資の内訳は未算出です"
     case breakdownAxisInterestBearingDebt: return "有利子負債の内訳は未算出です"
-    case breakdownAxisFixedAssets: return "固定資産の種類別内訳は未算出です"
     case breakdownAxisProductService: return "製品・サービス別内訳は廃止しました"
     default: return "指定の軸の内訳はありません"
     }

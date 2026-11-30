@@ -137,7 +137,7 @@ struct IngestAxesTests {
         for axis in [
             breakdownAxisSegment, breakdownAxisGeography,
             breakdownAxisInterestBearingDebt,
-        ] + breakdownAssetCategoryAxes + breakdownSegmentMetricAxes {
+        ] + breakdownSegmentMetricAxes {
             #expect(parseIngestAxes(axis) == [axis], "\(axis)")
         }
     }
