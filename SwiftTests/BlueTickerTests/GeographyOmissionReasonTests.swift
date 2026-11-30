@@ -249,20 +249,23 @@ import Testing
             "当連結会計年度(自 2024年4月1日 至 2025年3月31日)", "2\u{00A0}地域ごとの情報", "(1)売上高", currentOwn,
         ]
         let all = [prior, currentOwn]
-        #expect(BreakdownExtractor.classifyGeographyOmissionForCurrentPeriod(blocks: [block], allSentences: all) == nil)
+        #expect(BreakdownExtractor.classifyGeographyOmissionForCurrentPeriod(blocks: [(block, false)], allSentences: all) == nil)
         // 当期の文が同じ言い回しなら当期の文で判定する（2024年3月期）。
         let sameBlock = [
             "前連結会計年度(自 2022年4月1日 至 2023年3月31日)", "(1)売上高", prior,
             "当連結会計年度(自 2023年4月1日 至 2024年3月31日)", "(1)売上高", prior,
         ]
-        #expect(BreakdownExtractor.classifyGeographyOmissionForCurrentPeriod(blocks: [sameBlock], allSentences: [prior])
+        #expect(BreakdownExtractor.classifyGeographyOmissionForCurrentPeriod(blocks: [(sameBlock, false)], allSentences: [prior])
             == breakdownNotApplicableDomesticDominant90pct)
+        // 前期の context の TextBlock は見出しが無くても前期の文（1952 S100W6DZ: 当期の本文は別タグ）。
+        #expect(BreakdownExtractor.classifyGeographyOmissionForCurrentPeriod(
+            blocks: [([prior], true), (["2 地域ごとの情報", "(1)売上高", currentOwn], false)], allSentences: all) == nil)
         // 当期に地域の記述が無ければ従来どおり全文で判定する。
         let priorOnly = ["前連結会計年度(自 2022年4月1日 至 2023年3月31日)", "(1)売上高", prior, "当連結会計年度(自 2023年4月1日 至 2024年3月31日)"]
-        #expect(BreakdownExtractor.classifyGeographyOmissionForCurrentPeriod(blocks: [priorOnly], allSentences: [prior])
+        #expect(BreakdownExtractor.classifyGeographyOmissionForCurrentPeriod(blocks: [(priorOnly, false)], allSentences: [prior])
             == breakdownNotApplicableDomesticDominant90pct)
         // 前期の見出しが無いブロックは全文で判定する。
-        #expect(BreakdownExtractor.classifyGeographyOmissionForCurrentPeriod(blocks: [[prior]], allSentences: [prior])
+        #expect(BreakdownExtractor.classifyGeographyOmissionForCurrentPeriod(blocks: [([prior], false)], allSentences: [prior])
             == breakdownNotApplicableDomesticDominant90pct)
     }
 
