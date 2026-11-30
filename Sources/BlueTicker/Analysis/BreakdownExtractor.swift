@@ -1052,6 +1052,10 @@ enum BreakdownExtractor {
     /// 売上・収益の語と「記載しない」を必須にし、有形固定資産だけの省略文は拾わない。
     private static let geographyNotTrackableByRegionPattern = try! NSRegularExpression(
         pattern: "地域(別|毎|ごと)に把握[^。]{0,12}困難[^。]{0,60}(売上|収益|収入)[^。]{0,30}記載(しておりません|していません|しない|を省略|は省略)")
+    /// 一国で売上の10%を超える国がないため国別の記載を省略（1952・3627）。国内の割合は述べていないので、
+    /// 国内90%超ではなく専用の理由（`no_country_over_10pct`）にする。有形固定資産だけの同型文は売上の語が無いので拾わない。
+    private static let geographySingleCountryUnderTenPercentPattern = try! NSRegularExpression(
+        pattern: "(売上|収益|収入)[^。]{0,30}一国に係る金額[^。]{0,60}(10|１０)\\s*(％|%|パーセント)を超える国は(ない|なく|ありません)[^。]{0,20}省略")
     /// 個別の販売先（役務の提供を受ける者）を把握できないため記載しない（3668・3903・4176・5575・7048）。
     private static let geographyCustomerNotTrackablePattern = try! NSRegularExpression(
         pattern: "(販売先|役務(の)?提供を受ける者|取引先)の把握が困難[^。]{0,30}記載を省略")
@@ -1196,6 +1200,9 @@ enum BreakdownExtractor {
         }
         if normalized.contains(where: { matches(geographyNotTrackableByRegionPattern, $0) || matches(geographyCustomerNotTrackablePattern, $0) }) {
             return breakdownNotApplicableRegionNotDisclosed
+        }
+        if normalized.contains(where: { matches(geographySingleCountryUnderTenPercentPattern, $0) }) {
+            return breakdownNotApplicableNoCountryOver10pct
         }
         return nil
     }
