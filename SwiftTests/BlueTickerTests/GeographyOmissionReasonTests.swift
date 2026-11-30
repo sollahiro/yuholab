@@ -527,6 +527,42 @@ import Testing
         }
     }
 
+    /// 前の表を説明する文（句点つき）は、次の表の指標のキャプションにしない。
+    /// source: code=2120 doc_id=S100X8TY（前期の売上表・当期の非流動資産表の間の注記文）、code=4536 doc_id=S100YDH1（スイスの注記）
+    @Test func trailingNoteSentenceDoesNotMakeNextTableAnAssetTable() throws {
+        let html = """
+            <div>
+            <p>地域に関する情報</p>
+            <p>外部顧客からの売上収益</p>
+            <table><tr><td>日本</td><td>26,249</td></tr></table>
+            <p>地域別非流動資産は、資産の所在地によっており、金融商品、繰延税金資産及び退職給付に係る資産を含んでおりません。</p>
+            <table><tr><td>日本</td><td>28,094</td></tr></table>
+            <p>３　スイスにおける非流動資産は16,167百万円です。</p>
+            <table><tr><td>日本</td><td>146,800</td></tr></table>
+            </div>
+            """
+        let doc = try SwiftSoup.parse(html)
+        let tables = try doc.select("table").array()
+        #expect(tables.count == 3)
+        for table in tables.dropFirst() {
+            let caption = try #require(BreakdownExtractor.nearestGeographyMetricCaption(before: table))
+            #expect(!BreakdownExtractor.isGeographyAssetMetricCaption(caption), "\(caption)")
+        }
+        #expect(BreakdownExtractor.isTrailingNoteSentence("３　スイスにおける非流動資産は16,167百万円です。"))
+        #expect(!BreakdownExtractor.isTrailingNoteSentence("地域別非流動資産は次のとおりです。"))
+        #expect(!BreakdownExtractor.isTrailingNoteSentence("地域別非流動資産"))
+    }
+
+    /// 本邦以外の売上は「重要性が乏しい」として省略（国内中心）。source: code=7514 doc_id=S100ZJ6D、6037・6230・7610・7822
+    @Test func overseasImmaterialIsDomesticDominant() {
+        #expect(classify(["本邦以外の外部顧客への売上高は重要性が乏しいため記載を省略しております。"])
+            == breakdownNotApplicableDomesticDominant90pct)
+        #expect(classify(["本邦以外の外部顧客への売上高は、金額的に重要性が乏しいため記載を省略しております。"])
+            == breakdownNotApplicableDomesticDominant90pct)
+        // 有形固定資産だけの文は拾わない
+        #expect(classify(["本邦以外に所在する有形固定資産は重要性が乏しいため記載を省略しております。"]) == nil)
+    }
+
     @Test func numberedFootnoteLineDetection() {
         #expect(BreakdownExtractor.isNumberedFootnoteLine("（注4）米国及び中国における非流動資産"))
         #expect(BreakdownExtractor.isNumberedFootnoteLine("(注１)連結子会社"))
