@@ -81,3 +81,83 @@ import Testing
         #expect(layout.bars[4].allSatisfy { $0.mark == .none })
     }
 }
+
+/// 日立の本番データ（2026-11, get_segment_waterfall）: 旧モビリティ（FY2022）は GEM を経てエナジーの色の組に入るが、
+/// FY2026 の新モビリティは同じキー（MOBO）を再利用する。エナジーとモビリティが同じ色になっていた。
+@Suite struct HitachiReusedKeyTests {
+    static let json = """
+        {"years":[
+         {"fiscal_year":2026,"line_cut":true,
+          "reorg_links":[{"basis":"same_key","from":"CI","to":"CI"},{"basis":"jev","from":"GEM","to":"EN"}],
+          "reorg_flows":[{"from":"GEM","kind":"successor","to":"EN"}],
+          "segments":[
+          {"label":"コネクティブインダストリーズ","segment_key":"CI","value":3000,"prior":{"decision":"break","segment_key":"CI","from":["CI"]}},
+          {"label":"デジタルシステム＆サービス","segment_key":"DS","value":2756,"prior":{"decision":"connect","segment_key":"DS"}},
+          {"label":"エナジー","segment_key":"EN","value":3200,"prior":{"decision":"reorg","from":["AUTO","GEM"]}},
+          {"label":"モビリティ","segment_key":"MOBO","value":1320,"prior":{"decision":"reorg","from":["AUTO","GEM"]}},
+          {"label":"その他","segment_key":"OTH","value":275,"prior":{"decision":"connect","segment_key":"OTH"}}],
+          "reorgs":[{"kind":"regroup","balanced":true,"from":[{"segment_key":"AUTO","value":0},{"segment_key":"GEM","value":3849}],
+           "to":[{"segment_key":"EN","value":3200},{"segment_key":"MOBO","value":1320}]},
+           {"kind":"replace","balanced":true,"from":[{"segment_key":"CI","value":2969}],"to":[{"segment_key":"CI","value":3000}]}]},
+         {"fiscal_year":2025,"line_cut":true,"segments":[
+          {"label":"オートモティブシステム","segment_key":"AUTO","value":0,"prior":{"decision":"connect","segment_key":"AUTO"}},
+          {"label":"コネクティブインダストリーズ","segment_key":"CI","value":2969,"prior":{"decision":"connect","segment_key":"CI"}},
+          {"label":"デジタルシステム＆サービス","segment_key":"DS","value":2653,"prior":{"decision":"connect","segment_key":"DS"}},
+          {"label":"グリーンエナジー＆モビリティ","segment_key":"GEM","value":3849,"prior":{"decision":"connect","segment_key":"GEM"}},
+          {"label":"その他","segment_key":"OTH","value":270,"prior":{"decision":"connect","segment_key":"OTH"}}]},
+         {"fiscal_year":2024,"line_cut":true,"segments":[
+          {"label":"オートモティブシステム","segment_key":"AUTO","value":1160,"prior":{"decision":"connect","segment_key":"AUTO"}},
+          {"label":"コネクティブインダストリーズ","segment_key":"CI","value":2857,"prior":{"decision":"connect","segment_key":"CI"}},
+          {"label":"デジタルシステム＆サービス","segment_key":"DS","value":2432,"prior":{"decision":"connect","segment_key":"DS"}},
+          {"label":"グリーンエナジー＆モビリティ","segment_key":"GEM","value":2980,"prior":{"decision":"break","segment_key":"GEM"}},
+          {"label":"その他","segment_key":"OTH","value":267,"prior":{"decision":"break","segment_key":"OTH"}}]},
+         {"fiscal_year":2023,"line_cut":true,
+          "reorg_links":[{"basis":"name","from":"MOBO","to":"GEM"},{"basis":"jev","from":"EG","to":"GEM"},{"basis":"jev","from":"IT","to":"DS"},
+                         {"basis":"jev","from":"IND","to":"CI"},{"basis":"jev","from":"LIFE","to":"CI"}],
+          "segments":[
+          {"label":"オートモティブシステム","segment_key":"AUTO","value":1915,"prior":{"decision":"connect","segment_key":"AUTO"}},
+          {"label":"コネクティブインダストリーズ","segment_key":"CI","value":2759,"prior":{"decision":"reorg","from":["EG","IND","MOBO","LIFE"]}},
+          {"label":"デジタルシステム＆サービス","segment_key":"DS","value":2217,"prior":{"decision":"reorg","from":["IT"]}},
+          {"label":"グリーンエナジー＆モビリティ","segment_key":"GEM","value":2432,"prior":{"decision":"reorg","from":["EG","IND","MOBO","LIFE"]}},
+          {"label":"日立建機","segment_key":"CM","value":474,"prior":{"decision":"connect","segment_key":"CM"}},
+          {"label":"日立金属","segment_key":"MT","value":825,"prior":{"decision":"connect","segment_key":"MT"}},
+          {"label":"その他","segment_key":"OTH","value":238,"prior":{"decision":"connect","segment_key":"OTH"}}],
+          "reorgs":[{"kind":"regroup","balanced":true,
+           "from":[{"segment_key":"EG","value":1388},{"segment_key":"IND","value":737},{"segment_key":"MOBO","value":1420},{"segment_key":"LIFE","value":966}],
+           "to":[{"segment_key":"CI","value":2759},{"segment_key":"GEM","value":2432}]},
+           {"kind":"replace","balanced":true,"from":[{"segment_key":"IT","value":1988}],"to":[{"segment_key":"DS","value":2217}]}]},
+         {"fiscal_year":2022,"line_cut":true,"segments":[
+          {"label":"オートモティブシステム","segment_key":"AUTO","value":1591},
+          {"label":"エネルギー","segment_key":"EG","value":1388},
+          {"label":"日立建機","segment_key":"CM","value":1022},
+          {"label":"日立金属","segment_key":"MT","value":915},
+          {"label":"IT","segment_key":"IT","value":1988},
+          {"label":"インダストリー","segment_key":"IND","value":737},
+          {"label":"モビリティ","segment_key":"MOBO","value":1420},
+          {"label":"その他","segment_key":"OTH","value":223},
+          {"label":"ライフ","segment_key":"LIFE","value":966}]}]}
+        """
+
+    @Test func reusedKeyDoesNotShareColorWithEnergy() throws {
+        let response = try JSONDecoder().decode(SegmentWaterfallResponse.self, from: Data(Self.json.utf8))
+        let layout = StackedLayout.make(
+            columns: BreakdownBuilder.collapsingReorgs(
+                BreakdownBuilder.segmentColumns(response) { "FY\($0.fiscalYear ?? 0)" }))
+        let latest = layout.bars[layout.bars.count - 1].map(\.colorIndex)
+        #expect(Set(latest).count == latest.count)
+    }
+}
+
+@Suite struct NormalizedLayoutTests {
+    @Test func everyColumnFillsTheSameHeight() throws {
+        let response = try JSONDecoder().decode(SegmentWaterfallResponse.self, from: Data(HitachiReusedKeyTests.json.utf8))
+        let columns = BreakdownBuilder.collapsingReorgs(
+            BreakdownBuilder.segmentColumns(response) { "FY\($0.fiscalYear ?? 0)" })
+        let layout = StackedLayout.make(columns: columns, normalized: true)
+        #expect(layout.isNormalized)
+        #expect(layout.axisMax == 1)
+        let heights = layout.bars.map { $0.reduce(0) { $0 + $1.height } }
+        for height in heights { #expect(abs(height - heights[0]) < 1e-9) }
+        #expect(!StackedLayout.make(columns: columns).isNormalized)
+    }
+}
