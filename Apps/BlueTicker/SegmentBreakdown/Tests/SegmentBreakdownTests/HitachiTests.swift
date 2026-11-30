@@ -161,3 +161,15 @@ import Testing
         #expect(!StackedLayout.make(columns: columns).isNormalized)
     }
 }
+
+@Suite struct AxisZeroTests {
+    /// 縦軸の下端が -0.0 だと、軸の目盛りが「-0.0」と描かれる。
+    @Test func axisMinIsPositiveZeroWithoutNegatives() throws {
+        let response = try JSONDecoder().decode(SegmentWaterfallResponse.self, from: Data(HitachiReusedKeyTests.json.utf8))
+        let columns = BreakdownBuilder.collapsingReorgs(
+            BreakdownBuilder.segmentColumns(response) { "FY\($0.fiscalYear ?? 0)" })
+        let layout = StackedLayout.make(columns: columns)
+        #expect(layout.axisMin == 0)
+        #expect(layout.axisMin.sign == .plus)
+    }
+}
