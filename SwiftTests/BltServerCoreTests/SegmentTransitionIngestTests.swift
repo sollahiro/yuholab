@@ -68,6 +68,45 @@ private func seedYear(
 }
 
 @Suite struct SegmentTransitionIngestTests {
+    @Test func periodicRunPicksOnlyRecentlyWrittenListedCompanies() async throws {
+        try await withMigratedApp { app in
+            let db = app.db
+            try await seedYear(
+                docID: "S2025", periodEnd: "2025-03-31", submit: "2025-06-20 09:00",
+                rows: [segmentRow("AMember", value: 10_000_000)], db: db)
+            let hourAgo = Date().addingTimeInterval(-3600)
+            #expect(
+                try await segmentTransitionUpdatedCodes(db: db, listedCodes: ["1234"], since: hourAgo)
+                    == ["1234"])
+            #expect(
+                try await segmentTransitionUpdatedCodes(db: db, listedCodes: ["9999"], since: hourAgo)
+                    .isEmpty)
+            let later = Date().addingTimeInterval(3600)
+            #expect(
+                try await segmentTransitionUpdatedCodes(db: db, listedCodes: ["1234"], since: later)
+                    .isEmpty)
+            // 行を書き直すと、対象に戻る。
+            let row = try #require(try await CompanyBreakdown.query(on: db).first())
+            try await Task.sleep(for: .milliseconds(20))
+            let beforeUpdate = Date()
+            try await Task.sleep(for: .milliseconds(20))
+            row.contentHash = "h2"
+            try await row.update(on: db)
+            #expect(
+                try await segmentTransitionUpdatedCodes(db: db, listedCodes: ["1234"], since: beforeUpdate)
+                    == ["1234"])
+        }
+    }
+
+    @Test func goodwillAndFixedAssetsNeedAnExplicitAxis() {
+        #expect(!isBreakdownAxisSelected(breakdownAxisGoodwill, axes: nil))
+        #expect(!isBreakdownAxisSelected(breakdownAxisFixedAssets, axes: nil))
+        #expect(isBreakdownAxisSelected(breakdownAxisSegment, axes: nil))
+        #expect(isBreakdownAxisSelected(breakdownAxisInterestBearingDebt, axes: nil))
+        #expect(isBreakdownAxisSelected(breakdownAxisGoodwill, axes: [breakdownAxisGoodwill]))
+        #expect(!isBreakdownAxisSelected(breakdownAxisSegment, axes: [breakdownAxisGoodwill]))
+    }
+
     @Test func twoFilingsForOnePeriodKeepThePriorYearLink() async throws {
         try await withMigratedApp { app in
             let db = app.db

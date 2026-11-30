@@ -64,8 +64,16 @@ public func parseIngestTargets(_ csv: String?) -> Set<IngestTarget>? {
     return result.isEmpty ? nil : result
 }
 
+/// `--axes` で名指ししたときだけ取り込む軸。定期取り込みには載せない（格納済みの行の read は変えない）。
+public let onDemandBreakdownAxes: Set<String> = [breakdownAxisGoodwill, breakdownAxisFixedAssets]
+
+/// この実行で `axis` を取り込むか。`axes` が nil（`--axes` 未指定）なら `onDemandBreakdownAxes` 以外。
+func isBreakdownAxisSelected(_ axis: String, axes: Set<String>?) -> Bool {
+    axes?.contains(axis) ?? !onDemandBreakdownAxes.contains(axis)
+}
+
 /// `--axes` の CSV 値を内訳の軸集合へ変換する。`breakdowns` ステージを指定した軸だけに絞る。
-/// - `nil`（フラグ未指定）: 絞り込みなし（全軸。従来どおり）。
+/// - `nil`（フラグ未指定）: `onDemandBreakdownAxes` を除く全軸。
 /// - 実装済みの軸（`isSupportedBreakdownAxis`）だけのトークン: その集合。
 /// - 未知の軸を含む・有効なトークンが 0 個: `nil`（呼び出し側で usage エラー。フラグの有無は別に判定する）。
 public func parseIngestAxes(_ csv: String?) -> Set<String>? {

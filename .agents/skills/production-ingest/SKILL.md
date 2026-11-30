@@ -48,6 +48,9 @@ stage 系統ごとにプロセスを分け、1 プロセスに `--stages` を詰
 - `breakdowns` は時間がかかり、LLM（Jev）にも依存するので、他の stage と分けて回す。依存が無ければ別スロットでもよい。
 - `overviews` と `relations` は他 stage に依存しない。`--stages` 省略時の `ingest` には `relations` と `industry-kpis` は入らない（明示指定だけ）。`industry-kpis` は標準サイクルに載せない。
 - 旧 PPE / のれん注記の stage は廃止済み。`breakdowns` の `fixed_assets` 軸が引き継いだ。
+- `breakdowns` の `goodwill` と `fixed_assets` は標準サイクルに載せない。`--axes` で名指ししたときだけ取り込む（格納済みの行の公開は変えない）。
+- 会社概要（`overviews`）と関係（`relations`）は iOS アプリが使う。定例では `sync` の直後に回し、後ろの長い stage の失敗に巻き込まれないようにする。
+- segment の年のつなぎ（`company_segment_transitions`）は、定期実行では直近 72 時間に segment の行が書かれた会社だけ書き直す（全社の payload を毎回読むと DB の転送量が大きい）。`--codes` / `--doc-ids` はその会社。つなぎの規則や判定の版を変えたとき、または 72 時間を超えて定期実行が止まったときは、手動で `BLT_SEGMENT_TRANSITIONS_ALL=1` を付けて `--stages breakdowns --axes segment` を 1 回回す。
 - 1 つでも失敗したらサイクルを止め、後ろの stage を続けない。
 
 ## 変えてよい項目 / 変えてはいけない安全条件
