@@ -225,6 +225,47 @@ import Testing
         #expect(classify(["海外売上高の割合は10％未満です。"]) == nil)
     }
 
+    /// 語順が逆の90%超と、販売先の把握困難。source: code=7595 / 7490 / 9857 / 3668 / 4176 / 7048
+    @Test func shareWordingAndCustomerNotTrackable() {
+        #expect(classify(["連結損益計算書の売上高に占める本邦の割合が90％を超えているため、記載を省略しております。"])
+            == breakdownNotApplicableDomesticDominant90pct)
+        #expect(classify(["外部顧客への売上高の合計に占める日本の割合が90％を超えるため、記載を省略しております。"])
+            == breakdownNotApplicableDomesticDominant90pct)
+        #expect(classify(["当社グループはネットワーク上でプラットフォームを通じて外部顧客へ販売を行っていることから個別の販売先の把握が困難であるため、記載を省略しております。"])
+            == breakdownNotApplicableRegionNotDisclosed)
+        #expect(classify(["個別の役務の提供を受ける者の把握が困難であるため、記載を省略しております。"])
+            == breakdownNotApplicableRegionNotDisclosed)
+        // 有形固定資産の割合だけの文は拾わない
+        #expect(classify(["有形固定資産に占める本邦の割合が90％を超えているため、記載を省略しております。"]) == nil)
+    }
+
+    /// 当期の注記に前期の文が並ぶ。当期に別の地域の記述があるとき、前期の「本邦90％超」を理由にしない。
+    /// source: code=1952 doc_id=S100W6DZ（2025年3月期。当期は「一国に係る金額が10％を超える国はない」）
+    @Test func priorPeriodSentenceIsNotUsedWhenCurrentPeriodHasItsOwn() {
+        let prior = "本邦の外部顧客への売上高が連結損益計算書の売上高の90％を超えるため、記載を省略しております。"
+        let currentOwn = "外部顧客への売上高の一国に係る金額が連結損益計算書の売上高の10％を超える国はないため、記載を省略しています。"
+        let block = [
+            "【関連情報】", "前連結会計年度(自 2023年4月1日 至 2024年3月31日)", "2 地域ごとの情報", "(1)売上高", prior,
+            "当連結会計年度(自 2024年4月1日 至 2025年3月31日)", "2\u{00A0}地域ごとの情報", "(1)売上高", currentOwn,
+        ]
+        let all = [prior, currentOwn]
+        #expect(BreakdownExtractor.classifyGeographyOmissionForCurrentPeriod(blocks: [block], allSentences: all) == nil)
+        // 当期の文が同じ言い回しなら当期の文で判定する（2024年3月期）。
+        let sameBlock = [
+            "前連結会計年度(自 2022年4月1日 至 2023年3月31日)", "(1)売上高", prior,
+            "当連結会計年度(自 2023年4月1日 至 2024年3月31日)", "(1)売上高", prior,
+        ]
+        #expect(BreakdownExtractor.classifyGeographyOmissionForCurrentPeriod(blocks: [sameBlock], allSentences: [prior])
+            == breakdownNotApplicableDomesticDominant90pct)
+        // 当期に地域の記述が無ければ従来どおり全文で判定する。
+        let priorOnly = ["前連結会計年度(自 2022年4月1日 至 2023年3月31日)", "(1)売上高", prior, "当連結会計年度(自 2023年4月1日 至 2024年3月31日)"]
+        #expect(BreakdownExtractor.classifyGeographyOmissionForCurrentPeriod(blocks: [priorOnly], allSentences: [prior])
+            == breakdownNotApplicableDomesticDominant90pct)
+        // 前期の見出しが無いブロックは全文で判定する。
+        #expect(BreakdownExtractor.classifyGeographyOmissionForCurrentPeriod(blocks: [[prior]], allSentences: [prior])
+            == breakdownNotApplicableDomesticDominant90pct)
+    }
+
     /// 銀行: 顧客の地域別に収益を把握できず記載しない。有形固定資産の90%省略文だけでは売上の理由にしない。
     /// source: code=8304 doc_id=S100TV01 field=geography.segment_note
     @Test func regionNotTrackableIsRegionNotDisclosed() {

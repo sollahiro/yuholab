@@ -660,6 +660,8 @@ enum BreakdownExtractor {
         .union(Xbrl.businessSegmentEtcTextBlockTags)
         .union(Xbrl.productOrServiceTextBlockTags)
         .union(Xbrl.geographyTextBlockTags)
+        // 単独決算（連結なし）の「セグメント情報等」注記（6225: 地域の省略文がここにだけある）。
+        .union(["NotesSegmentInformationEtcFinancialStatementsTextBlock"])
 
     /// セグメント注記が「単一セグメントのため記載を省略」である旨を明示しているかを診断する。
     /// `classifyNotApplicableReason`（company_breakdowns への永続化に使う本番判定）から呼ばれる
@@ -751,8 +753,77 @@ enum BreakdownExtractor {
     /// 関連情報・セグメント注記の地の文から、国内売上 90% 超による省略と海外売上なしを決定論で拾う。
     /// どちらでもなければ `not_found`。表があるかどうかは呼び出し側が決める（ここは文だけを見る）。
     static func geographyNotFoundReason(xbrlDir: URL) -> String {
-        classifyGeographyOmission(sentences: segmentNoteSentences(xbrlDir: xbrlDir))
+        classifyGeographyOmissionForCurrentPeriod(
+            blocks: segmentNoteSentenceBlocks(xbrlDir: xbrlDir),
+            allSentences: segmentNoteSentences(xbrlDir: xbrlDir))
             ?? breakdownNotApplicableNotFound
+    }
+
+    /// 注記の TextBlock ごとの文を文書順で返す。重複排除しない（当期の文が前期と同じでも当期側に残す）。
+    static func segmentNoteSentenceBlocks(xbrlDir: URL) -> [[String]] {
+        var result: [[String]] = []
+        for root in XBRLUtils.xbrlSearchRoots(in: xbrlDir) {
+            for file in XBRLUtils.findXbrlFiles(in: root) {
+                guard let data = try? Data(contentsOf: file) else { continue }
+                let collector = TextBlockSAXCollector(targetTags: segmentNoteOmissionTextBlockTags)
+                let parser = XMLParser(data: data)
+                parser.delegate = collector
+                parser.parse()
+                for block in collector.blocks {
+                    var sentences: [String] = []
+                    for source in omissionSentenceSources(in: block.content) {
+                        sentences.append(contentsOf: splitSentences(source))
+                    }
+                    result.append(sentences)
+                }
+            }
+        }
+        return result
+    }
+
+    private static let priorPeriodMarkerPattern = try! NSRegularExpression(
+        pattern: "^(前連結会計年度|前事業年度|前会計期間|前連結会計期間|前期)")
+    private static let currentPeriodMarkerPattern = try! NSRegularExpression(
+        pattern: "^(当連結会計年度|当事業年度|当会計期間|当連結会計期間|当期)")
+
+    /// 1 つの TextBlock の文を、当期の文と前期の文に分ける。「前連結会計年度（自…至…）」「当連結会計年度（自…至…）」のような
+    /// 短い見出し行で切り替わる。前期の見出しが無いブロックは全部当期。
+    static func splitCurrentAndPriorPeriodSentences(_ sentences: [String]) -> (current: [String], prior: [String]) {
+        func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
+            regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+        }
+        var current: [String] = []
+        var prior: [String] = []
+        var inPrior = false
+        for sentence in sentences {
+            let s = sentence.filter { !" 　\u{00A0}".contains($0) }
+            if s.count <= 60 && !s.contains("。") {
+                if matches(priorPeriodMarkerPattern, s) { inPrior = true; continue }
+                if matches(currentPeriodMarkerPattern, s) { inPrior = false; continue }
+            }
+            if inPrior { prior.append(sentence) } else { current.append(sentence) }
+        }
+        return (current, prior)
+    }
+
+    /// 省略理由を当期の文で決める。前期の文だけが理由に当たり、当期には別の地域の記述（一国10%超の国はない等）があるときは
+    /// 前期の文を使わない（1952: 当期の注記に前期の「本邦90％超」の文が並ぶ）。当期に地域の記述が無ければ従来どおり全文で判定する。
+    static func classifyGeographyOmissionForCurrentPeriod(
+        blocks: [[String]], allSentences: [String]
+    ) -> String? {
+        var current: [String] = []
+        var hasPrior = false
+        for block in blocks {
+            let split = splitCurrentAndPriorPeriodSentences(block)
+            current.append(contentsOf: split.current)
+            if !split.prior.isEmpty { hasPrior = true }
+        }
+        guard hasPrior else { return classifyGeographyOmission(sentences: allSentences) }
+        if let reason = classifyGeographyOmission(sentences: current) { return reason }
+        if current.contains(where: { isGeographyDisclosureSentence($0) || $0.contains("一国") }) {
+            return nil
+        }
+        return classifyGeographyOmission(sentences: allSentences)
     }
 
     /// 報告セグメント以外の事業を「重要性が乏しい」として省略している文
@@ -964,6 +1035,9 @@ enum BreakdownExtractor {
     /// 売上の語を必須にし、有形固定資産だけの 90% 文（「本邦に所在している有形固定資産の金額が…」）は拾わない。
     private static let geographyDomesticDominantPattern = try! NSRegularExpression(
         pattern: "(本邦(?!以外)|日本(?!以外)|国内(?!外))[^。]{0,40}(売上|収益|収入)[^。]{0,80}(90|９０)\\s*(％|%|パーセント)[^。]{0,20}(超|越|占め)")
+    /// 語順が逆の90%超（「売上高に占める本邦の割合が90％を超えているため」7490・7595・9857）。
+    private static let geographyDomesticShareNinetyPattern = try! NSRegularExpression(
+        pattern: "(売上|収益|収入)[^。]{0,60}に占める[^。]{0,10}(本邦(?!以外)|日本(?!以外)|国内(?!外))の割合が[^。]{0,6}(90|９０)\\s*(％|%|パーセント)[^。]{0,6}(超|越)[^。]{0,40}省略")
     /// 国内売上が「大部分を占める」ための省略（90% の数字を書かない言い回し。アイティメディア 2148）。
     /// 省略の語を必須にし、事業の説明（「国内売上が大部分を占めている」）だけの文は拾わない。
     private static let geographyDomesticMajorityPattern = try! NSRegularExpression(
@@ -972,6 +1046,9 @@ enum BreakdownExtractor {
     /// 売上・収益の語と「記載しない」を必須にし、有形固定資産だけの省略文は拾わない。
     private static let geographyNotTrackableByRegionPattern = try! NSRegularExpression(
         pattern: "地域(別|毎|ごと)に把握[^。]{0,12}困難[^。]{0,60}(売上|収益|収入)[^。]{0,30}記載(しておりません|していません|しない|を省略|は省略)")
+    /// 個別の販売先（役務の提供を受ける者）を把握できないため記載しない（3668・3903・4176・5575・7048）。
+    private static let geographyCustomerNotTrackablePattern = try! NSRegularExpression(
+        pattern: "(販売先|役務(の)?提供を受ける者|取引先)の把握が困難[^。]{0,30}記載を省略")
     /// 海外の売上が少ないための省略（国内中心）。「海外売上高の割合が10％未満」「本邦以外の外部顧客への売上高が僅少」。
     /// 省略の語を必須にし、事業の説明だけの文は拾わない。
     private static let geographyOverseasSmallPatterns: [NSRegularExpression] = [
@@ -1106,11 +1183,12 @@ enum BreakdownExtractor {
         }
         if normalized.contains(where: { s in
             matches(geographyDomesticDominantPattern, s) || matches(geographyDomesticMajorityPattern, s)
+                || matches(geographyDomesticShareNinetyPattern, s)
                 || geographyOverseasSmallPatterns.contains { matches($0, s) }
         }) {
             return breakdownNotApplicableDomesticDominant90pct
         }
-        if normalized.contains(where: { matches(geographyNotTrackableByRegionPattern, $0) }) {
+        if normalized.contains(where: { matches(geographyNotTrackableByRegionPattern, $0) || matches(geographyCustomerNotTrackablePattern, $0) }) {
             return breakdownNotApplicableRegionNotDisclosed
         }
         return nil
