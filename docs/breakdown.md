@@ -48,7 +48,6 @@ geography は変えない。本邦90％の `not_found` は既存の Jev ゲー�
 | `goodwill` | 報告セグメント別ののれん（セル `opening` / `closing` / `amortization` / `impairment`） |
 | `capex` | 廃止（REST は 404）。設備投資は `segment` の CE/NAA セルと `overview` ブロック |
 | `interest_bearing_debt` | 有利子負債（社債・借入金＋リース負債）。行=負債の行、セル= `opening` / `closing`、行ごとに `source`・`maturity_class`・`in_total`・`excluded_reason`・`paired_row_index`。合計は `in_total=true` の行だけ |
-| `fixed_assets` | 固定資産の種類別（土地・建物・ソフトウェア・のれん等の正味帳簿価額）。行ごとに `asset_class`・`source_tag`。報告セグメント別の `goodwill` とは別 |
 
 公開軸（意味。公開判断の現在地はオーナー管理のトラッカー Sheet。`docs/process/tracker-placement.md`）:
 
@@ -60,7 +59,7 @@ geography は変えない。本邦90％の `not_found` は既存の Jev ゲー�
 | `employees` | 従業員内訳 |
 | `goodwill` | 報告セグメント別ののれん（`opening` / `closing` / `amortization` / `impairment`） |
 | `interest_bearing_debt` | 有利子負債内訳 |
-| `fixed_assets` | 固定資産の種類別（有形 / 無形。IFRS 注記・日本基準 BS） |
+| ~~`fixed_assets`~~ | 廃止（2026-12-01）。REST / MCP は常に 404 |
 
 旧 `segment_assets` / `capital_expenditures` / `noncurrent_asset_additions` / `capital_expenditures_overview` は REST / MCP / skills から削除した（breaking。`apiSkillsSchemaVersion` 2、`breakdown-capex-v1`）。
 
@@ -73,7 +72,7 @@ geography は変えない。本邦90％の `not_found` は既存の Jev ゲー�
 - `not_found` は行を作らない。business の E/F/unknown は `not_applicable` プレースホルダ。REST は 404＋ボディ `reason`（200 化しない）。
 - 公開 serving（REST `GET /v1/companies/{code}/breakdown`。iOS Breakdown の backing）は `needs_review=true` または `warnings` に `llm_unit_unresolved` がある **LLM 行を出さない**（千円表の 1000 倍誤り stopgap。fail closed）。残行が 0 なら未算出と同じ 404。payload 形は変えない。XBRL（`xbrl_facts` / `stacked_segment_pnl`）と `not_applicable`（'none'）、研究開発費の本文総額（`research_and_development_prose`）、設備投資の本文総額（`capex_prose`）はそのまま出す。`not_allocatable_to_segments` が付いていても 404 にしない。抽出・Neon 行・`cache_version` は触らない。`interest_bearing_debt` だけは、行が version-servable で公開除外の理由が `needs_review` だけのとき、未算出ではなく 404 reason `unknown`（「有利子負債の内訳は公開していません」。内部の保留理由 `needs_review` は公開しない）。他軸の公開除外は reason 無しの 404 のまま。
 - 対象母集団: 全軸とも上場全体（日経225は処理順の先頭寄せのみ。2026-09 に employees / goodwill および報告セグメント別指標軸も日経225限定を廃止して拡大）。read は Fly 専用（ingest 時に LLM 計算）。処理順は各社の最新有報 → 前年以降。同一年次内は日経225 → ローカル XBRL 展開済み → 欠測/要再試行/版ずれのラウンドロビン（軸ごとにキャッシュ集合を取り直す）。
-- 定期取り込みは `goodwill` と `fixed_assets` を回さない（`--axes` で指定したときだけ。格納済みの行は引き続き公開する）。
+- 定期取り込みは `goodwill` を回さない（`--axes` で指定したときだけ。格納済みの行は引き続き公開する）。
 - 売上分母・employees の Summary 正本は breakdown 分母（ingest も同一 XBRL パスで直接解決）。
 - 事業別の xbrl_facts 経路: 名前の無い合計 member は、連結売上と1%以内で、かつ残りのセグメントの和が同じ規模（半分以上）のときだけ小計にする。売上の99%超を占める主力セグメントは小計にしない（3774 S100W7DL）。財務の売上とセグメント和のずれが5%を超えるときは分母を注記側の小計に揃える。セグメント和と名前付き小計が0.5%以内で一致するときは、ずれが2%を超えれば揃える（8699 S100YJQ6: 売上高 55,263 は営業収益 57,879 の一部）。
 - 報告セグメント別指標の分母は通常 segment + reconciling（表の小計・EntityTotal は行として保持）。`capex` の各セル（`segment_assets` / `flow` / `capital_expenditures_overview`）の分母は、その指標の連結の無 dimension 総額タグ（EntityTotal）である。加算した segment+reconciling は 100% 分母にしない（項目タグ漏れがシェアに出るようにする）。5% 超ずれは `needs_review`。総額が無いときは Jev 本文総額（Role のみ、円はコード）、それも無ければそのセルの分母は null。`segment_assets` だけ、銀行の固定資産など連結 EntityTotal が無いとき segment + reconciling を残す。差額表 HTML の非分類行が既存 segment 行と同額のときは、その行だけ落とす（ラベル非依存）。
@@ -148,23 +147,6 @@ v2（`breakdown-interest-bearing-debt-v2`）: 行と合計が変わる変更（�
 - payload に `assets`（`denominator` / `denominator_tag`。`table_total` は表の合計、`row_sum` は合計の無い表の地域の和）と `assets_metric`（`property_plant_equipment` / `noncurrent_assets`）、行に `assets`（無い行は null）。開示の無い書類はキーごと出さない。
 - `same_as` と `not_applicable` の書類には付けない（行が無い）。`cache_version` は上げない（LLM 行の全件再計算を避ける）。既存行は対象の geography 行を消してから `--axes geography` で付く。
 
-## 固定資産の種類別（`fixed_assets`）
-
-旧軸 `property_plant_equipment` / `goodwill_and_intangibles`（旧 notes `property_plant_equipment_schedule` / `goodwill_and_intangibles` の置き換え）を1軸にまとめ、日本基準へ広げたもの。切り口は報告セグメントではなく資産の種類。
-
-- 行の `asset_class` は `property_plant_equipment`（有形固定資産）/ `intangible_assets`（無形固定資産。のれんを含む）。payload の同名キーは区分ごとの合計（`denominator` / `denominator_tag`。その区分の開示が無ければ null）、`denominator` は開示された区分合計の和、`denominator_tag` は区分の要素名を `+` で並べる。
-- IFRS は連結の注記 role（下記）。どちらかの注記があれば IFRS として扱い、無い区分は null にする（BS には戻らない）。
-- 日本基準は連結 BS（statement と同じ抽出）の `PropertyPlantAndEquipment` / `IntangibleAssets` の計算リンクの内訳科目を BS の表示順で行にする（`FixedAssetsBreakdown`）。内訳は正味（`BuildingsAndStructuresNet` 等）で、取得原価・減価償却累計額は行にしない。内訳科目がさらに加算だけの合計で内訳が BS にそろっていれば、1段だけ小計（`row_kind=subtotal`）として開く。内訳の無い区分合計（無形固定資産を1行で載せる会社）はその1行だけ。内訳の和は行数 × 表示単位まで丸めを許す（ダイキン 6367 は有形が 3 百万円ずれる。本番 statement で約 9 割の書類が丸め差つき）。内訳が BS に無い、または和がそれを超えてずれるときは `needs_review` と `asset_category_total_unmatched`（公開しない）。
-- 米国基準と、どちらも取れない書類は `not_found`。
-- 以下は IFRS の注記の扱い。対象は IFRS 連結の注記 role（`NotesPropertyPlantAndEquipmentConsolidatedFinancialStatementsIFRS` / `NotesGoodwillAndIntangibleAssetsConsolidatedFinancialStatementsIFRS`）の正味帳簿価額 `{区分}IFRS` だけ。取得原価・累計償却・累計減損は載せない。
-- 行は表示順。直前の連続した2行以上の和に一致する行は小計（`row_kind=subtotal`、`category_group` が自分の名前）にし、その内訳行は `category_group` に小計の名前を持つ（ソニー 6758 の「コンテンツ資産」「その他の無形資産」）。和の比較は行数 × 表示単位（百万円）まで丸めを許す（JT 2914 は区分の和が合計と 1 百万円ずれる）。
-- 全行を1つにまとめる行（`PropertyPlantAndEquipmentIFRS` / `GoodwillAndIntangibleAssetsIFRS` 等）は行に出さず区分合計にする。無いとき（のれんと無形資産を別科目で載せる会社）は最上位の行の和を区分合計にし、`denominator_tag` は最上位の要素名を `+` で並べる（例 `GoodwillIFRS+IntangibleAssetsIFRS`）。
-- 合計の科目が区分行の和と合わず行に残ったら `needs_review` と `asset_category_total_unmatched`（公開しない）。小計の中に小計があるときは `asset_category_nested_subtotal`（公開しない）。
-- 集約科目（`IntangibleAssetsIFRS` 等）でない行が丸め差つきで直前の行の和になって小計（または合計）と判定され、集約科目の合計行でそれを確かめられないときは、`needs_review` と `asset_category_subtotal_unverified`（公開しない）。区分行がたまたま近い和になっただけ（のれん 100・ソフトウェア 50・商標権 151）と区別できないため。丸め差なしで一致する小計（ソニーの「コンテンツ資産」）と、合計科目の行の下の丸め小計は公開する。合計科目は集約科目か、会社ごとの合計科目名（`PropertyPlantAndEquipment` / `PropertyAndEquipment` / `IntangibleAssets` / `Total` を含み `Components` を含まない。`PropertyPlantAndEquipmentIfDifferentFromBSBalanceIFRS`・`TotalIFRS` 等）。本番の旧 notes 529 件に当てると、公開から保留に変わる書類は 0。
-- 注記 role が表示リンクに無い書類は、注記のために全 fact を読まない（日本基準は BS の抽出へ進む）。
-- 行の `source_tag` は値を読んだ XBRL 要素のローカル名。`amount` が正味帳簿価額（円）。
-- source は `xbrl_facts`（決定論。Jev は使わない）。`cache_version` は `breakdown-fixed-assets-v1`（床 1）。旧2軸の `breakdown-property-plant-equipment-v1` / `breakdown-goodwill-and-intangibles-v1` 行は読まないだけで残る。
-
 ## 変更履歴
 
 - 2026-10: 軸 `property_plant_equipment` / `goodwill_and_intangibles` を追加し、notes の同名2種類を廃止（breaking。`apiSkillsSchemaVersion` 5）。
@@ -193,3 +175,4 @@ v2（`breakdown-interest-bearing-debt-v2`）: 行と合計が変わる変更（�
 - 2026-11: `segment` 年次 `/waterfall/segment` に再編の組 `reorgs[]`（merge / split / replace / regroup）と `prior.from` を足し、地域別売上の年次推移 `/waterfall/geography`（地域ラベルの region 正規化と `comparable_group`）を追加した（いずれも互換追加。`cache_version` / `apiSkillsSchemaVersion` は据え置き。詳細は `docs/api-compatibility.md`）。
 - 2026-11: `segment` 年次 `/waterfall/segment` で、各年の値はその年の有報のまま返し、年のつなぎは指示として別に返す。(1) 同じキーでも、今期の有報の前期列（今期の区分での前期値、行の `prior_year_external_sales`。取り込み時に R2 の XBRL から読む）が前期の有報の外部売上と丸め幅を超えて違うときは `prior.decision=break` / `prior.basis=restated` と `line_cut=true`。(2) `reorgs[]` の regroup は、旧と新の合計が合う部分集合ごとの split / merge / replace に分ける（前期列が揃えば丸め幅 0.1% の一致、無ければ 10% 以内の近さ。分けきれなければ regroup のまま）。互換追加（`cache_version` / `apiSkillsSchemaVersion` は据え置き）。`prior_year_external_sales` が無い既存行は従来どおりで、反映には該当会社の segment 内訳の再取り込みが要る。
 - 2026-11: `segment` の `external_sales` を、外部顧客売上タグが無く `RevenueIFRS` / `Revenue2IFRS` だけの書類でも、セグメント（2 以上）+ その他の和が連結値に 0.1% で一致し、0 でない reconciling 行（消去）が無いときは採る（9983 ファーストリテイリング。`SegmentExternalSales.uneliminatedSegmentRevenue`、`sales_basis=external`）。和が合わない・消去行があるときは従来どおり `intersegment_inclusive`。互換追加（`cache_version` は据え置き）。反映には該当会社の segment 再取り込みが要る。
+- 2026-12-01: 軸 `fixed_assets`（固定資産の種類別）を廃止（breaking。REST / MCP は常に 404、`apiSkillsSchemaVersion` 21）。`blt-ingest` の段と抽出コードを削除した。

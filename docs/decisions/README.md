@@ -5,7 +5,7 @@
 | 文書 | 内容 |
 |---|---|
 | [yuholab-rebrand.md](yuholab-rebrand.md) | 外向きの製品名は有報LAB。内部ロジック名 `blt` は消さない |
-| [fixed-assets.md](fixed-assets.md) | breakdown 軸 `fixed_assets` の契約 |
+| [fixed-assets.md](fixed-assets.md) | breakdown 軸 `fixed_assets` の契約（廃止） |
 | [industry-benchmarks.md](industry-benchmarks.md) | 業種特化指標の方針 |
 | [breakdown-axes.md](breakdown-axes.md) | 軸の3分割（segment / product_service / geography） |
 | [notes-to-breakdown.md](notes-to-breakdown.md) | statement-notes の縮小と Breakdown への集約 |

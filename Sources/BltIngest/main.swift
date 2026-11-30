@@ -26,7 +26,7 @@
 //                                                            statements/statement-notes では --codes を対象母集団にも使う
 //                                                            （nikkei225.csv 未配置でも手動再ingest可能）。
 //                                                            --axes は breakdowns ステージを指定した軸だけに絞る（未指定は goodwill /
-//                                                            fixed_assets 以外の全軸。この 2 軸は --axes で
+//                                                            goodwill 以外の全軸。goodwill は --axes で
 //                                                            指定したときだけ取り込む）。
 //                                                            segment を含む場合の segment transitions の再計算は、--doc-ids 指定時はその書類の会社だけ。
 //                                                            --note-types は statement-notes ステージで ingest する

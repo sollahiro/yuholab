@@ -45,8 +45,8 @@ public func breakdownAmountUnit(axis: String) -> AmountUnit.Code {
 /// `retiredBreakdownAxes` に入れて 404 にする。
 public let breakdownAxisResearchAndDevelopment = "research_and_development"
 /// 報告セグメント別ののれん（2026-08-12追加、2026-10 に期首/期末/償却/減損の名前付きセルへ統合）。
-/// 決定論のみ（LLMフォールバックなし）。会社合計の種類別のれんは `goodwill_and_intangibles`
-/// および将来の `fixed_assets` 軸。本軸はセグメント行と開示された調整行だけ。
+/// 決定論のみ（LLMフォールバックなし）。会社合計の種類別のれんは扱わない。
+/// 本軸はセグメント行と開示された調整行だけ。
 public let breakdownAxisGoodwill = "goodwill"
 /// 旧公開軸。報告セグメント別ののれんの償却額（2026-08-20追加）。`goodwill` の
 /// `amortization` セルへ統合したため REST / MCP / skills から廃止。
@@ -79,18 +79,8 @@ public let breakdownAxisInterestBearingDebt = "interest_bearing_debt"
 public let breakdownAxisPropertyPlantEquipment = "property_plant_equipment"
 /// 旧公開軸。のれん及び無形資産の種類別（IFRS 連結の注記だけ）。2026-11 に `fixed_assets` へ統合して廃止。
 public let breakdownAxisGoodwillAndIntangibles = "goodwill_and_intangibles"
-/// 固定資産の種類別（土地・建物・ソフトウェア・のれん等の正味帳簿価額）。報告セグメント指標ではない。
-/// IFRS は連結の注記（有形固定資産、のれん及び無形資産）、日本基準は連結 BS の区分科目（計算リンクの内訳）。
-/// 行は `asset_class`（有形 / 無形）で分ける。報告セグメント別の `goodwill` とは別物。
+/// 旧公開軸。固定資産の種類別（IFRS は連結の注記、日本基準は連結 BS）。2026-12 に廃止。
 public let breakdownAxisFixedAssets = "fixed_assets"
-/// 資産の種類別の軸。
-public let breakdownAssetCategoryAxes = [breakdownAxisFixedAssets]
-/// fixed_assets 行の資産区分のキー。payload には区分ごとの合計を同じ名前のキーで載せる。
-public let breakdownAssetClassKey = "asset_class"
-/// fixed_assets の資産区分: 有形固定資産。
-public let breakdownAssetClassPropertyPlantEquipment = "property_plant_equipment"
-/// fixed_assets の資産区分: 無形固定資産（のれんを含む）。
-public let breakdownAssetClassIntangibleAssets = "intangible_assets"
 /// geography 行のセル。地域ごとの情報の有形固定資産（日本基準）／非流動資産（IFRS）。payload に同名キーで分母。
 public let geographyCellAssets = "assets"
 /// geography payload の `assets` の指標キー。値は `geographyAssetsMetric*`。
@@ -324,6 +314,7 @@ public let retiredBreakdownAxes = [
     breakdownAxisGoodwillAndIntangibles,
     breakdownAxisCapex,
     breakdownAxisProductService,
+    breakdownAxisFixedAssets,
 ]
 
 /// product_service / geography を除く、報告セグメント別の決定論指標軸。
@@ -338,7 +329,6 @@ public func isSupportedBreakdownAxis(_ axis: String) -> Bool {
     axis == breakdownAxisSegment
         || axis == breakdownAxisGeography
         || axis == breakdownAxisInterestBearingDebt
-        || breakdownAssetCategoryAxes.contains(axis)
         || breakdownSegmentMetricAxes.contains(axis)
 }
 
@@ -395,7 +385,7 @@ public let interestBearingDebtBreakdownCacheVersion = "breakdown-interest-bearin
 /// 資産の種類別。新軸のため v1 から。
 public let propertyPlantEquipmentBreakdownCacheVersion = "breakdown-property-plant-equipment-v1"
 public let goodwillAndIntangiblesBreakdownCacheVersion = "breakdown-goodwill-and-intangibles-v1"
-/// 固定資産の種類別（旧2軸の統合と日本基準 BS への拡張）。新軸のため v1 から。
+/// 固定資産の種類別（旧2軸の統合と日本基準 BS への拡張）。
 public let fixedAssetsBreakdownCacheVersion = "breakdown-fixed-assets-v1"
 
 /// 軸に対応する現行 cache_version 文字列。未知の軸は product_service 扱い（安全側に決定的バンプ対象へ）。
@@ -470,16 +460,6 @@ public let breakdownWarningIBDLeaseSourcesDiffer = "interest_bearing_debt_lease_
 /// `needs_review` にはしない（帯判定は別）。
 public let breakdownWarningIBDLeaseDenominatorFromNotes =
     "interest_bearing_debt_lease_denominator_from_notes"
-
-/// property_plant_equipment / goodwill_and_intangibles: 合計の科目が区分行の和と合わず行に残った。
-/// `needs_review` とセット（公開しない）。
-public let breakdownWarningAssetCategoryTotalUnmatched = "asset_category_total_unmatched"
-/// property_plant_equipment / goodwill_and_intangibles: 小計の内訳にさらに小計がある。
-/// `category_group` 1段では親を示せないので `needs_review` とセット（公開しない）。
-public let breakdownWarningAssetCategoryNestedSubtotal = "asset_category_nested_subtotal"
-/// property_plant_equipment / goodwill_and_intangibles: 集約科目でない行が直前の行の和に丸め差つきで一致して
-/// 小計（または合計）になり、集約科目の合計行で確かめられない（偶然の近似を否定できない）。`needs_review` とセット（公開しない）。
-public let breakdownWarningAssetCategorySubtotalUnverified = "asset_category_subtotal_unverified"
 
 /// 公開 serving が needs_review の格納行を出さないときの 404 reason。
 /// interest_bearing_debt 軸だけ。行は version-servable だが公開保留。未算出（reason 無し 404）とは区別する。
@@ -923,8 +903,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
     public var equityMethodInvestments: Double? = nil
     /// 90%省略の1行など、正確なセグメント合計ではないときの印。他は nil。
     public var disclosureBasis: String?
-    /// fixed_assets 軸の行の資産区分（`breakdownAssetClass*`）。他軸は nil。
-    public var assetClass: String?
     /// geography 軸の行のセル。地域ごとの有形固定資産／非流動資産（円）。他軸は nil。
     public var assets: Double? = nil
     /// segment-v3 の安定キー。他軸は nil。
@@ -955,7 +933,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         case segmentBasis = "segment_basis"
         case disclosureBasis = "disclosure_basis"
         case equityMethodInvestments = "equity_method_investments"
-        case assetClass = "asset_class"
         case assets
         case segmentKey = "segment_key"
         case prefix
@@ -976,8 +953,7 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         amortization: Double? = nil, impairment: Double? = nil,
         debtSource: String? = nil, maturityClass: String? = nil,
         inTotal: Bool? = nil, excludedReason: String? = nil, pairedRowIndex: Int? = nil,
-        sourceTag: String? = nil, segmentBasis: String? = nil, disclosureBasis: String? = nil,
-        assetClass: String? = nil
+        sourceTag: String? = nil, segmentBasis: String? = nil, disclosureBasis: String? = nil
     ) {
         self.labelRaw = labelRaw
         self.label = label
@@ -1002,7 +978,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         self.sourceTag = sourceTag
         self.segmentBasis = segmentBasis
         self.disclosureBasis = disclosureBasis
-        self.assetClass = assetClass
         if let categoryGroup {
             self.label = Self.displayLabel(categoryGroup: categoryGroup, category: category)
         }
@@ -1041,7 +1016,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         disclosureBasis = try container.decodeIfPresent(String.self, forKey: .disclosureBasis)
         equityMethodInvestments = try container.decodeIfPresent(
             Double.self, forKey: .equityMethodInvestments)
-        assetClass = try container.decodeIfPresent(String.self, forKey: .assetClass)
         assets = try container.decodeIfPresent(Double.self, forKey: .assets)
         segmentKey = try container.decodeIfPresent(String.self, forKey: .segmentKey)
         prefix = try container.decodeIfPresent(String.self, forKey: .prefix)
@@ -1094,7 +1068,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         try container.encodeIfPresent(segmentBasis, forKey: .segmentBasis)
         try container.encodeIfPresent(disclosureBasis, forKey: .disclosureBasis)
         try container.encodeIfPresent(equityMethodInvestments, forKey: .equityMethodInvestments)
-        try container.encodeIfPresent(assetClass, forKey: .assetClass)
         try container.encodeIfPresent(assets, forKey: .assets)
         try container.encodeIfPresent(segmentKey, forKey: .segmentKey)
         try container.encodeIfPresent(prefix, forKey: .prefix)
@@ -1140,9 +1113,6 @@ public struct BreakdownSnapshotPayload: Codable, Sendable, Equatable {
     /// segment 軸のセル分母。持分法で会計処理される投資。無いときは nil。
     /// segment 軸のセル分母 segment_assets / flow は capex と同じ `segmentAssets` / `flow` を使う。
     public var equityMethodInvestments: CapexMetricTotalsPayload?
-    /// fixed_assets 軸の資産区分ごとの合計。区分の開示が無いときは nil。
-    public var propertyPlantEquipment: CapexMetricTotalsPayload?
-    public var intangibleAssets: CapexMetricTotalsPayload?
     /// geography 軸のセル `assets` の分母（地域資産の合計）。開示が無いときは nil。
     public var assets: CapexMetricTotalsPayload?
     /// geography 軸のセル `assets` の指標（`geographyAssetsMetric*`）。
@@ -1165,9 +1135,7 @@ public struct BreakdownSnapshotPayload: Codable, Sendable, Equatable {
         capitalExpendituresOverview: CapexMetricTotalsPayload? = nil,
         opening: CapexMetricTotalsPayload? = nil, closing: CapexMetricTotalsPayload? = nil,
         amortization: CapexMetricTotalsPayload? = nil, impairment: CapexMetricTotalsPayload? = nil,
-        equityMethodInvestments: CapexMetricTotalsPayload? = nil,
-        propertyPlantEquipment: CapexMetricTotalsPayload? = nil,
-        intangibleAssets: CapexMetricTotalsPayload? = nil
+        equityMethodInvestments: CapexMetricTotalsPayload? = nil
     ) {
         self.axis = axis
         self.denominator = denominator
@@ -1188,8 +1156,6 @@ public struct BreakdownSnapshotPayload: Codable, Sendable, Equatable {
         self.amortization = amortization
         self.impairment = impairment
         self.equityMethodInvestments = equityMethodInvestments
-        self.propertyPlantEquipment = propertyPlantEquipment
-        self.intangibleAssets = intangibleAssets
     }
 }
 
@@ -1347,9 +1313,6 @@ public extension BreakdownRowPayload {
         if let disclosureBasis {
             object[breakdownDisclosureBasisKey] = disclosureBasis
         }
-        if let assetClass {
-            object[breakdownAssetClassKey] = assetClass
-        }
         return object
     }
 
@@ -1461,11 +1424,6 @@ public extension BreakdownSnapshotPayload {
                 }
                 object["rows"] = rowObjects
             }
-        }
-        if axis == breakdownAxisFixedAssets {
-            // 区分ごとの合計。分母（denominator）は開示された区分合計の和。区分の開示が無ければ null。
-            object[breakdownAssetClassPropertyPlantEquipment] = propertyPlantEquipment?.jsonObject() ?? NSNull()
-            object[breakdownAssetClassIntangibleAssets] = intangibleAssets?.jsonObject() ?? NSNull()
         }
         return object
     }

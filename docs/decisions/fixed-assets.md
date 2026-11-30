@@ -3,7 +3,11 @@
 出典: 旧課題管理のチケット（移行日 2026-11-12）。当時の題名: 固定資産表 breakdown 軸 `fixed_assets` の方針（PPE・無形・のれん／v1 は closing・取得原価・累計額）。
 この文書は決定・契約の正本としてリポジトリで維持する。件数や進捗の最新値はここに書かない。
 
-## 現行（2026-11 以降の実装）
+## 廃止（2026-12-01）
+
+軸 `fixed_assets` は廃止した（REST / MCP は常に 404。ingest と抽出コードは削除）。以下は廃止前の契約の記録。
+
+## 廃止前の実装（2026-11）
 
 軸 `fixed_assets` は公開済み。旧軸 `property_plant_equipment` / `goodwill_and_intangibles` と、notes の同名 note_type は公開面から廃止（404）。契約の正本は `docs/breakdown.md` と `BreakdownContract.swift`。
 

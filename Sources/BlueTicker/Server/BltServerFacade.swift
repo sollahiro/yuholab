@@ -1327,24 +1327,6 @@ private extension BltServerContext {
     }
 }
 
-extension BltServerContext {
-    func resolveFixedAssetsBreakdownImpl(
-        docID: String, correctionDocIDs: [String]
-    ) async -> BreakdownResolveResult {
-        guard let xbrlDir = await downloadAnnualFilingXbrl(
-            docID: docID, correctionDocIDs: correctionDocIDs)
-        else { return .failed }
-        guard let payload = FixedAssetsBreakdown.resolve(xbrlDir: xbrlDir) else {
-            return .notApplicable(reason: breakdownNotApplicableNotFound)
-        }
-        return breakdownByRecordingOverlayRegressions(
-            .resolved(
-                payload: payload, source: breakdownSourceXbrlFacts,
-                contentHash: breakdownPayloadContentHash(payload), audit: nil),
-            xbrlDir: xbrlDir)
-    }
-}
-
 enum CapexProseFillResult {
     case resolved((payload: BreakdownSnapshotPayload, source: String, audit: LLMBreakdownAuditPayload?))
     case failed
@@ -1375,11 +1357,6 @@ public extension BltServerContext {
     func resolveInterestBearingDebtBreakdown(docID: String, correctionDocIDs: [String] = []) async -> BreakdownResolveResult {
         await resolveInterestBearingDebtBreakdownImpl(
             docID: docID, correctionDocIDs: correctionDocIDs)
-    }
-
-    /// 固定資産の種類別（IFRS は連結の注記、日本基準は連結 BS。`FixedAssetsBreakdown`）。
-    func resolveFixedAssetsBreakdown(docID: String, correctionDocIDs: [String] = []) async -> BreakdownResolveResult {
-        await resolveFixedAssetsBreakdownImpl(docID: docID, correctionDocIDs: correctionDocIDs)
     }
 }
 

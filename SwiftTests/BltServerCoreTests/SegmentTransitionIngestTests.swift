@@ -98,9 +98,8 @@ private func seedYear(
         }
     }
 
-    @Test func goodwillAndFixedAssetsNeedAnExplicitAxis() {
+    @Test func goodwillNeedsAnExplicitAxis() {
         #expect(!isBreakdownAxisSelected(breakdownAxisGoodwill, axes: nil))
-        #expect(!isBreakdownAxisSelected(breakdownAxisFixedAssets, axes: nil))
         #expect(isBreakdownAxisSelected(breakdownAxisSegment, axes: nil))
         #expect(isBreakdownAxisSelected(breakdownAxisInterestBearingDebt, axes: nil))
         #expect(isBreakdownAxisSelected(breakdownAxisGoodwill, axes: [breakdownAxisGoodwill]))
