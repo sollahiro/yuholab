@@ -1059,7 +1059,7 @@ enum BreakdownExtractor {
     /// 省略の語を必須にし、事業の説明だけの文は拾わない。
     private static let geographyOverseasSmallPatterns: [NSRegularExpression] = [
         "(本邦以外|日本以外|海外|国外)[^。]{0,40}(売上|収益|収入)[^。]{0,40}(10|１０)\\s*(％|%|パーセント)\\s*(未満|以下)[^。]{0,30}省略",
-        "(本邦以外|日本以外|海外|国外)[^。]{0,40}(売上|収益|収入)[^。]{0,30}(僅少|わずか|軽微)[^。]{0,30}省略",
+        "(本邦以外|日本以外|海外|国外)[^。]{0,40}(売上|収益|収入)[^。]{0,30}(僅少|わずか|軽微|重要性が(乏しい|低い|小さい))[^。]{0,30}省略",
     ].map { try! NSRegularExpression(pattern: $0) }
     /// 国内が売上のすべてを占めるための省略（海外売上なしと同じ扱い）。
     private static let geographyDomesticAllPattern = try! NSRegularExpression(
@@ -3339,7 +3339,12 @@ enum BreakdownExtractor {
     static func nearestGeographyMetricCaption(before table: Element) -> String? {
         // 前の表の脚注「（注4）米国及び中国における非流動資産…記載を省略しております」は、表の指標を示す
         // キャプションではない。拾うと後続の売上表（当期）が資産表として丸ごと落ちる（アンリツ S100YH5E）。
-        let captions = precedingShortCaptions(before: table).filter { !isNumberedFootnoteLine($0) }
+        // 前の表の後ろに付く説明文・注記（「地域別非流動資産は、資産の所在地によっており…含んでおりません。」2120、
+        // 「３　スイスにおける非流動資産は…です。」4536）も、次の表の指標を示すキャプションではない。
+        // 句点つきの文で、表の導入文（「以下のとおり」等）でないものは落とす。拾うと当期の売上表が資産表として落ちる。
+        let captions = precedingShortCaptions(before: table).filter {
+            !isNumberedFootnoteLine($0) && !isTrailingNoteSentence($0)
+        }
         for text in captions.reversed() {
             if isGeographyAssetMetricCaption(text) { return text }
             if text.contains("売上") || text.contains("収益") || text.contains("外部顧客") {
@@ -3347,6 +3352,11 @@ enum BreakdownExtractor {
             }
         }
         return captions.last
+    }
+
+    /// 表のキャプションではなく、前の表を説明する文（句点で終わる文で、次の表への導入文ではない）。
+    static func isTrailingNoteSentence(_ text: String) -> Bool {
+        text.contains("。") && !isTableIntroCaption(text)
     }
 
     /// 「（注4）…」「(注１)…」のように注番号つきで始まる脚注行。
@@ -3700,7 +3710,7 @@ enum BreakdownExtractor {
 
     /// 句点付きでも表の直前キャプションとして使う定型導入文か。
     /// 「前連結会計年度および当連結会計年度のセグメント情報は以下のとおりです。」等。
-    private static func isTableIntroCaption(_ text: String) -> Bool {
+    static func isTableIntroCaption(_ text: String) -> Bool {
         text.contains("以下のとおり") || text.contains("次のとおり") || text.contains("下記のとおり")
     }
 
