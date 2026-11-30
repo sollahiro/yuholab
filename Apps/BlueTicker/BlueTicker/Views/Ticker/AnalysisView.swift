@@ -309,6 +309,8 @@ struct AnalysisCard<Content: View>: View {
     var title: String
     /// 指定すると、タイトルの右に「i」ボタンを出す。
     var onInfo: (() -> Void)?
+    /// 指定すると、タイトルの右（見出しと同じ行）に置く。表示の切り替えなど。
+    var accessory: AnyView?
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -319,6 +321,7 @@ struct AnalysisCard<Content: View>: View {
                     .foregroundStyle(Theme.text)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
+                if let accessory { accessory }
                 if let onInfo {
                     Button(action: onInfo) {
                         Image(systemName: "info.circle")

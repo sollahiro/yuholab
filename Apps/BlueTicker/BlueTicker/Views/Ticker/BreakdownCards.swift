@@ -277,6 +277,8 @@ private struct BarModePicker: View {
             }
         }
         .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
     }
 }
 
@@ -318,8 +320,10 @@ private struct SegmentCard: View {
     }
 
     var body: some View {
-        AnalysisCard(title: "セグメント別売上高") {
-            if canNormalize { BarModePicker(mode: $mode) }
+        AnalysisCard(
+            title: "セグメント別売上高",
+            accessory: canNormalize ? AnyView(BarModePicker(mode: $mode)) : nil
+        ) {
             StackedBarChart(layout: layout, accessibilityText: "セグメント別の外部売上の年次推移")
             segmentTable
             AnalysisNote(
@@ -373,8 +377,10 @@ private struct RegionCard: View {
     }
 
     var body: some View {
-        AnalysisCard(title: "地域別売上高") {
-            if canNormalize { BarModePicker(mode: $mode) }
+        AnalysisCard(
+            title: "地域別売上高",
+            accessory: canNormalize ? AnyView(BarModePicker(mode: $mode)) : nil
+        ) {
             StackedBarChart(layout: layout, accessibilityText: "地域別売上の年次推移")
             // 表は出さず、凡例（最新期の地域）だけ。
             WrappingLayout(spacing: 14, lineSpacing: 8) {
