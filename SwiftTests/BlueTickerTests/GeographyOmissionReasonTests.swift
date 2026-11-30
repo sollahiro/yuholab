@@ -226,11 +226,12 @@ import Testing
     }
 
     /// 一国で売上の10%を超える国がない（国内の割合は述べない）。source: code=1952 doc_id=S100W6DZ / S100YDMT、3627
-    @Test func singleCountryUnderTenPercentIsRegionNotDisclosed() {
+    @Test func singleCountryUnderTenPercentIsNoCountryOver10pct() {
         let revenue = "外部顧客への売上高の一国に係る金額が連結損益計算書の売上高の10％を超える国はないため、記載を省略しています。"
         let ppe = "有形固定資産の一国に係る金額が連結貸借対照表の有形固定資産の10％を超える国はないため、記載を省略しています。"
-        #expect(classify([revenue]) == breakdownNotApplicableRegionNotDisclosed)
+        #expect(classify([revenue]) == breakdownNotApplicableNoCountryOver10pct)
         #expect(classify([ppe]) == nil)
+        #expect(isDeterministicBreakdownNotApplicableReason(breakdownNotApplicableNoCountryOver10pct))
         // 国内の割合は述べないので、国内90%超にも海外売上なしにもしない。
         #expect(classify([revenue]) != breakdownNotApplicableDomesticDominant90pct)
     }
@@ -260,7 +261,7 @@ import Testing
         ]
         let all = [prior, currentOwn]
         #expect(BreakdownExtractor.classifyGeographyOmissionForCurrentPeriod(blocks: [(block, false)], allSentences: all)
-            == breakdownNotApplicableRegionNotDisclosed)
+            == breakdownNotApplicableNoCountryOver10pct)
         // 当期の文が同じ言い回しなら当期の文で判定する（2024年3月期）。
         let sameBlock = [
             "前連結会計年度(自 2022年4月1日 至 2023年3月31日)", "(1)売上高", prior,
@@ -270,7 +271,7 @@ import Testing
             == breakdownNotApplicableDomesticDominant90pct)
         // 前期の context の TextBlock は見出しが無くても前期の文（1952 S100W6DZ: 当期の本文は別タグ）。
         #expect(BreakdownExtractor.classifyGeographyOmissionForCurrentPeriod(
-            blocks: [([prior], true), (["2 地域ごとの情報", "(1)売上高", currentOwn], false)], allSentences: all) == breakdownNotApplicableRegionNotDisclosed)
+            blocks: [([prior], true), (["2 地域ごとの情報", "(1)売上高", currentOwn], false)], allSentences: all) == breakdownNotApplicableNoCountryOver10pct)
         // 当期に地域の記述が無ければ従来どおり全文で判定する。
         let priorOnly = ["前連結会計年度(自 2022年4月1日 至 2023年3月31日)", "(1)売上高", prior, "当連結会計年度(自 2023年4月1日 至 2024年3月31日)"]
         #expect(BreakdownExtractor.classifyGeographyOmissionForCurrentPeriod(blocks: [(priorOnly, false)], allSentences: [prior])
