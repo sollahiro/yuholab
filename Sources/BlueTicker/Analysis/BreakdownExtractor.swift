@@ -760,8 +760,9 @@ enum BreakdownExtractor {
     }
 
     /// 注記の TextBlock ごとの文を文書順で返す。重複排除しない（当期の文が前期と同じでも当期側に残す）。
-    static func segmentNoteSentenceBlocks(xbrlDir: URL) -> [[String]] {
-        var result: [[String]] = []
+    /// `isPriorContext` は TextBlock の contextRef が前期（Prior*）のもの。前期の見出しが本文に無くても前期の文として扱える。
+    static func segmentNoteSentenceBlocks(xbrlDir: URL) -> [(sentences: [String], isPriorContext: Bool)] {
+        var result: [(sentences: [String], isPriorContext: Bool)] = []
         for root in XBRLUtils.xbrlSearchRoots(in: xbrlDir) {
             for file in XBRLUtils.findXbrlFiles(in: root) {
                 guard let data = try? Data(contentsOf: file) else { continue }
@@ -774,7 +775,7 @@ enum BreakdownExtractor {
                     for source in omissionSentenceSources(in: block.content) {
                         sentences.append(contentsOf: splitSentences(source))
                     }
-                    result.append(sentences)
+                    result.append((sentences, block.contextRef?.contains("Prior") ?? false))
                 }
             }
         }
@@ -809,12 +810,17 @@ enum BreakdownExtractor {
     /// 省略理由を当期の文で決める。前期の文だけが理由に当たり、当期には別の地域の記述（一国10%超の国はない等）があるときは
     /// 前期の文を使わない（1952: 当期の注記に前期の「本邦90％超」の文が並ぶ）。当期に地域の記述が無ければ従来どおり全文で判定する。
     static func classifyGeographyOmissionForCurrentPeriod(
-        blocks: [[String]], allSentences: [String]
+        blocks: [(sentences: [String], isPriorContext: Bool)], allSentences: [String]
     ) -> String? {
         var current: [String] = []
         var hasPrior = false
         for block in blocks {
-            let split = splitCurrentAndPriorPeriodSentences(block)
+            // 前期の context の TextBlock（1952: 当期の本文と別タグで前期の「本邦90％超」が入る）は丸ごと前期。
+            if block.isPriorContext {
+                if !block.sentences.isEmpty { hasPrior = true }
+                continue
+            }
+            let split = splitCurrentAndPriorPeriodSentences(block.sentences)
             current.append(contentsOf: split.current)
             if !split.prior.isEmpty { hasPrior = true }
         }
