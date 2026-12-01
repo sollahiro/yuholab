@@ -108,7 +108,7 @@ struct BreakdownModel {
         // 1 段目: 棒と、利益なしの表。
         await update(BreakdownModel(segment: segmentModel([:]), region: nil))
 
-        // 2 段目: 利益。地域がセグメントそのものの会社は、地域カードを出さない。
+        // 2 段目: 利益。セグメントがすべて地域の会社は、地域カードを出さない。
         let detailRows = await detail?.breakdown?.rows ?? []
         var profitByKey: [String: Double] = [:]
         for row in detailRows {
@@ -118,7 +118,12 @@ struct BreakdownModel {
         await update(BreakdownModel(segment: segment, region: nil))
 
         // 3 段目: 地域。
-        let geographic = detailRows.contains { $0.segmentBasis == "geographic" }
+        // 事業名の区分が 1 つも無いときだけ（地域カードが同じ内容の繰り返しになる）。事業と地域が混ざる会社（日本ペイント）は出す。
+        let segmentRows = detailRows.filter { $0.rowKind == "segment" }
+        let geographic = !segmentRows.isEmpty
+            && segmentRows.allSatisfy {
+                $0.segmentBasis == "geographic" || BreakdownBuilder.isRegionalLabel($0.label)
+            }
         var region: RegionCardModel?
         if !geographic, (await regionResult).missingReason != nil {
             // 直近の有報が省略・未取得: 古い年の実データを最新のように見せない。

@@ -146,6 +146,14 @@ struct AnalysisView: View {
             }
         }
         .scrollIndicators(.hidden)
+        // 引っ張って、この会社の分析を端末のキャッシュ（最長 6 時間）を捨てて取り直す。
+        .refreshable { await refresh() }
+    }
+
+    private func refresh() async {
+        await APIClient.shared.invalidateCompanyCache(code: code)
+        await load()
+        await BreakdownModel.load(code: code) { breakdown = $0 }
     }
 
     private func load() async {

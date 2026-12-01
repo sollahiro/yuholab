@@ -2,6 +2,22 @@ import Foundation
 
 /// 公開 JSON → 積み上げの入力と、最新期の表。
 enum BreakdownBuilder {
+    private static let regionalWords = [
+        "アメリカ", "米国", "北米", "中南米", "南米", "米州", "欧米", "欧州", "ヨーロッパ", "東南アジア", "アジア",
+        "中国", "日本", "国内", "海外", "オセアニア", "豪州", "オーストラリア", "中東", "アフリカ", "インドネシア",
+        "インド", "タイ", "韓国", "台湾", "ベトナム", "マレーシア", "フィリピン", "シンガポール", "ドイツ", "英国",
+        "フランス", "カナダ", "ブラジル", "メキシコ", "その他", "地域", "事業", "セグメント",
+        "・", "･", "、", "，", ",", "/", "／", "＆", "&", "（", "）", "(", ")", " ", "\u{3000}", "他",
+    ]
+
+    /// 区分名が国・地域・「その他」だけでできている（地域別セグメント）。事業名を含めば false。
+    /// 区分の `segment_basis` は辞書に無い国（タイなど）を事業型と判定することがあるので、名前でも見る。
+    static func isRegionalLabel(_ label: String) -> Bool {
+        var rest = label
+        for word in regionalWords { rest = rest.replacingOccurrences(of: word, with: "") }
+        return rest.isEmpty
+    }
+
     /// `waterfall/segment` の複数年（新しい年が先頭）を、古い順の列にする。
     /// `columnLabel` は年の見出し（例: FY2026）。
     static func segmentColumns(
