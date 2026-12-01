@@ -726,7 +726,7 @@ enum RevenueRecognitionCandidates {
             .joined(separator: " / ")
     }
 
-    /// 入れ子の地域見出し。海外売上高/アジアは葉のアジア、アジア/タイはアジアタイ。
+    /// 入れ子の地域見出し。海外売上高/アジアは葉のアジア、アジア/タイはタイ（アジア）。
     /// 「その他」だけ親とつなげる（その他の地域その他）。事業名の葉があるときは使わない。
     static func nestedGeographyLeafLabel(_ parts: [String]) -> String? {
         guard parts.count >= 2, parts.allSatisfy(isGeographyRelatedHeader) else { return nil }
@@ -750,8 +750,8 @@ enum RevenueRecognitionCandidates {
             if isOtherResidualChild(child) { return parent + child }
             return child
         }
-        if isOtherResidualChild(child) { return parent + child }
-        return parent + child
+        // 親の見出しの下の子は「子（親）」で出す（アジア / タイ → タイ（アジア））。
+        return "\(child)（\(parent)）"
     }
 
     static func isGeographyRelatedHeader(_ label: String) -> Bool {

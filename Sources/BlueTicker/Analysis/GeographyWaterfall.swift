@@ -104,6 +104,8 @@ public enum GeographyWaterfall {
             let id = normalized.region ?? "raw:\(row.label)"
             if var existing = merged[id] {
                 existing.value += row.amount
+                // 複数の行が同じ地域に入るときは、最初の行の名前（「アジアタイ」）ではなく地域名にする。
+                if let name = GeographyRegion.displayName(of: id) { existing.label = name }
                 merged[id] = existing
             } else {
                 order.append(id)

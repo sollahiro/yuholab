@@ -1118,6 +1118,13 @@ import Testing
         // 親の見出しの下の「その他」は、その地域の残り。世界のその他を足さない（味の素 2802）。
         #expect(GeographyRegion.normalize(label: "アジアその他").region == "asia")
         #expect(GeographyRegion.normalize(label: "米州その他").region == "americas")
+        // 入れ子の見出しは「子（親）」。その他（親）は親の地域、辞書に無い子（タイ）は開示のまま別の行。
+        #expect(GeographyRegion.normalize(label: "その他（アジア）").region == "asia")
+        #expect(GeographyRegion.normalize(label: "その他（米州）").region == "americas")
+        #expect(GeographyRegion.normalize(label: "米国（米州）").region == "united_states")
+        #expect(GeographyRegion.normalize(label: "中国（アジア）").region == "china")
+        #expect(GeographyRegion.normalize(label: "タイ（アジア）").region == nil)
+        #expect(GeographyRegion.normalize(label: "アジア（中国を除く）").region == "asia")
     }
 
     @Test func ajinomotoRegionsStaySeparate() throws {
@@ -1127,6 +1134,10 @@ import Testing
         ]
         let result = try years([("2025-03-31", rows), ("2026-03-31", rows)])
         let regions = try #require(result.first?["comparable_regions"] as? [[String: Any]])
+        // 同じ地域に入る行（タイ・アジアその他）は、最初の行の名前ではなく地域名で出す。
+        let latest = try #require(result.first?["regions"] as? [[String: Any]])
+        #expect(latest.compactMap { $0["label"] as? String }.contains("アジア"))
+        #expect(!latest.compactMap { $0["label"] as? String }.contains("アジアタイ"))
         #expect(regions.compactMap { $0["region"] as? String } == [
             "japan", "united_states", "americas", "europe", "asia",
         ])

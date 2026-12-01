@@ -48,7 +48,27 @@ public enum GeographyRegion {
         public var components: [String]
     }
 
+    /// 親の見出しの下の子を「子（親）」で出した形（「タイ（アジア）」「その他（米州）」）の親になれる語。
+    private static let childParents: Set<String> = [
+        "アジア", "米州", "北米", "欧州", "ヨーロッパ", "中南米", "オセアニア", "中東", "アフリカ",
+    ]
+
     public static func normalize(label: String) -> Normalized {
+        // 「子（親）」は子の地域として読む。「その他（アジア）」はアジアの残りなのでアジア。
+        // 子が辞書に無い（タイ）ときは region を nil にして、開示の名前のまま別の行にする。
+        let pair = label.replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "\u{3000}", with: "")
+        if let open = pair.firstIndex(where: { $0 == "（" || $0 == "(" }),
+            let close = pair.lastIndex(where: { $0 == "）" || $0 == ")" }),
+            close == pair.index(before: pair.endIndex), open > pair.startIndex
+        {
+            let child = String(pair[..<open])
+            let parent = String(pair[pair.index(after: open)..<close])
+            if childParents.contains(parent), !child.hasPrefix("うち") {
+                if child == "その他" || child == "他" { return normalize(label: parent) }
+                return normalize(label: child)
+            }
+        }
         var text = label
         // 脚注・括弧書き（「（注）2」「（中国を除く）」「（うち米国）」）は成分に数えない。
         for pattern in [#"[（(][^）)]*[）)]"#, #"[※＊*]\s*[0-9０-９]*"#] {
@@ -88,6 +108,20 @@ public enum GeographyRegion {
         let unique = Array(Set(codes)).sorted { rank($0) < rank($1) }
         return Normalized(region: unique.joined(separator: "+"), components: unique)
     }
+
+    /// 地域コード（複合は「・」でつなぐ）の表示名。辞書に無い成分があれば nil。
+    static func displayName(of region: String) -> String? {
+        let parts = region.split(separator: "+").map { displayNames[String($0)] }
+        guard !parts.isEmpty, parts.allSatisfy({ $0 != nil }) else { return nil }
+        return parts.compactMap { $0 }.joined(separator: "・")
+    }
+
+    private static let displayNames: [String: String] = [
+        "japan": "日本", "united_states": "米国", "north_america": "北米", "americas": "米州",
+        "latin_america": "中南米", "europe": "欧州", "asia": "アジア", "china": "中国",
+        "oceania": "オセアニア", "middle_east": "中東", "africa": "アフリカ", "overseas": "海外",
+        "other": "その他",
+    ]
 
     private static func code(of token: String) -> String? {
         // 「その他の地域」「その他海外」は other。「その他の米州」「その他アジア」のように、
