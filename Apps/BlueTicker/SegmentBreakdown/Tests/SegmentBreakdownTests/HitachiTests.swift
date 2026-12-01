@@ -221,3 +221,46 @@ import Testing
         #expect(layout.bars[0].allSatisfy { $0.label != "GPUサーバー事業" })
     }
 }
+
+/// 日本ペイント 4612（本番 API 2026-12）: FY2022 の再編で 日本 が NIPSEA の色に寄ってしまわない。
+@Suite struct NipponPaintTests {
+    static let json = """
+        {"years":[
+         {"fiscal_year":2023,"line_cut":true,"segments":[
+          {"label":"米州","segment_key":"AM","value":109,"prior":{"decision":"connect","segment_key":"AM"}},
+          {"label":"日本","segment_key":"JP","value":201,"prior":{"decision":"connect","segment_key":"JP"}},
+          {"label":"NIPSEA","segment_key":"NS","value":771,"prior":{"decision":"connect","segment_key":"NS"}}]},
+         {"fiscal_year":2022,"line_cut":true,
+          "reorg_links":[{"basis":"same_key","from":"JP","to":"JP"},{"basis":"jev","from":"AS","to":"NS"}],
+          "segments":[
+          {"label":"米州","segment_key":"AM","value":99,"prior":{"decision":"connect","segment_key":"AM"}},
+          {"label":"日本","segment_key":"JP","value":186,"prior":{"decision":"break","from":["AS","OT","JP"],"segment_key":"JP"}},
+          {"label":"NIPSEA","segment_key":"NS","value":708,"prior":{"decision":"reorg","from":["AS","OT","JP"]}}],
+          "reorgs":[{"kind":"regroup","balanced":true,
+           "from":[{"segment_key":"AS","value":530},{"segment_key":"OT","value":50},{"segment_key":"JP","value":164}],
+           "to":[{"segment_key":"NS","value":708},{"segment_key":"JP","value":186}]}]},
+         {"fiscal_year":2021,"line_cut":true,"segments":[
+          {"label":"米州","segment_key":"AM","value":76},
+          {"label":"アジア","segment_key":"AS","value":530},
+          {"label":"日本","segment_key":"JP","value":164},
+          {"label":"その他","segment_key":"OT","value":50}]}]}
+        """
+
+    @Test func japanKeepsItsOwnColorAgainstNipsea() throws {
+        let response = try JSONDecoder().decode(SegmentWaterfallResponse.self, from: Data(Self.json.utf8))
+        let layout = StackedLayout.make(
+            columns: BreakdownBuilder.collapsingReorgs(
+                BreakdownBuilder.segmentColumns(response) { "FY\($0.fiscalYear ?? 0)" }))
+        let latest = layout.bars[layout.bars.count - 1].map(\.colorIndex)
+        #expect(Set(latest).count == latest.count)
+    }
+
+    @Test func regionalLabelsAreDetectedByName() {
+        #expect(BreakdownBuilder.isRegionalLabel("タイ"))
+        #expect(BreakdownBuilder.isRegionalLabel("アジア・オセアニア"))
+        #expect(BreakdownBuilder.isRegionalLabel("その他"))
+        #expect(!BreakdownBuilder.isRegionalLabel("NIPSEA"))
+        #expect(!BreakdownBuilder.isRegionalLabel("加工食品"))
+        #expect(!BreakdownBuilder.isRegionalLabel("DuluxGroup"))
+    }
+}
