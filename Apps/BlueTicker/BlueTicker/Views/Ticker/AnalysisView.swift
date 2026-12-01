@@ -1125,7 +1125,10 @@ private struct CapitalEfficiencySection: View {
             AnalysisSubheading(text: "ROE・ROICの推移")
             if years.contains(where: { $0.roic != nil || $0.roe != nil }) {
                 ratioChart
-                ChartLegend(items: RatioSeries.allCases.map { series -> LegendItem in
+                // 値が 1 つも無い系列（ROIC が出せない銘柄など）は凡例に出さない。
+                ChartLegend(items: RatioSeries.allCases.filter { series in
+                    years.contains { series.value($0) != nil }
+                }.map { series -> LegendItem in
                     let latest = years.last { series.value($0) != nil }
                     return LegendItem(
                         title: series.title,
