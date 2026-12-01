@@ -117,12 +117,17 @@ enum BreakdownBuilder {
             let reorgItems = cols[k].items.filter { $0.link == .reorg }
             let previousKeys = Set(cols[k - 1].items.map(\.key))
             let referenced = Set(cols[k].items.compactMap { connectSource($0.link) })
+            let currentKeys = Set(cols[k].items.map(\.key))
             for target in reorgItems {
                 var sources = Set(target.mergedFrom).intersection(previousKeys)
                 if sources.isEmpty, reorgItems.count == 1 {
                     sources = previousKeys.subtracting(referenced)
                 }
                 guard sources.count >= 2 else { continue }
+                // 旧区分のどれかが同じキーで新しい年にも残る（切り直しで増えた新区分に旧区分の大半が移ったのではなく、
+                // その区分がそのまま続いている）ときは、新区分に合算しない。トリプルアイズでは AI ソリューション（旧の 98%）が
+                // 続いているのに、新設の GPU サーバーの色・名前にまとめられていた。
+                guard sources.isDisjoint(with: currentKeys) else { continue }
                 collapse(&cols, sources: sources, into: target, at: k)
                 // 1 つに集約した組は、帯の組としては出さない。
                 cols[k].groups.removeAll { $0.toKeys == [target.key] }

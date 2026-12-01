@@ -173,3 +173,51 @@ import Testing
         #expect(layout.axisMin.sign == .plus)
     }
 }
+
+/// トリプルアイズ 5026（本番 API 2026-11）: FY2024 に GPU サーバー事業が増え、旧の AI ソリューション（98%）は同じキーで続く。
+/// 旧 3 区分を GPU（オレンジ）の 1 本にまとめず、AI ソリューションの色のまま続ける。
+@Suite struct TripleIZETests {
+    static let json = """
+        {"years":[
+         {"fiscal_year":2026,"line_cut":true,"segments":[
+          {"label":"AIソリューション事業","segment_key":"AI","value":4810,"prior":{"decision":"connect","segment_key":"AI"}},
+          {"label":"GPUサーバー事業","segment_key":"GPU","value":912,"prior":{"decision":"break","segment_key":"GPU"}}]},
+         {"fiscal_year":2025,"line_cut":false,"segments":[
+          {"label":"AIソリューション事業","segment_key":"AI","value":4613,"prior":{"decision":"connect","segment_key":"AI"}},
+          {"label":"GPUサーバー事業","segment_key":"GPU","value":1101,"prior":{"decision":"connect","segment_key":"GPU"}}]},
+         {"fiscal_year":2024,"line_cut":true,
+          "reorg_links":[{"basis":"same_key","from":"AI","to":"AI"}],
+          "reorg_flows":[{"from":"AI","kind":"restated","to":"AI"}],
+          "segments":[
+          {"label":"AIソリューション事業","segment_key":"AI","value":3029,"prior":{"decision":"break","from":["OTH","TRN","AI"],"segment_key":"AI"}},
+          {"label":"GPUサーバー事業","segment_key":"GPU","value":1381,"prior":{"decision":"reorg","from":["OTH","TRN","AI"]}}],
+          "reorgs":[{"kind":"regroup","from":[{"segment_key":"OTH","value":8},{"segment_key":"TRN","value":36},{"segment_key":"AI","value":2301}],
+           "to":[{"segment_key":"GPU","value":1381},{"segment_key":"AI","value":3029}]}]},
+         {"fiscal_year":2023,"line_cut":false,"segments":[
+          {"label":"AIソリューション事業","segment_key":"AI","value":2301,"prior":{"decision":"connect","segment_key":"AI"}},
+          {"label":"その他","segment_key":"OTH","value":8,"prior":{"decision":"connect","segment_key":"OTH"}},
+          {"label":"研修事業","segment_key":"TRN","value":36,"prior":{"decision":"connect","segment_key":"TRN"}}]},
+         {"fiscal_year":2022,"line_cut":false,"segments":[
+          {"label":"AIソリューション事業","segment_key":"AI","value":2382},
+          {"label":"その他","segment_key":"OTH","value":9},
+          {"label":"研修事業","segment_key":"TRN","value":32}]}]}
+        """
+
+    @Test func continuingSegmentKeepsItsColorAndIsNotMergedIntoTheNewOne() throws {
+        let response = try JSONDecoder().decode(SegmentWaterfallResponse.self, from: Data(Self.json.utf8))
+        let layout = StackedLayout.make(
+            columns: BreakdownBuilder.collapsingReorgs(
+                BreakdownBuilder.segmentColumns(response) { "FY\($0.fiscalYear ?? 0)" }))
+        func color(_ column: Int, _ label: String) -> Int? {
+            layout.bars[column].first { $0.label == label }?.colorIndex
+        }
+        let ai = color(4, "AIソリューション事業")
+        #expect(ai != nil)
+        #expect(color(0, "AIソリューション事業") == ai)
+        #expect(color(2, "AIソリューション事業") == ai)
+        #expect(color(4, "GPUサーバー事業") != ai)
+        // 旧 3 区分は 1 本にまとめず、GPU の名前の棒も作らない。
+        #expect(layout.bars[0].count == 3)
+        #expect(layout.bars[0].allSatisfy { $0.label != "GPUサーバー事業" })
+    }
+}
