@@ -13,6 +13,15 @@ import Testing
     private let domesticComprehensive = "本邦の外部顧客への売上高が連結損益及び包括利益計算書の売上高の90％を超えるため、記載を省略しております。"
     private let duplicateDisclosure = "セグメント情報に同様の情報を開示しているため、記載を省略しています。"
 
+    @Test func geographyDecisionDropsCustomerConcentrationSentence() {
+        let customers = "外部顧客への売上収益のうち、連結損益計算書の売上収益の10％超を占める相手先はないため、記載を省略しております。"
+        #expect(SegmentNoteDecision.geographyRelevantSentences([customers]).isEmpty)
+        #expect(
+            SegmentNoteDecision.geographyRelevantSentences([customers, domesticNinety])
+                == [domesticNinety])
+        #expect(SegmentNoteDecision.geographyRelevantSentences([singleSegment]) == [singleSegment])
+    }
+
     @Test func endpointRequiresOpenRouterAPIKey() {
         #expect(openRouterDecisionsAPIKeyEnv == "OPENROUTER_DECISION_API_KEY")
         #expect(resolveOpenRouterDecisionsEndpoint([:]) == nil)

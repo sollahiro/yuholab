@@ -655,7 +655,7 @@ public extension BltServerContext {
         }
         let outcome = await SegmentNoteDecision.decide(
             axis: axis, docID: docID, tables: tablesForDecision,
-            sentences: sentences,
+            sentences: axis == .geography ? SegmentNoteDecision.geographyRelevantSentences(sentences) : sentences,
             hasCleanDeterministicSnapshot: clean, decider: decider)
         switch outcome.action {
         case .unchanged:
