@@ -2356,6 +2356,7 @@ import Testing
             RevenueRecognitionCandidates.joinHeaderParts(["海外売上高", "アジア"]) == "アジア")
         #expect(
             RevenueRecognitionCandidates.joinHeaderParts(["海外", "アジア"]) == "アジア")
+        // source: code=2802 fy_end=2026-03-31 doc_id=S100Y992 page=0 field=geography 見出しアジア/タイ 185,626百万円（page は未記録。XBRL の表から取得）
         #expect(
             RevenueRecognitionCandidates.joinHeaderParts(["アジア", "タイ"]) == "タイ（アジア）")
         #expect(
