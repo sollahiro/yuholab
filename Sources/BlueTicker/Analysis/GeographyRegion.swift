@@ -64,6 +64,14 @@ public enum GeographyRegion {
         tokens = tokens.filter { !$0.isEmpty }
         var codes: [String] = []
         for token in tokens {
+            // 「アジアその他」「米州その他」は、その地域の残り（親の見出しの下の「その他」）。
+            // 世界のその他を足さず、その地域だけにする（足すと「その他」でアジアと米州がつながる）。
+            if token.count > "その他".count, token.hasSuffix("その他"),
+                let head = code(of: String(token.dropLast("その他".count)))
+            {
+                codes.append(head)
+                continue
+            }
             // 「欧州他」「アジア他」は成分 + その他。
             if token.count >= 2, token.hasSuffix("他"), token != "その他",
                 let head = code(of: String(token.dropLast()))

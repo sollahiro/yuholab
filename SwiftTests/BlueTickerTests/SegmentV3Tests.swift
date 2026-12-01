@@ -1115,6 +1115,21 @@ import Testing
         #expect(GeographyRegion.normalize(label: "アジア（中国を除く）").region == "asia")
         #expect(GeographyRegion.normalize(label: "インド").region == nil)
         #expect(GeographyRegion.normalize(label: "ブラジル・アジア").region == nil)
+        // 親の見出しの下の「その他」は、その地域の残り。世界のその他を足さない（味の素 2802）。
+        #expect(GeographyRegion.normalize(label: "アジアその他").region == "asia")
+        #expect(GeographyRegion.normalize(label: "米州その他").region == "americas")
+    }
+
+    @Test func ajinomotoRegionsStaySeparate() throws {
+        let rows = [
+            region("日本", 494), region("アジアタイ", 186), region("アジアその他", 351),
+            region("米州米国", 275), region("米州その他", 109), region("欧州", 169),
+        ]
+        let result = try years([("2025-03-31", rows), ("2026-03-31", rows)])
+        let regions = try #require(result.first?["comparable_regions"] as? [[String: Any]])
+        #expect(regions.compactMap { $0["region"] as? String } == [
+            "japan", "united_states", "americas", "europe", "asia",
+        ])
     }
 
     private func years(_ list: [(String, [BreakdownRowPayload])]) throws -> [[String: Any]] {
