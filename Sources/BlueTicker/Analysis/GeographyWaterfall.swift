@@ -76,6 +76,7 @@ public enum GeographyWaterfall {
         return ["code": code, "axis": breakdownAxisGeography, "years": objects]
     }
 
+    /// `sales` は財務の格納値（百万円）で渡し、円にして返す（地域の金額と同じ単位）。
     /// 最新の年（`covered` の最大）から数えて `limit` 会計年度の範囲で、地域別が無く売上高がある年。新しい順。
     public static func missingYears(
         covered: Set<Int>, sales: [(fyEnd: String, docID: String?, sales: Double)], limit: Int
@@ -87,7 +88,7 @@ public enum GeographyWaterfall {
                 fy < newest, newest - fy < limit, seen.insert(fy).inserted
             else { return nil }
             var object: [String: Any] = [
-                "fy_end": year.fyEnd, "fiscal_year": fy, "sales": breakdownJSONAmount(year.sales),
+                "fy_end": year.fyEnd, "fiscal_year": fy, "sales": breakdownJSONAmount((year.sales * Financial.millionYen).rounded()),
             ]
             if let docID = year.docID { object["doc_id"] = docID }
             return object

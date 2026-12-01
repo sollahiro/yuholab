@@ -56,6 +56,8 @@ import Testing
         let missing = GeographyWaterfall.missingYears(
             covered: [2026, 2025, 2022], sales: sales, limit: 5)
         #expect(missing.compactMap { $0["fiscal_year"] as? Int } == [2024, 2023])
+        // 売上は財務の格納値（百万円）で受け、円で返す（地域の金額と同じ単位。iOS の灰色棒が 0 にならない）。
+        #expect((missing.first?["sales"] as? NSNumber)?.int64Value == 811_000_000)
     }
 }
 
