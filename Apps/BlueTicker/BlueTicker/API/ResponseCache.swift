@@ -83,6 +83,21 @@ actor ResponseCache {
         try? FileManager.default.removeItem(at: fileURL(for: key))
     }
 
+    /// キー（`key(for:)` の形）に `fragment` を含む応答を、メモリとディスクから消す。
+    /// 会社ごとの手動更新で、その会社の応答だけを取り直させるために使う。
+    func removeAll(containing fragment: String) {
+        for key in memory.keys where key.contains(fragment) {
+            memory.removeValue(forKey: key)
+            order.removeAll { $0 == key }
+        }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in names where name.hasSuffix(".json") {
+            let key = String(name.dropLast(".json".count))
+            guard key.contains(fragment) else { continue }
+            try? FileManager.default.removeItem(at: fileURL(for: key))
+        }
+    }
+
     /// `maxAge` を超えたディスクキャッシュを削除し、メモリ上の該当レコードも落とす。
     /// デコード不能なファイルは復元できないため削除対象に含める。
     func purgeExpired(maxAge: TimeInterval) {
