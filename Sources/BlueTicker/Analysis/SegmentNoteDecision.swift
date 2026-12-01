@@ -166,6 +166,16 @@ enum SegmentNoteDecision {
         noneOfTheseKey: OpenRouterSegmentNoteDecider.reviewKeep,
         confidenceThreshold: applyProbabilityThreshold)
 
+    /// 地域別の判定に渡す省略文。主要な顧客の省略（「10％超を占める相手先はないため記載を省略」）は
+    /// 地域とは関係がなく、Jev が「地域別の表ではない」と傾く原因になる（日本ペイント 4612）。
+    /// 地域・本邦・国の語がある文は残す。
+    static func geographyRelevantSentences(_ sentences: [String]) -> [String] {
+        sentences.filter { sentence in
+            guard sentence.contains("相手先") || sentence.contains("主要な顧客") else { return true }
+            return sentence.contains("地域") || sentence.contains("本邦") || sentence.contains("国")
+        }
+    }
+
     /// 表が分析すべき当期の内訳か。表を選んだときは確率に関係なくその表を残し、
     /// `needs_review` は列選択 0.5 と合計・軸チェックに任せる。
     /// `none_of_these` のときは省略の種類が軸に合い、確率が閾値以上で、

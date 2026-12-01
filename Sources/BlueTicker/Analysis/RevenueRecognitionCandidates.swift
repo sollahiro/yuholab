@@ -751,6 +751,8 @@ enum RevenueRecognitionCandidates {
             return child
         }
         // 親の見出しの下の子は「子（親）」で出す（アジア / タイ → タイ（アジア））。
+        // 子の名前に親がすでに入っているとき（アジア（中国を除く））は親を足さない。
+        if child.contains(parent) { return child }
         return "\(child)（\(parent)）"
     }
 

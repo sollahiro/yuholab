@@ -2359,6 +2359,10 @@ import Testing
         // source: code=2802 fy_end=2026-03-31 doc_id=S100Y992 page=0 field=geography 見出しアジア/タイ 185,626百万円（page は未記録。XBRL の表から取得）
         #expect(
             RevenueRecognitionCandidates.joinHeaderParts(["アジア", "タイ"]) == "タイ（アジア）")
+        // source: code=4612 fy_end=2026-03-31 doc_id=S100XU2S page=0 field=geography 見出しアジア/アジア（中国を除く）（page は未記録。XBRL の表から取得）
+        #expect(
+            RevenueRecognitionCandidates.joinHeaderParts(["アジア", "アジア（中国を除く）"])
+                == "アジア（中国を除く）")
         #expect(
             RevenueRecognitionCandidates.joinHeaderParts(["その他の地域", "豪州"]) == "豪州")
         #expect(
