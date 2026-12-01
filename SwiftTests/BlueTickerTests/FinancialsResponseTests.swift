@@ -39,6 +39,8 @@ import Testing
         """#)
         let resp = FinancialsResponse(
             code: "6269", name: "三井海洋開発", sector: "機械", market: "プライム", result: result)
+        // 地域別の年次推移の missing_years に使う売上高も基本単位（百万のまま返すと灰色の棒が 0 になる）。
+        #expect(resp.salesByYear().map(\.sales) == [4_581_232_000, 3_700_500_000])
         let summary = resp.summaryJsonObject()
         let years = try #require(summary["years"] as? [[String: Any]])
         #expect(years[0]["currency"] as? String == "USD")

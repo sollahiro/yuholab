@@ -11,6 +11,10 @@ actor APIClient {
     private var inFlightGets: [String: InFlightGet] = [:]
     /// 404 の本文に `reason` があったときの理由（URL ごとの最新）。内訳の「該当なし」の見分けに使う。
     private var notFoundReasons: [String: String] = [:]
+    /// 引っ張って更新した時刻（銘柄コードごと）。これより前に保存した応答は取り直す。
+    private var refreshedAt: [String: Date] = [:]
+    /// 続けて引っ張っても取り直さない間隔（アクセス制限を避ける）。
+    private static let refreshInterval: TimeInterval = 60
 
     private struct InFlightGet {
         let id: UUID
@@ -43,6 +47,19 @@ actor APIClient {
                 mode: APIConfiguration.hapisAttestClientMode
             )
         )
+    }
+
+    /// 以後、この銘柄の解析の応答はキャッシュを使わず取り直す（失敗したときは古い応答を返す）。
+    /// 直前の更新から間が無いときは何もしない。
+    func requestRefresh(code: String, now: Date = Date()) {
+        if let last = refreshedAt[code], now.timeIntervalSince(last) < Self.refreshInterval { return }
+        refreshedAt[code] = now
+    }
+
+    /// 更新した銘柄の URL なら、更新からの経過秒。
+    private func secondsSinceRefresh(_ url: URL) -> TimeInterval? {
+        refreshedAt.first { url.path.contains("/companies/\($0.key)/") }
+            .map { Date().timeIntervalSince($0.value) }
     }
 
     func clearHAPISConsumerToken() async {
@@ -269,7 +286,9 @@ actor APIClient {
         hapisClass: HAPISOriginGate.RequestClass = .interactive
     ) async throws -> T {
         let key = ResponseCache.key(for: url)
-        if let cacheTTL, let data = await cache.load(key: key, maxAge: cacheTTL),
+        let sinceRefresh = secondsSinceRefresh(url)
+        if let cacheTTL,
+            let data = await cache.load(key: key, maxAge: min(cacheTTL, sinceRefresh ?? cacheTTL)),
             let decoded = try? decoder.decode(T.self, from: data)
         {
             return decoded
@@ -296,7 +315,8 @@ actor APIClient {
                     throw clientError
                 }
                 // 429 を stale cache で握りつぶすと先読みが止まらない。
-                if status == 429 {
+                // 引っ張って更新した銘柄の画面の取得は、表示を残すため古い応答を返す。
+                if status == 429, sinceRefresh == nil || hapisClass == .prefetch {
                     throw clientError
                 }
             }

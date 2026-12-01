@@ -867,11 +867,12 @@ extension FinancialsResponse {
         return copy
     }
 
-    /// 売上高がある年の決算期末・書類・売上高（同じ決算期末は 1 行）。
+    /// 期末ごとの連結売上高（円）。`years[].sales` は百万円建てのため円へ変換する。
+    /// 地域別の年次推移の `missing_years[].sales` は、地域の金額と同じ円で返す。
     public func salesByYear() -> [(fyEnd: String, docID: String?, sales: Double)] {
         uniquedByFyEnd().years.compactMap { year in
             guard let fyEnd = year.fyEnd, !fyEnd.isEmpty, let sales = year.sales else { return nil }
-            return (fyEnd, year.docId, sales)
+            return (fyEnd, year.docId, (sales * Financial.millionYen).rounded())
         }
     }
 

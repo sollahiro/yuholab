@@ -146,6 +146,18 @@ struct AnalysisView: View {
             }
         }
         .scrollIndicators(.hidden)
+        .refreshable { await refresh() }
+    }
+
+    /// 引っ張って更新。この銘柄をキャッシュを使わず取り直す。取り直すあいだと失敗したときは今の表示を残す。
+    private func refresh() async {
+        let code = code
+        await APIClient.shared.requestRefresh(code: code)
+        await load()
+        var latest: BreakdownModel?
+        await BreakdownModel.load(code: code) { latest = $0 }
+        guard !Task.isCancelled, code == self.code, let latest else { return }
+        breakdown = latest
     }
 
     private func load() async {

@@ -303,7 +303,8 @@ enum StackedLayout {
                 if group.isRegroup {
                     let total = to.reduce(0.0) { $0 + value($1, k) }
                     guard total > 0, value(to[0], k) / total >= regroupDominantShare else { continue }
-                    for id in from where position[id] != -1 {
+                    // 新しい年にも続く区分（日本）は寄せない。寄せると、大部分を占める区分（NIPSEA）と同じ色になる。
+                    for id in from where position[id] != -1 && !to.contains(id) {
                         let target = colorRoot(to[0])
                         let source = colorRoot(id)
                         if source != target { colorParent[source] = target }

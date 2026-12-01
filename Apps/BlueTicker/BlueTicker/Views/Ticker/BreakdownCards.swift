@@ -118,7 +118,7 @@ struct BreakdownModel {
         await update(BreakdownModel(segment: segment, region: nil))
 
         // 3 段目: 地域。
-        let geographic = detailRows.contains { $0.segmentBasis == "geographic" }
+        let geographic = BreakdownBuilder.segmentsAreRegional(detailRows)
         var region: RegionCardModel?
         if !geographic, (await regionResult).missingReason != nil {
             // 直近の有報が省略・未取得: 古い年の実データを最新のように見せない。

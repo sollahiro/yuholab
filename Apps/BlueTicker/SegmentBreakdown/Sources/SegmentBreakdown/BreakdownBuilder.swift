@@ -223,6 +223,30 @@ enum BreakdownBuilder {
         "middle_east": "中東", "africa": "アフリカ", "overseas": "海外", "other": "その他",
     ]
 
+    /// 国・地域の名前と、地域名に付く語。区分名からこれらを除いて何も残らなければ地域の区分とみなす。
+    /// 長い語を先に除く。
+    private static let regionWords: [String] = [
+        "非継続事業への振替", "グローバルサウス", "オーストラリア", "インドネシア", "アフリカ", "フィリピン", "マレーシア",
+        "シンガポール", "ミクロネシア", "パシフィック", "ヨーロッパ", "オセアニア", "アメリカ", "アセアン", "ベトナム",
+        "メキシコ", "フランス", "セグメント", "ASEAN", "EMEA", "イースト", "インド", "ドイツ", "中国大陸", "中華圏",
+        "中近東", "中南米", "米大陸", "大洋州", "太平洋", "アジア", "日本", "国内", "本邦", "海外", "米国", "北米", "南米",
+        "米州", "欧州", "欧米", "英国", "仏国", "中国", "台湾", "韓国", "豪州", "中東", "東南", "その他", "地域", "事業",
+        "タイ", "EU", "州", "圏", "他", "東", "西", "南", "北", "の", "及び", "・", "／", "/", "、", " ", "　",
+    ]
+
+    static func isRegionName(_ label: String) -> Bool {
+        regionWords.reduce(label) { $0.replacingOccurrences(of: $1, with: "") }.isEmpty
+    }
+
+    /// 地域がセグメントそのものの会社か（地域カードを出さない）。地域型の区分があり、残りの区分も
+    /// 国・地域の名前か「その他」だけのとき。API は辞書に無い国（タイなど）を事業型にするので名前も見る。
+    /// 事業名の区分が 1 つでもあれば（日本ペイントの NIPSEA）地域カードを出す。
+    static func segmentsAreRegional(_ rows: [BreakdownResponse.Row]) -> Bool {
+        let segments = rows.filter { ($0.rowKind ?? "segment") == "segment" }
+        return segments.contains { $0.segmentBasis == "geographic" }
+            && segments.allSatisfy { $0.segmentBasis == "geographic" || isRegionName($0.label) }
+    }
+
     /// 地域別売上の年次推移（API の `waterfall/geography`、新しい年が先頭）を、古い順の列にする。
     /// 同じ `comparable_group` の年どうしは、塊の共通のキー（`comparable_regions`）でつなぐ。
     /// 塊が変わる年はその年に `reorged` を立てる（年ラベルの下に「再編」）。塊が変わっても、
