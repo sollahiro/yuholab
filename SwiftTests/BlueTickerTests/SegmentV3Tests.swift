@@ -1127,6 +1127,10 @@ import Testing
         ]
         let result = try years([("2025-03-31", rows), ("2026-03-31", rows)])
         let regions = try #require(result.first?["comparable_regions"] as? [[String: Any]])
+        // 同じ地域に入る行（タイ・アジアその他）は、最初の行の名前ではなく地域名で出す。
+        let latest = try #require(result.first?["regions"] as? [[String: Any]])
+        #expect(latest.compactMap { $0["label"] as? String }.contains("アジア"))
+        #expect(!latest.compactMap { $0["label"] as? String }.contains("アジアタイ"))
         #expect(regions.compactMap { $0["region"] as? String } == [
             "japan", "united_states", "americas", "europe", "asia",
         ])

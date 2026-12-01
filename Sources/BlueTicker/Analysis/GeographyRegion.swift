@@ -89,6 +89,20 @@ public enum GeographyRegion {
         return Normalized(region: unique.joined(separator: "+"), components: unique)
     }
 
+    /// 地域コード（複合は「・」でつなぐ）の表示名。辞書に無い成分があれば nil。
+    static func displayName(of region: String) -> String? {
+        let parts = region.split(separator: "+").map { displayNames[String($0)] }
+        guard !parts.isEmpty, parts.allSatisfy({ $0 != nil }) else { return nil }
+        return parts.compactMap { $0 }.joined(separator: "・")
+    }
+
+    private static let displayNames: [String: String] = [
+        "japan": "日本", "united_states": "米国", "north_america": "北米", "americas": "米州",
+        "latin_america": "中南米", "europe": "欧州", "asia": "アジア", "china": "中国",
+        "oceania": "オセアニア", "middle_east": "中東", "africa": "アフリカ", "overseas": "海外",
+        "other": "その他",
+    ]
+
     private static func code(of token: String) -> String? {
         // 「その他の地域」「その他海外」は other。「その他の米州」「その他アジア」のように、
         // 「その他」のあとに地域名が続くときは、その地域（米国を除いた米州、など）として扱う。
