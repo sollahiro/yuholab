@@ -2186,8 +2186,8 @@ import Testing
             html: html, sales: 9_292_071_000, docID: "S100YHNC")
         let snapshot = try #require(snapshotOrNil)
         let segments = snapshot.rows.filter { $0.rowKind == "segment" }
-        // 既存の入れ子規則どおり（アジア / タイ → アジアタイ）。
-        #expect(segmentLabels(snapshot) == ["日本", "北米", "欧州", "アジア中国", "アジアその他", "その他"])
+        // 入れ子の見出しは「子（親）」（アジア / 中国 → 中国（アジア））。
+        #expect(segmentLabels(snapshot) == ["日本", "北米", "欧州", "中国（アジア）", "その他（アジア）", "その他"])
         #expect(segments.count == 6)
         #expect(segments.reduce(0) { $0 + $1.amount } == 9_292_069_000)
         #expect(segments.contains { $0.amount == 1_895_894_000 })

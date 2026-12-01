@@ -2357,7 +2357,7 @@ import Testing
         #expect(
             RevenueRecognitionCandidates.joinHeaderParts(["海外", "アジア"]) == "アジア")
         #expect(
-            RevenueRecognitionCandidates.joinHeaderParts(["アジア", "タイ"]) == "アジアタイ")
+            RevenueRecognitionCandidates.joinHeaderParts(["アジア", "タイ"]) == "タイ（アジア）")
         #expect(
             RevenueRecognitionCandidates.joinHeaderParts(["その他の地域", "豪州"]) == "豪州")
         #expect(

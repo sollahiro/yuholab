@@ -1118,6 +1118,13 @@ import Testing
         // 親の見出しの下の「その他」は、その地域の残り。世界のその他を足さない（味の素 2802）。
         #expect(GeographyRegion.normalize(label: "アジアその他").region == "asia")
         #expect(GeographyRegion.normalize(label: "米州その他").region == "americas")
+        // 入れ子の見出しは「子（親）」。その他（親）は親の地域、辞書に無い子（タイ）は開示のまま別の行。
+        #expect(GeographyRegion.normalize(label: "その他（アジア）").region == "asia")
+        #expect(GeographyRegion.normalize(label: "その他（米州）").region == "americas")
+        #expect(GeographyRegion.normalize(label: "米国（米州）").region == "united_states")
+        #expect(GeographyRegion.normalize(label: "中国（アジア）").region == "china")
+        #expect(GeographyRegion.normalize(label: "タイ（アジア）").region == nil)
+        #expect(GeographyRegion.normalize(label: "アジア（中国を除く）").region == "asia")
     }
 
     @Test func ajinomotoRegionsStaySeparate() throws {

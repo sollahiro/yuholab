@@ -48,7 +48,27 @@ public enum GeographyRegion {
         public var components: [String]
     }
 
+    /// 親の見出しの下の子を「子（親）」で出した形（「タイ（アジア）」「その他（米州）」）の親になれる語。
+    private static let childParents: Set<String> = [
+        "アジア", "米州", "北米", "欧州", "ヨーロッパ", "中南米", "オセアニア", "中東", "アフリカ",
+    ]
+
     public static func normalize(label: String) -> Normalized {
+        // 「子（親）」は子の地域として読む。「その他（アジア）」はアジアの残りなのでアジア。
+        // 子が辞書に無い（タイ）ときは region を nil にして、開示の名前のまま別の行にする。
+        let pair = label.replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "\u{3000}", with: "")
+        if let open = pair.firstIndex(where: { $0 == "（" || $0 == "(" }),
+            let close = pair.lastIndex(where: { $0 == "）" || $0 == ")" }),
+            close == pair.index(before: pair.endIndex), open > pair.startIndex
+        {
+            let child = String(pair[..<open])
+            let parent = String(pair[pair.index(after: open)..<close])
+            if childParents.contains(parent), !child.hasPrefix("うち") {
+                if child == "その他" || child == "他" { return normalize(label: parent) }
+                return normalize(label: child)
+            }
+        }
         var text = label
         // 脚注・括弧書き（「（注）2」「（中国を除く）」「（うち米国）」）は成分に数えない。
         for pattern in [#"[（(][^）)]*[）)]"#, #"[※＊*]\s*[0-9０-９]*"#] {
