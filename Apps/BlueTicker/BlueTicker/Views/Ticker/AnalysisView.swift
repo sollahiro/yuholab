@@ -57,6 +57,7 @@ struct AnalysisView: View {
                     BusinessProfitSection(years: years, currency: currency)
                     BreakdownSections(model: breakdown)
                     CapitalEfficiencySection(years: years)
+                    PerShareSection(years: years, currency: currency)
                     CashAllocationSection(years: years, currency: currency)
                     ProductivitySection(years: years, currency: currency)
                     RelationsCard(code: code)
@@ -73,6 +74,7 @@ struct AnalysisView: View {
                     VStack(spacing: Theme.cardContentInset) {
                         BusinessProfitSection(years: years, currency: currency)
                         CapitalEfficiencySection(years: years)
+                        PerShareSection(years: years, currency: currency)
                         CashAllocationSection(years: years, currency: currency)
                     }
                 }
@@ -107,6 +109,17 @@ struct AnalysisView: View {
                             b.percentRow("純利益率") { $0.netMargin },
                             b.timesRow("総資産回転率") { $0.assetTurnover },
                             b.timesRow("財務レバレッジ") { $0.financialLeverage },
+                        ])
+                    b.mergedCard(
+                        PerShareSection(years: years, currency: currency),
+                        rows: [
+                            .init("EPS", unit: Format.currencyName(currency)) { year in
+                                year.eps.map { Format.groupedNumber($0, fractionDigits: 2) } ?? "—"
+                            },
+                            .init("発行済株式数", unit: "") { year in
+                                year.issuedShares.map { Format.sharesCount($0) } ?? "—"
+                            },
+                            b.percentRow("ROE") { $0.roe },
                         ])
                     b.mergedCard(
                         CashAllocationSection(years: years, currency: currency),
@@ -1119,6 +1132,192 @@ private struct BusinessProfitSection: View {
     private func priorYear(of year: FinancialsYear, in years: [FinancialsYear]) -> FinancialsYear? {
         guard let index = years.firstIndex(where: { $0.id == year.id }), index > 0 else { return nil }
         return years[index - 1]
+    }
+}
+
+// MARK: - 1株あたり利益と株数
+
+/// EPS（棒・左軸）と ROE（折れ線・右軸）を重ね、その下に発行済株式数の推移を出す。
+/// EPS の伸びが、利益の増加（ROE の上昇）によるのか、株数の減少（自社株消却）によるのかを見比べる。
+/// 発行済株式数は期末の発行済株式総数（自己株式の控除前）。期中平均株式数ではない。
+private struct PerShareSection: View {
+    var years: [FinancialsYear]
+    var currency: String?
+
+    private var labels: [String] { years.map { Format.fy($0.fyEnd) } }
+
+    var body: some View {
+        AnalysisCard(title: "1株あたり利益と株数") {
+            if years.contains(where: { $0.eps != nil }) {
+                AnalysisSubheading(text: "EPSとROE")
+                epsRoeChart
+                ChartLegend(items: [
+                    LegendItem(
+                        title: "EPS（左軸）", color: ChartStyle.primaryBar, shape: .bar,
+                        detail: years.last { $0.eps != nil }.flatMap { $0.eps }.map {
+                            Format.groupedNumber($0, fractionDigits: 2) + Format.currencyName(currency)
+                        }),
+                    LegendItem(
+                        title: "ROE（右軸）", color: Theme.growthTint, shape: .line,
+                        detail: years.last { $0.roe != nil }.map { Format.percent($0.roe, digits: 2) }),
+                ])
+            } else {
+                AnalysisNote(text: "EPS は未集計です。")
+            }
+            if years.contains(where: { $0.issuedShares != nil }) {
+                AnalysisSubheading(text: "発行済株式数（期末）")
+                sharesChart
+                AnalysisNote(text: "自己株式を控除する前の発行済株式総数です。期中平均株式数ではないため、EPS の増減と株数の増減は完全には対応しません。")
+            }
+        }
+    }
+
+    // MARK: EPS と ROE
+
+    private var epsTicks: [Double] {
+        let values = years.compactMap(\.eps)
+        return ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
+    }
+
+    private var roeTicks: [Double] {
+        let values = years.compactMap(\.roe)
+        return ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
+    }
+
+    /// ROE を左軸（EPS）の目盛りへ重ねる倍率。0 は共通。両軸の上端・下端がそろう倍率の小さい方を使い、はみ出しを防ぐ。
+    private var roeFactor: Double {
+        var ratios: [Double] = []
+        let epsUpper = epsTicks.max() ?? 0, epsLower = epsTicks.min() ?? 0
+        let roeUpper = roeTicks.max() ?? 0, roeLower = roeTicks.min() ?? 0
+        if epsUpper > 0, roeUpper > 0 { ratios.append(epsUpper / roeUpper) }
+        if epsLower < 0, roeLower < 0 { ratios.append(epsLower / roeLower) }
+        return ratios.min() ?? 1
+    }
+
+    private var epsDomain: ClosedRange<Double> {
+        let factor = roeFactor
+        let lower = min(epsTicks.min() ?? 0, (roeTicks.min() ?? 0) * factor)
+        let upper = max(epsTicks.max() ?? 0, (roeTicks.max() ?? 0) * factor)
+        let pad = (upper - lower) * 0.05
+        return (lower - (lower < 0 ? pad : 0))...(upper + pad)
+    }
+
+    private var epsRoeChart: some View {
+        let factor = roeFactor
+        let roePoints = ChartMath.linePoints(years) { $0.roe }
+        return Chart {
+            ForEach(years) { year in
+                if let eps = year.eps {
+                    let label = Format.fy(year.fyEnd)
+                    BarMark(x: .value("年度", label), y: .value("EPS", eps), width: .fixed(18))
+                        .foregroundStyle(eps < 0 ? Theme.negative : ChartStyle.primaryBar)
+                        .cornerRadius(3)
+                        .accessibilityLabel("\(label) EPS")
+                        .accessibilityValue(Format.groupedNumber(eps, fractionDigits: 2) + Format.currencyName(currency))
+                }
+            }
+            ForEach(roePoints) { point in
+                LineMark(
+                    x: .value("年度", point.label),
+                    y: .value("ROE", point.value * factor),
+                    series: .value("線", "roe-\(point.run)")
+                )
+                .foregroundStyle(Theme.growthTint)
+                .lineStyle(StrokeStyle(lineWidth: 2.5))
+                PointMark(x: .value("年度", point.label), y: .value("ROE", point.value * factor))
+                    .foregroundStyle(Theme.growthTint)
+                    .symbolSize(40)
+                    .accessibilityLabel("\(point.label) ROE")
+                    .accessibilityValue(Format.percent(point.value, digits: 2))
+            }
+            RuleMark(y: .value("zero", 0))
+                .foregroundStyle(ChartStyle.zeroLine)
+                .lineStyle(StrokeStyle(lineWidth: 0.5))
+        }
+        .chartXScale(domain: labels)
+        .chartYScale(domain: epsDomain)
+        .chartXAxis {
+            AxisMarks { _ in
+                AxisValueLabel()
+                    .font(.caption2)
+                    .foregroundStyle(Theme.textMuted)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: epsTicks) { value in
+                AxisGridLine(stroke: ChartStyle.grid)
+                    .foregroundStyle(ChartStyle.gridColor)
+                AxisValueLabel {
+                    if let number = value.as(Double.self) {
+                        Text(Format.groupedNumber(number))
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                }
+            }
+            AxisMarks(position: .trailing, values: roeTicks.map { $0 * factor }) { value in
+                AxisValueLabel {
+                    if let number = value.as(Double.self) {
+                        Text(Format.percent(factor == 0 ? 0 : number / factor, digits: 0))
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                }
+            }
+        }
+        .chartLegend(.hidden)
+        .frame(height: ChartStyle.height)
+    }
+
+    // MARK: 発行済株式数
+
+    private var sharesChart: some View {
+        let values = years.compactMap(\.issuedShares)
+        let lower = values.min() ?? 0
+        let upper = values.max() ?? 0
+        // 株数は 0 から始めると変化が見えないため、最小〜最大に余白を足した範囲で描く。
+        let pad = max((upper - lower) * 0.25, upper * 0.01)
+        let domain = max(lower - pad, 0)...(upper + pad)
+        return Chart {
+            ForEach(ChartMath.linePoints(years) { $0.issuedShares }) { point in
+                LineMark(
+                    x: .value("年度", point.label),
+                    y: .value("株数", point.value),
+                    series: .value("線", "shares-\(point.run)")
+                )
+                .foregroundStyle(ChartStyle.line)
+                .lineStyle(StrokeStyle(lineWidth: 2.5))
+                PointMark(x: .value("年度", point.label), y: .value("株数", point.value))
+                    .foregroundStyle(ChartStyle.line)
+                    .symbolSize(40)
+                    .accessibilityLabel("\(point.label) 発行済株式数")
+                    .accessibilityValue(Format.sharesCount(point.value))
+            }
+        }
+        .chartXScale(domain: labels)
+        .chartYScale(domain: domain)
+        .chartXAxis {
+            AxisMarks { _ in
+                AxisValueLabel()
+                    .font(.caption2)
+                    .foregroundStyle(Theme.textMuted)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine(stroke: ChartStyle.grid)
+                    .foregroundStyle(ChartStyle.gridColor)
+                AxisValueLabel {
+                    if let number = value.as(Double.self) {
+                        Text(Format.sharesCount(number))
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                }
+            }
+        }
+        .chartLegend(.hidden)
+        .frame(height: ChartStyle.height * 0.7)
     }
 }
 
