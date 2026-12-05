@@ -35,6 +35,12 @@ import Testing
         .init(name: "ゆうちょ銀行（国内基準・「リスク・アセット等の額」）", docID: "S100Y9G1", rwaYen: 640_728 * oku),
         // source: code=5838 fy_end=2026-03-31 doc_id=S100YGME page=0 field=bank.risk_weighted_assets
         .init(name: "楽天銀行（国内基準・百万円）", docID: "S100YGME", rwaYen: 3_503_366 * million),
+        // source: code=8381 fy_end=2026-03-31 doc_id=S100YBU8 page=0 field=bank.risk_weighted_assets
+        .init(name: "8381（単位は行の中・右端が増減）", docID: "S100YBU8", rwaYen: 3_192_816 * million),
+        // source: code=8308 fy_end=2026-03-31 doc_id=S100YDP3 page=0 field=bank.risk_weighted_assets
+        .init(name: "りそな（国内基準でも総所要は8%）", docID: "S100YDP3", rwaYen: 187_569 * oku),
+        // source: code=7186 fy_end=2026-03-31 doc_id=S100YA32 page=0 field=bank.risk_weighted_assets
+        .init(name: "7186（項目番号にピリオド無し・2列）", docID: "S100YA32", rwaYen: 89_908 * oku),
         // source: code=8559 fy_end=2026-03-31 doc_id=S100YF85 page=0 field=bank.risk_weighted_assets
         .init(name: "豊和銀行（国内基準・連結なし・2列）", docID: "S100YF85", rwaYen: 3_446 * oku),
     ]
