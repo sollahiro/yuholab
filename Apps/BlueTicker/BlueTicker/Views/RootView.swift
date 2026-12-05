@@ -7,7 +7,6 @@ struct RootView: View {
     @State private var tab = 0
     @State private var searchPath = NavigationPath()
     @State private var listPath = NavigationPath()
-    @State private var comparePath = NavigationPath()
     @State private var searchQuery = ""
     @State private var feedSession = FeedSession()
     /// 大画面（regular 幅）の状態。開閉・回転でサイズクラスが変わっても失わないよう、ここで持つ。
@@ -15,9 +14,6 @@ struct RootView: View {
     /// ツールバー・タブバーが側面にあるか（ウィンドウ全体の safe area の左右差で決める）。
     @State private var hasSideControls = false
     @Query(sort: \WatchedCompany.sortOrder) private var watched: [WatchedCompany]
-
-    /// 同業比較タブを出すか。一旦非公開にしている間は false。画面の実装は残してあるので、true に戻すだけで復活する。
-    private static let showsCompareTab = false
 
     var body: some View {
         TabView(selection: $tab) {
@@ -28,12 +24,6 @@ struct RootView: View {
             listTab
                 .tabItem { Label("リスト", systemImage: "list.bullet") }
                 .tag(1)
-
-            if Self.showsCompareTab {
-                compareTab
-                    .tabItem { Label("同業比較", systemImage: "chart.bar") }
-                    .tag(2)
-            }
         }
         .environment(\.hasSideControls, hasSideControls)
         .onGeometryChange(for: Bool.self) { SideControls.isPresent($0.safeAreaInsets) } action: { hasSideControls = $0 }
@@ -58,12 +48,10 @@ struct RootView: View {
                 // 古い経路を持ったまま作られ、あとから経路を差し替えて「戻る」が効かなくなる。
                 searchPath = NavigationPath()
                 listPath = NavigationPath()
-                comparePath = NavigationPath()
             } else {
                 large.prepareForCompact()
                 let search = large.compactCompany[0]
                 let list = large.compactCompany[1]
-                let group = large.compareGroup
                 // compact の NavigationStack が作られたあとで積む（作成と同じ更新で経路を入れると、
                 // path と画面の履歴がずれて戻れなくなることがある）。
                 Task { @MainActor in
@@ -71,7 +59,6 @@ struct RootView: View {
                     guard !isRegular else { return }
                     searchPath = Self.path(for: search)
                     listPath = Self.path(for: list)
-                    comparePath = NavigationPath([CompareRoute.group(group)])
                 }
             }
         }
@@ -122,34 +109,11 @@ struct RootView: View {
         }
     }
 
-    @ViewBuilder
-    private var compareTab: some View {
-        if isRegular {
-            RegularCompareView(model: large)
-        } else {
-            NavigationStack(path: $comparePath) {
-                CompareView()
-                    .readableWidth()
-                    .navigationDestination(for: CompareRoute.self) { route in
-                        switch route {
-                        case .group(let id):
-                            if let group = BenchmarkCatalog.group(id: id) {
-                                BenchmarkRankingView(group: group, path: $comparePath)
-                                    .readableWidth()
-                            }
-                        }
-                    }
-                    .navigationDestination(for: CompanyRef.self) { ticker($0, tab: 2) }
-            }
-            .toolbarTitleDisplayMode(.inline)
-        }
-    }
-
     private func ticker(_ company: CompanyRef, tab: Int) -> some View {
         TickerView(company: company)
             .readableWidth()
             .onAppear {
-                if tab < 2 { large.compactCompany[tab] = company }
+                large.compactCompany[tab] = company
             }
     }
 }
