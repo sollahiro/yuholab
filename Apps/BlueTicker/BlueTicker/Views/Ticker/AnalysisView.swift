@@ -146,7 +146,7 @@ struct AnalysisView: View {
             }
         }
         .scrollIndicators(.hidden)
-        // 引っ張って、この会社の分析を端末のキャッシュ（最長 6 時間）を捨てて取り直す。
+        // 引っ張って、この会社の分析を端末のキャッシュ（最長 6 時間）に頼らず取り直す（失敗したら古い表示のまま）。
         .refreshable { await refresh() }
     }
 

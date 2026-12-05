@@ -45,11 +45,11 @@ actor APIClient {
         )
     }
 
-    /// その会社の分析応答（財務・内訳・関係会社など）の端末キャッシュを捨てる。
-    /// 画面を引っ張る更新で呼び、次の取得はサーバーから取り直す。
+    /// その会社の分析応答（財務・内訳・関係会社など）の端末キャッシュを古い扱いにする。
+    /// 画面を引っ張る更新で呼び、次の取得はサーバーから取り直す。通信に失敗したときは古い応答のまま表示を続ける。
     func invalidateCompanyCache(code: String) async {
         // キーは URL のパスの `/` を `_` にした形（`..._v1_companies_4612_waterfall_geography_years=5`）。
-        await cache.removeAll(containing: "_v1_companies_\(code)_")
+        await cache.markStale(containing: "_v1_companies_\(code)_")
     }
 
     func clearHAPISConsumerToken() async {
