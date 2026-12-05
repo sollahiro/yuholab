@@ -25,7 +25,7 @@ let segmentTransitionsAllEnv = "BLT_SEGMENT_TRANSITIONS_ALL"
 /// 内訳取り込み（product_service/geography・決定論指標軸ともに上場全体。日経225は処理順の先頭寄せ）を取り込む。
 ///
 /// `targets` は実行する financials/breakdowns/statements/statement-notes/overviews/industry-kpis の集合
-/// （CLI: `--stages breakdowns` 等）。既定は relations と industry-kpis 以外。overviews は
+/// （CLI: `--stages breakdowns` 等）。既定は relations / overviews / industry-kpis 以外（明示指定だけ）。overviews は
 /// `OPENROUTER_OVERVIEW_API_KEY` 未設定時はスキップされる。
 /// 例えば有報セクション取り込みだけを先に流したいとき、重い financials の全件 drain を挟まずに済む。
 /// `codes` は financials/breakdowns の対象を明示的な証券コード集合に絞る（CLI: `--codes 7203,6758`）。

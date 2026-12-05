@@ -46,10 +46,10 @@ stage 系統ごとにプロセスを分け、1 プロセスに `--stages` を詰
 - `sync` を最初に回す。新着書類の台帳（`edinet_documents`）が無いと、他の stage の対象が決まらない。
 - `financials` は組立の最後。BPS / EPS を埋めるなら `statements` と `statement-notes`（`per_share_information,issued_shares_and_capital`）を先に回す。
 - `breakdowns` は時間がかかり、LLM（Jev）にも依存するので、他の stage と分けて回す。依存が無ければ別スロットでもよい。
-- `overviews` と `relations` は他 stage に依存しない。`--stages` 省略時の `ingest` には `relations` と `industry-kpis` は入らない（明示指定だけ）。`industry-kpis` は標準サイクルに載せない。
+- `overviews` と `relations` は他 stage に依存しない。`--stages` 省略時の `ingest` には `overviews`・`relations`・`industry-kpis` は入らない（明示指定だけ）。`industry-kpis` は標準サイクルに載せない。
 - 旧 PPE / のれん注記の stage と、後継の `breakdowns` の `fixed_assets` 軸は廃止済み。
 - `breakdowns` の `goodwill` は標準サイクルに載せない。`--axes` で名指ししたときだけ取り込む（格納済みの行の公開は変えない）。
-- 会社概要（`overviews`）と関係（`relations`）は iOS アプリが使う。定例では `sync` の直後に回し、後ろの長い stage の失敗に巻き込まれないようにする。
+- 会社概要（`overviews`）は一度入れたら固定とし、定例に載せない（2026-12 に生成モデルの廃止で既存の概要が失敗行に上書きされたため）。新規上場・再生成は `--stages overviews --codes ...` で手動。関係（`relations`）は iOS アプリが使う。定例では `sync` の直後に回し、後ろの長い stage の失敗に巻き込まれないようにする。
 - segment の年のつなぎ（`company_segment_transitions`）は、定期実行では直近 72 時間に segment の行が書かれた会社だけ書き直す（全社の payload を毎回読むと DB の転送量が大きい）。`--codes` / `--doc-ids` はその会社。つなぎの規則や判定の版を変えたとき、または 72 時間を超えて定期実行が止まったときは、手動で `BLT_SEGMENT_TRANSITIONS_ALL=1` を付けて `--stages breakdowns --axes segment` を 1 回回す。
 - 1 つでも失敗したらサイクルを止め、後ろの stage を続けない。
 
@@ -85,7 +85,7 @@ stage 系統ごとにプロセスを分け、1 プロセスに `--stages` を詰
 |---|---|
 | `BLT_INGEST_WRITE` | `1` のときだけ `DATABASE_URL="$BLT_NEON_WRITE_DATABASE_URL"` を束縛。WRITE URL 未設定なら停止 |
 | `BLT_EDINET_API_KEY` | 必須。未設定なら停止 |
-| `OPENROUTER_OVERVIEW_API_KEY` | overviews を回すなら必須（未設定ならその job を失敗させる。CLI 単体は skip するが、定例の overviews job は閉じる） |
+| `OPENROUTER_OVERVIEW_API_KEY` | overviews を手動で回すなら必須（未設定なら失敗させる。CLI 単体は skip する） |
 | `OPENROUTER_DECISION_API_KEY` | Jev（内訳の分類、relations の区分不定表）。未設定なら `needs_review` で残す（job は止めない）。`OpenRouter decisions HTTP 403` がログに続くときは、鍵の失効・残高・上限を確認する |
 | `BLT_R2_XBRL_BUCKET` / `BLT_R2_ACCOUNT_ID` / `BLT_R2_ACCESS_KEY_ID` / `BLT_R2_SECRET_ACCESS_KEY` | 生 XBRL の R2（正本）。4 つそろわないと R2 は無効（ローカル → EDINET の経路になる） |
 | `BLT_INGEST_LOCK_FILE` / `BLT_INGEST_LOCK_WAIT_SEC` | 排他ロックのファイル（既定 `/tmp/blt-ingest-<uid>.lock`）と待ち秒数（既定 0 = すぐ失敗） |
@@ -132,7 +132,7 @@ stage 系統ごとにプロセスを分け、1 プロセスに `--stages` を詰
 ## 異常時対応
 
 - `BLT_EDINET_API_KEY` / WRITE URL / バイナリ欠落 → 停止。ダミーキーで本番取得しない。
-- overviews で Overview キー欠落 → その job を失敗させる（黙って skip してサイクル成功にしない）。
+- overviews を手動で回すとき Overview キー欠落 → その job を失敗させる（黙って skip しない）。
 - DB 不安定で sync が中断 → 残りは次回。無理に全件リトライで書き込まない。
 - `needs_review`・異常欠測・訂正 130 → 自動で消さない。`.agents/rules/amendments.md` に従い手動。
 - DB 操作は 1 回 60 秒でタイムアウトし、`withDbRetry` が最大 5 回再試行する。全社・全件のループを 1 つの `withDbRetry` で包まない（会社数が多いと毎回タイムアウトし、再試行も先頭からやり直しになる）。会社 1 社・書類 1 件の単位で包む。`DB retry exhausted` が出たら、どの `label` かを見る。

@@ -52,7 +52,7 @@ public let companyOverviewMaxChars = 90
 public let companyOverviewMaxInputChars = 6000
 public let companyOverviewInputThinChars = 80
 public let companyOverviewMaxAttempts = 3
-public let companyOverviewDefaultModel = "google/gemini-2.5-flash"
+public let companyOverviewDefaultModel = "anthropic/claude-haiku-5.5"
 public let companyOverviewJSONSchemaName = "company_overview"
 /// Overview 用キー（機能名入り）。
 public let companyOverviewAPIKeyEnv = "OPENROUTER_OVERVIEW_API_KEY"
