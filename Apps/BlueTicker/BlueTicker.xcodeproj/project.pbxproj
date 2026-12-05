@@ -41,20 +41,14 @@
 		AA0000000000000000000089 /* RelationsCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000089 /* RelationsCard.swift */; };
 		AA0000000000000000000040 /* FeedRSS.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000040 /* FeedRSS.swift */; };
 		AA0000000000000000000041 /* FeedRSSStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000041 /* FeedRSSStore.swift */; };
-		AA0000000000000000000088 /* BenchmarkStaticStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000088 /* BenchmarkStaticStore.swift */; };
 		AA0000000000000000000042 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000042 /* InfoPlist.xcstrings */; };
 		AA0000000000000000000050 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000050 /* AppIcon.icon */; };
-		AA0000000000000000000084 /* BenchmarkDTOs.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000084 /* BenchmarkDTOs.swift */; };
-		AA0000000000000000000085 /* BenchmarkCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000085 /* BenchmarkCatalog.swift */; };
-		AA0000000000000000000086 /* CompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000086 /* CompareView.swift */; };
-		AA0000000000000000000087 /* BenchmarkRankingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000087 /* BenchmarkRankingView.swift */; };
 		AA0000000000000000000100 /* LargeScreenModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000100 /* LargeScreenModel.swift */; };
 		AA0000000000000000000101 /* CompanySearchPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000101 /* CompanySearchPanel.swift */; };
 		AA0000000000000000000102 /* RegularTickerPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000102 /* RegularTickerPane.swift */; };
 		AA0000000000000000000103 /* DualTickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000103 /* DualTickerView.swift */; };
 		AA0000000000000000000104 /* RegularHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000104 /* RegularHomeView.swift */; };
 		AA0000000000000000000105 /* RegularListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000105 /* RegularListView.swift */; };
-		AA0000000000000000000106 /* RegularCompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000106 /* RegularCompareView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -97,20 +91,14 @@
 		BB0000000000000000000089 /* RelationsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelationsCard.swift; sourceTree = "<group>"; };
 		BB0000000000000000000040 /* FeedRSS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedRSS.swift; sourceTree = "<group>"; };
 		BB0000000000000000000041 /* FeedRSSStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedRSSStore.swift; sourceTree = "<group>"; };
-		BB0000000000000000000088 /* BenchmarkStaticStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchmarkStaticStore.swift; sourceTree = "<group>"; };
 		BB0000000000000000000042 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		BB0000000000000000000050 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
-		BB0000000000000000000084 /* BenchmarkDTOs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchmarkDTOs.swift; sourceTree = "<group>"; };
-		BB0000000000000000000085 /* BenchmarkCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchmarkCatalog.swift; sourceTree = "<group>"; };
-		BB0000000000000000000086 /* CompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareView.swift; sourceTree = "<group>"; };
-		BB0000000000000000000087 /* BenchmarkRankingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchmarkRankingView.swift; sourceTree = "<group>"; };
 		BB0000000000000000000100 /* LargeScreenModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LargeScreenModel.swift; sourceTree = "<group>"; };
 		BB0000000000000000000101 /* CompanySearchPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanySearchPanel.swift; sourceTree = "<group>"; };
 		BB0000000000000000000102 /* RegularTickerPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegularTickerPane.swift; sourceTree = "<group>"; };
 		BB0000000000000000000103 /* DualTickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DualTickerView.swift; sourceTree = "<group>"; };
 		BB0000000000000000000104 /* RegularHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegularHomeView.swift; sourceTree = "<group>"; };
 		BB0000000000000000000105 /* RegularListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegularListView.swift; sourceTree = "<group>"; };
-		BB0000000000000000000106 /* RegularCompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegularCompareView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -170,11 +158,9 @@
 			children = (
 				BB0000000000000000000004 /* APIConfiguration.swift */,
 				BB0000000000000000000005 /* DTOs.swift */,
-				BB0000000000000000000084 /* BenchmarkDTOs.swift */,
 				BB0000000000000000000006 /* APIClient.swift */,
 				BB0000000000000000000024 /* ResponseCache.swift */,
 				BB0000000000000000000041 /* FeedRSSStore.swift */,
-				BB0000000000000000000088 /* BenchmarkStaticStore.swift */,
 			);
 			path = API;
 			sourceTree = "<group>";
@@ -208,9 +194,6 @@
 				BB0000000000000000000013 /* TopView.swift */,
 				BB0000000000000000000015 /* WatchlistView.swift */,
 				4CCED69A305EDAFE003CAB8E /* HistoryView.swift */,
-				BB0000000000000000000087 /* BenchmarkRankingView.swift */,
-				BB0000000000000000000086 /* CompareView.swift */,
-				BB0000000000000000000085 /* BenchmarkCatalog.swift */,
 			);
 			path = Explore;
 			sourceTree = "<group>";
@@ -278,7 +261,6 @@
 				BB0000000000000000000103 /* DualTickerView.swift */,
 				BB0000000000000000000104 /* RegularHomeView.swift */,
 				BB0000000000000000000105 /* RegularListView.swift */,
-				BB0000000000000000000106 /* RegularCompareView.swift */,
 			);
 			path = Large;
 			sourceTree = "<group>";
@@ -386,20 +368,14 @@
 				AA0000000000000000000082 /* BreakdownBuilder.swift in Sources */,
 				AA0000000000000000000083 /* BreakdownCards.swift in Sources */,
 				AA0000000000000000000089 /* RelationsCard.swift in Sources */,
-				AA0000000000000000000087 /* BenchmarkRankingView.swift in Sources */,
-				AA0000000000000000000086 /* CompareView.swift in Sources */,
-				AA0000000000000000000085 /* BenchmarkCatalog.swift in Sources */,
-				AA0000000000000000000084 /* BenchmarkDTOs.swift in Sources */,
 				AA0000000000000000000040 /* FeedRSS.swift in Sources */,
 				AA0000000000000000000041 /* FeedRSSStore.swift in Sources */,
-				AA0000000000000000000088 /* BenchmarkStaticStore.swift in Sources */,
 				AA0000000000000000000100 /* LargeScreenModel.swift in Sources */,
 				AA0000000000000000000101 /* CompanySearchPanel.swift in Sources */,
 				AA0000000000000000000102 /* RegularTickerPane.swift in Sources */,
 				AA0000000000000000000103 /* DualTickerView.swift in Sources */,
 				AA0000000000000000000104 /* RegularHomeView.swift in Sources */,
 				AA0000000000000000000105 /* RegularListView.swift in Sources */,
-				AA0000000000000000000106 /* RegularCompareView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -36,11 +36,6 @@ final class LargeScreenModel {
     var home = Pane()
     var list = Pane()
 
-    /// 同業比較。選択中の業種・指標とピン留めした銘柄コード。
-    var compareGroup: String = BenchmarkCatalog.groups.first?.id ?? ""
-    var compareMetric: String = ""
-    var pinned: [String] = []
-
     /// compact で最後に開いていた銘柄（タブ番号 → 銘柄）。開く（compact → regular）ときに右ペインへ引き継ぐ。
     var compactCompany: [Int: CompanyRef] = [:]
 
