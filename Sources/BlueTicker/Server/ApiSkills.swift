@@ -233,8 +233,10 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 通貨は years[].currency（ISO 4217。外貨建て開示の会社は USD など）。percent は %（1 = 1%）、
                 percentage_points は % ポイント、times は倍、days は日、currency_per_share は1株当たり、shares は株、persons は人です。
                 トップの currency は全年度が同じ通貨のときだけ値があり、混在すると null です。
-                銀行業は有利子負債に預金を含めないため、net_cash / net_de / roic / nopat_margin /
+                銀行業は有利子負債に預金を含めないため、net_cash / net_de / nopat_margin /
                 invested_capital_turnover は null です（interest_bearing_debt は返します）。
+                銀行業の roic は ROIC ではなく RORA（親会社株主に帰属する当期純利益 ÷ 期末リスク・アセット、%）です。
+                リスク・アセットを有報から読めない年は null です。
                 営業利益行の無い銀行業は operating_profit が業務純益（業務粗利益 − 営業経費、op_label「業務純益」）、
                 sga が営業経費（sga_label「営業経費」）です。営業経費が無い場合は operating_profit / sga とも null です。
                 sga_label は販管費行が「販売費及び一般管理費」以外のときだけ入ります（例: 供給販売費及び一般管理費、一般管理費）。
@@ -293,8 +295,9 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 percentage_points は % ポイント、times は倍、days は日、currency_per_share は1株当たり、shares は株、persons は人です。
                 トップの currency は全年度が同じ通貨のときだけ値があり、混在すると null です。
                 要因（*_impact / *_effect）は和が親の前年差に一致する向きの符号です（買掛金・DPO・有利子負債は前期 − 当期）。
-                銀行業・証券・保険は net_cash / net_de / roic / nopat_margin / invested_capital_turnover と、
+                銀行業・証券・保険は net_cash / net_de / nopat_margin / invested_capital_turnover と、
                 ネットキャッシュ前年差（net_cash_change / debt_change_impact）と、資金配分の cf_debt_change / cf_dividends_parent / cf_buyback / cf_other_financing が null です。
+                roic は証券・保険で null、銀行業では RORA です。
                 米国基準の証券・保険は、資金配分のうち cf_debt_change / cf_dividends_parent / cf_buyback / cf_other_financing が null です。ROE・ROIC の前年差の要因分解は持ちません。
                 銀行業の事業利益は業務純益（= operating_profit）で、同じ3項目に 経常収益差 / 業務粗利益率（業務粗利益 ÷ 経常収益）差 /
                 営業経費差 が入り、和が前年差に一致します。両期の経常収益・業務粗利益・営業経費が揃わない年は前年差が null です。

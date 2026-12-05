@@ -47,6 +47,8 @@ struct AnalysisView: View {
 
     private func content(_ response: FinancialsResponse) -> some View {
         let years = Format.chronological(response.years)
+        // 銀行は API の `roic` が RORA（当期純利益 ÷ 期末リスク・アセット）。キーは同じでラベルだけ変える。
+        let ratioName = response.sector == "銀行業" ? "RORA" : "ROIC"
         let currency = response.currency ?? Format.latestYear(response.years)?.currency
         return ScrollView {
             switch layout {
@@ -56,7 +58,7 @@ struct AnalysisView: View {
                     PerformanceSection(years: years, currency: currency)
                     BusinessProfitSection(years: years, currency: currency)
                     BreakdownSections(model: breakdown)
-                    ManagementEfficiencySection(years: years, currency: currency)
+                    ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
                     CashAllocationSection(years: years, currency: currency)
                     ProductivitySection(years: years, currency: currency)
                     RelationsCard(code: code)
@@ -72,7 +74,7 @@ struct AnalysisView: View {
                     }
                     VStack(spacing: Theme.cardContentInset) {
                         BusinessProfitSection(years: years, currency: currency)
-                        ManagementEfficiencySection(years: years, currency: currency)
+                        ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
                             CashAllocationSection(years: years, currency: currency)
                     }
                 }
@@ -100,10 +102,10 @@ struct AnalysisView: View {
                         ])
                     BreakdownSections(model: breakdown)
                     b.mergedCard(
-                        ManagementEfficiencySection(years: years, currency: currency),
+                        ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName),
                         rows: [
                             b.percentRow("ROE") { $0.roe },
-                            b.percentRow("ROIC") { $0.roic },
+                            b.percentRow(ratioName) { $0.roic },
                             .init("EPS", unit: Format.currencyName(currency)) { year in
                                 year.eps.map { Format.groupedNumber($0, fractionDigits: 2) } ?? "—"
                             },
@@ -1286,16 +1288,18 @@ private struct PerShareCharts: View {
 private struct ManagementEfficiencySection: View {
     var years: [FinancialsYear]
     var currency: String?
+    /// 銀行は「RORA」、それ以外は「ROIC」（API キーはどちらも `roic`）。
+    var ratioName: String = "ROIC"
 
     var body: some View {
         AnalysisCard(title: "経営効率") {
-            AnalysisSubheading(text: "ROE・ROICの推移")
+            AnalysisSubheading(text: "ROE・\(ratioName)の推移")
             if years.contains(where: { $0.roic != nil || $0.roe != nil }) {
                 ratioChart
                 ChartLegend(items: RatioSeries.allCases.map { series -> LegendItem in
                     let latest = years.last { series.value($0) != nil }
                     return LegendItem(
-                        title: series.title,
+                        title: series.title(ratioName),
                         color: series.color,
                         shape: .line,
                         detail: latest.map { "\(Format.percent(series.value($0), digits: 2))（\(Format.fy($0.fyEnd))）" }
@@ -1312,10 +1316,10 @@ private struct ManagementEfficiencySection: View {
 
         var id: String { rawValue }
 
-        var title: String {
+        func title(_ ratioName: String) -> String {
             switch self {
             case .roe: "ROE"
-            case .roic: "ROIC"
+            case .roic: ratioName
             }
         }
 
@@ -1349,7 +1353,7 @@ private struct ManagementEfficiencySection: View {
                     PointMark(x: .value("年度", point.label), y: .value("比率", point.value))
                         .foregroundStyle(series.color)
                         .symbolSize(40)
-                        .accessibilityLabel("\(point.label) \(series.title)")
+                        .accessibilityLabel("\(point.label) \(series.title(ratioName))")
                         .accessibilityValue(Format.percent(point.value, digits: 2))
                 }
             }

@@ -263,6 +263,14 @@ struct IndividualAnalyzer {
             to: &calc, raw: raw,
             isBank: ibd.isBank || Xbrl.isFinancialEdinetIndustry(edinetIndustry))
 
+        // 銀行だけ、`roic` の枠に RORA（親会社株主に帰属する当期純利益 ÷ 期末リスク・アセット）を入れる。
+        // 証券・保険は RWA が定義できないので null のまま（Maintainer 判断 2026-12-06）。
+        if ibd.isBank || edinetIndustry == Xbrl.bankEdinetIndustry {
+            calc.roic = Self.rora(
+                netProfitMillion: raw.np,
+                riskWeightedAssetsYen: BankRiskWeightedAssets.resolve(xbrlDir: xbrlDir))
+        }
+
         let period = formatFinancialPeriod(fyEnd: fyEnd, perType: raw.curPerType ?? "FY")
 
         return YearEntry(
@@ -328,6 +336,12 @@ func individualCacheIsReusable(_ cached: [String: Any]?, cacheVersion: String, r
 }
 
 extension IndividualAnalyzer {
+    /// RORA（％）。`netProfitMillion` は百万円、`riskWeightedAssetsYen` は円。どちらかが無い、または RWA が 0 以下なら nil。
+    static func rora(netProfitMillion: Double?, riskWeightedAssetsYen: Double?) -> Double? {
+        guard let np = netProfitMillion, let rwa = riskWeightedAssetsYen, rwa > 0 else { return nil }
+        return np / (rwa / millionYen) * percent
+    }
+
     /// 有利子負債ベースの比率（net_cash / net_de / roic / nopat_margin / invested_capital_turnover）を埋める。
     ///
     /// 銀行業（`InterestBearingDebtBreakdown.inputs` の `isBank` = 預金の銀行マーカータグあり、または
