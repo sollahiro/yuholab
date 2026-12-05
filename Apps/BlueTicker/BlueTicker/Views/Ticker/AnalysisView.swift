@@ -115,23 +115,9 @@ struct AnalysisView: View {
                         CashAllocationSection(years: years, currency: currency),
                         rows: [
                             b.amountRow("フリーCF") { $0.cfc },
-                            b.amountRow("借入の増減") { $0.cfDebtChange },
-                            b.amountRow("配当") { $0.cfDividendsParent },
-                            b.amountRow("自己株式取得") { $0.cfBuyback },
                             b.amountRow("現金の増減") { $0.cfCashChange },
                             b.amountRow("ネットキャッシュ") { $0.netCash },
-                        ],
-                        tableExtra: {
-                            // 借入・配当・自己株式取得の推移は、表の側（右）に置く。
-                            if years.contains(where: { $0.cfDebtChange != nil || $0.cfDividendsParent != nil || $0.cfBuyback != nil }) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text("借入・配当・自己株式取得の推移")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Theme.text)
-                                    FinancingTrendChart(years: years, currency: currency)
-                                }
-                            }
-                        })
+                        ])
                     b.mergedCard(
                         ProductivitySection(years: years, currency: currency),
                         rows: [
@@ -198,7 +184,6 @@ private struct FullCardBuilder {
             .frame(maxWidth: .infinity)
         }
         .environment(\.analysisCardChrome, false)
-        .environment(\.analysisWide, true)
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .bltCardSurface()
@@ -296,17 +281,7 @@ private struct AnalysisCardChromeKey: EnvironmentKey {
     static let defaultValue = true
 }
 
-private struct AnalysisWideKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
 extension EnvironmentValues {
-    /// 全画面（広い）表示。資金配分に、財務CF の内訳（借入・配当・自己株式取得）の推移を足す。
-    fileprivate var analysisWide: Bool {
-        get { self[AnalysisWideKey.self] }
-        set { self[AnalysisWideKey.self] = newValue }
-    }
-
     /// `false` のとき、分析カードの余白と背景を付けない（グラフと表を 1 枚のカードにまとめる全画面表示用）。
     fileprivate var analysisCardChrome: Bool {
         get { self[AnalysisCardChromeKey.self] }
@@ -503,8 +478,6 @@ private struct PerformanceSection: View {
                 if let salesUnit = salesScale?.unit {
                     AnalysisNote(text: "左軸は売上高（\(salesUnit)）、右軸は純利益（\(netScale?.unit ?? salesUnit)）です。")
                 }
-            } else {
-                AnalysisNote(text: "業績は未集計です。")
             }
         }
     }
@@ -729,8 +702,6 @@ private struct BusinessProfitSection: View {
                         LegendItem(title: "マイナス要因", color: Theme.negative, shape: .bar),
                     ])
                 }
-            } else {
-                AnalysisNote(text: "事業利益は未算出です。")
             }
             AnalysisNote(text: "事業利益は売上総利益 − 販管費です。開示されている営業利益と一致しない場合がございます。")
         }
@@ -1151,8 +1122,6 @@ private struct PerShareCharts: View {
                         title: "ROE（右軸）", color: Theme.growthTint, shape: .line,
                         detail: years.last { $0.roe != nil }.map { Format.percent($0.roe, digits: 2) }),
                 ])
-            } else {
-                AnalysisNote(text: "EPS は未集計です。")
             }
             if years.contains(where: { $0.issuedShares != nil }) {
                 AnalysisSubheading(text: "発行済株式数（期末）")
@@ -1332,8 +1301,6 @@ private struct ManagementEfficiencySection: View {
                         detail: latest.map { "\(Format.percent(series.value($0), digits: 2))（\(Format.fy($0.fyEnd))）" }
                     )
                 })
-            } else {
-                AnalysisNote(text: "ROIC・ROE は未算出です。")
             }
             PerShareCharts(years: years, currency: currency)
         }
@@ -1437,13 +1404,6 @@ private struct ProductivitySection: View {
                 if let scale {
                     AnalysisNote(text: "右軸の単位は\(scale.unit)です。")
                 }
-                if !hasEmployees {
-                    AnalysisNote(text: "従業員数は未集計です。")
-                } else if !hasSalesPerEmployee {
-                    AnalysisNote(text: "従業員あたりの売上高は未算出です。")
-                }
-            } else {
-                AnalysisNote(text: "従業員数は未集計です。")
             }
         }
     }
@@ -1558,62 +1518,6 @@ private struct ProductivitySection: View {
 
 /// フリーCF から現金増減までのウォーターフォールと、現金残高の増減（期末の現金の棒・正味現金の折れ線）。
 /// 値は CF の符号（収入が正、支出が負）。換算差額とその他の現金増減は「その他」にまとめる。
-/// 財務 CF の内訳（借入の増減・配当・自己株式取得）を年ごとに並べた棒グラフ。
-private struct FinancingTrendChart: View {
-    var years: [FinancialsYear]
-    var currency: String?
-
-    private struct Point: Identifiable {
-        var year: String
-        var series: String
-        var value: Double
-        var id: String { year + series }
-    }
-
-    private static let series: [(name: String, color: Color)] = [
-        ("借入の増減", ChartStyle.line),
-        ("配当", Theme.negative),
-        ("自己株式取得", Theme.growthTint),
-    ]
-
-    private var scale: Format.YenScale? {
-        Format.commonScale(
-            for: years.flatMap { [$0.cfDebtChange, $0.cfDividendsParent, $0.cfBuyback] }, currency: currency)
-    }
-
-    private var points: [Point] {
-        guard let scale else { return [] }
-        return years.flatMap { year -> [Point] in
-            let label = Format.fy(year.fyEnd)
-            return [
-                year.cfDebtChange.map { Point(year: label, series: "借入の増減", value: $0 / scale.divisor) },
-                year.cfDividendsParent.map { Point(year: label, series: "配当", value: $0 / scale.divisor) },
-                year.cfBuyback.map { Point(year: label, series: "自己株式取得", value: $0 / scale.divisor) },
-            ].compactMap { $0 }
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Chart(points) { point in
-                BarMark(
-                    x: .value("年", point.year),
-                    y: .value("金額", point.value)
-                )
-                .position(by: .value("項目", point.series))
-                .foregroundStyle(by: .value("項目", point.series))
-            }
-            .chartForegroundStyleScale(domain: Self.series.map(\.name), range: Self.series.map(\.color))
-            .chartLegend(.hidden)
-            .frame(height: 150)
-            ChartLegend(items: Self.series.map { LegendItem(title: $0.name, color: $0.color, shape: .bar) })
-            if let scale {
-                AnalysisNote(text: "単位は\(scale.unit)です。")
-            }
-        }
-    }
-}
-
 private struct CashAllocationSection: View {
     var years: [FinancialsYear]
     var currency: String?
@@ -1626,8 +1530,6 @@ private struct CashAllocationSection: View {
                     LegendItem(title: "フリーCF", color: ChartStyle.primaryBar, shape: .bar),
                     LegendItem(title: "ネットキャッシュ", color: ChartStyle.line, shape: .bar),
                 ])
-            } else {
-                AnalysisNote(text: "ネットキャッシュ・フリーCFは未集計です。")
             }
         }
     }
