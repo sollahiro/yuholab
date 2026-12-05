@@ -118,6 +118,13 @@ func runOverviewIngest(
                 "銘柄 Overview 取り込み失敗: docID=\(cand.docID) code=\(cand.code)")
             continue
         case .generated(let draft, let sourceText):
+            // 生成失敗（モデル廃止・API 障害など）の行で、すでにある正常な概要を上書きしない。
+            if !draft.ok, let row = existing, row.payload.ok, row.payload.applicable {
+                failed += 1
+                logger?.warning(
+                    "銘柄 Overview 生成失敗のため既存を残す: docID=\(cand.docID) code=\(cand.code)")
+                continue
+            }
             try await withDbRetry(
                 logger: logger, context: "code=\(cand.code)", onRetry: { unhealthyRetries += 1 }
             ) {

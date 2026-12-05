@@ -11,13 +11,13 @@
 //                     [--codes 7203,6758] [--doc-ids S100W0S7]
 //                     [--note-types per_share_information,property_plant_equipment_schedule,...]
 //                     [--axes capex,goodwill]
-//                                                            対象を DB へ取り込み（--stages で選択、既定は relations と industry-kpis 以外の全て）。
+//                                                            対象を DB へ取り込み（--stages で選択、既定は relations / overviews / industry-kpis 以外の全て）。
 //                                                            breakdowns: product_service/geography は上場全体（--limit 適用）、
 //                                                            employees 等の決定論指標軸も上場全体
 //                                                            （1ジョブ 30。日経225は処理順の優先のみ）。
 //                                                            statements は上場全体（日経225は処理順の優先のみ）。
 //                                                            statement-notes も上場全体（日経225は処理順の優先のみ）。
-//                                                            overviews は OPENROUTER_OVERVIEW_API_KEY 未設定時は
+//                                                            overviews は定期に載せず --stages overviews の明示指定だけ。OPENROUTER_OVERVIEW_API_KEY 未設定時は
 //                                                            スキップされる。上場全体・最新有報1件（日経225は処理順）。
 //                                                            --codes で対象を証券コード集合に絞り、--limit を無視して全件処理する。
 //                                                            --doc-ids は原本有報(120)の doc_id 単位（会社-FY）。

@@ -13,9 +13,11 @@ struct IngestTargetTests {
     func nilSelectsAll() {
         #expect(
             parseIngestTargets(nil)
-                == Set(IngestTarget.allCases).subtracting([.relations, .industryKpis]))
+                == Set(IngestTarget.allCases).subtracting([.relations, .industryKpis, .overviews]))
         #expect(parseIngestTargets(nil)?.contains(.relations) == false)
         #expect(parseIngestTargets(nil)?.contains(.industryKpis) == false)
+        #expect(parseIngestTargets(nil)?.contains(.overviews) == false)
+        #expect(parseIngestTargets("overviews") == [.overviews])
     }
 
     @Test("単一対象を選択")
