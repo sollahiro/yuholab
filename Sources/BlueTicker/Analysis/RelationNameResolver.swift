@@ -43,6 +43,17 @@ public enum RelationNameNormalizer {
         return s
     }
 
+    /// 語尾の「ホールディングス」と「グループ」を入れ替えた照合用名。語尾がどちらでもなければ nil。
+    /// 提出者名が改称された会社（三井住友トラスト・ホールディングス → 三井住友トラスト・グループ）で、
+    /// 相手先の古い表記を結ぶ。社名ごとの対応は持たない。
+    static func holdingsGroupAlternate(_ norm: String) -> String? {
+        for (from, to) in [("ホールディングス", "グループ"), ("グループ", "ホールディングス")] where norm.hasSuffix(from) {
+            let stem = norm.dropLast(from.count)
+            return stem.isEmpty ? nil : stem + to
+        }
+        return nil
+    }
+
     private static func trimmed(_ s: String) -> String {
         s.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",.、。")))
     }
@@ -110,7 +121,7 @@ public enum RelationNameNormalizer {
 }
 
 /// 正規化・解決規則の版。規則を変えたら上げる（全行の `resolver_key` がずれ、name_norm を作り直して解き直される）。
-public let relationNameResolverVersion = "resolver-v4"
+public let relationNameResolverVersion = "resolver-v5"
 
 /// EDINET 提出者名の照合索引（正規化した名前 → 提出者）。
 public struct RelationNameDirectory: Sendable {
@@ -167,7 +178,12 @@ public enum RelationNameResolver {
     ) -> RelationNameResolution {
         guard !nameNorm.isEmpty else { return unresolved }
         var unlistedEdinetMatch = false
-        let jaEntries = directory.byName[nameNorm] ?? []
+        var jaEntries = directory.byName[nameNorm] ?? []
+        // 持株会社の改称（「…ホールディングス」↔「…グループ」）。有報の古い表記が提出者名と一致しないときだけ、
+        // 語尾を入れ替えて引く（一致した名前を優先し、入れ替えは名前の一致がないときの救済）。
+        if jaEntries.isEmpty, let alternate = RelationNameNormalizer.holdingsGroupAlternate(nameNorm) {
+            jaEntries = directory.byName[alternate] ?? []
+        }
         if !jaEntries.isEmpty {
             switch listedCandidates(jaEntries, ownCode: ownCode) {
             case .one(let code):
