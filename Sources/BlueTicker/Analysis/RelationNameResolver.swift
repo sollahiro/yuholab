@@ -121,7 +121,7 @@ public enum RelationNameNormalizer {
 }
 
 /// 正規化・解決規則の版。規則を変えたら上げる（全行の `resolver_key` がずれ、name_norm を作り直して解き直される）。
-public let relationNameResolverVersion = "resolver-v5"
+public let relationNameResolverVersion = "resolver-v4"
 
 /// EDINET 提出者名の照合索引（正規化した名前 → 提出者）。
 public struct RelationNameDirectory: Sendable {
