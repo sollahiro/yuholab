@@ -83,18 +83,24 @@ actor ResponseCache {
         try? FileManager.default.removeItem(at: fileURL(for: key))
     }
 
-    /// キー（`key(for:)` の形）に `fragment` を含む応答を、メモリとディスクから消す。
-    /// 会社ごとの手動更新で、その会社の応答だけを取り直させるために使う。
-    func removeAll(containing fragment: String) {
-        for key in memory.keys where key.contains(fragment) {
-            memory.removeValue(forKey: key)
-            order.removeAll { $0 == key }
+    /// キー（`key(for:)` の形）に `fragment` を含む応答を「古い」扱いにする（消さない）。
+    /// 会社ごとの手動更新で、その会社の応答を取り直させるために使う。TTL は切れるので次の取得は通信するが、
+    /// 通信に失敗したときは、消さずに残した応答を（`staleFallbackLimit` まで）返せる。
+    func markStale(containing fragment: String) {
+        let staleDate = Date().addingTimeInterval(-(Self.analysisTTL + 1))
+        for (key, record) in memory where key.contains(fragment) && record.savedAt > staleDate {
+            memory[key] = ResponseCacheRecord(savedAt: staleDate, data: record.data)
         }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
         for name in names where name.hasSuffix(".json") {
             let key = String(name.dropLast(".json".count))
             guard key.contains(fragment) else { continue }
-            try? FileManager.default.removeItem(at: fileURL(for: key))
+            let url = fileURL(for: key)
+            guard let raw = try? Data(contentsOf: url),
+                let record = try? fileDecoder.decode(ResponseCacheRecord.self, from: raw),
+                record.savedAt > staleDate
+            else { continue }
+            persist(key: key, record: ResponseCacheRecord(savedAt: staleDate, data: record.data))
         }
     }
 
