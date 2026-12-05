@@ -17,7 +17,7 @@ struct BreakdownSections: View {
             }
             if let region = model?.region {
                 RegionCard(model: region)
-            } else if let reason = model?.regionOmission, reason != "unavailable" {
+            } else if let reason = model?.regionOmission {
                 RegionOmittedCard(reason: reason)
             }
         }
@@ -221,6 +221,8 @@ private struct RegionOmittedCard: View {
 
     private var note: String {
         switch reason {
+        case "unavailable":
+            return "地域別売上高は未取得です。"
         case "same_as_segment":
             return "有価証券報告書では、地域ごとの情報はセグメント情報と同じとして省略されています。セグメント別売上高をご覧ください。"
         case "domestic_dominant_90pct":
@@ -236,6 +238,7 @@ private struct RegionOmittedCard: View {
 
     private var headline: String {
         switch reason {
+        case "unavailable": return "未取得"
         case "same_as_segment": return "セグメント情報に同じ"
         default: return "地域別の開示なし"
         }
