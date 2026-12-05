@@ -48,12 +48,20 @@ import Testing
         #expect(rwa(html) == Double(50_000 * 100_000_000))
     }
 
-    @Test func failClosedWhenRequiredCapitalDoesNotMatchBasis() {
-        // 総所要自己資本額 ÷ RWA が基準の 8% からずれる（読み違い）は nil。
+    @Test func failClosedWhenRequiredCapitalDoesNotMatchEightOrFourPercent() {
+        // 総所要自己資本額 ÷ RWA が 8% でも 4% でもない（読み違い）は nil。
         let html = """
             <p>連結自己資本比率（国際統一基準） （単位：億円、％） ７．リスク・アセットの額 77,808 ８．連結総所要自己資本額 9,999</p>
             """
         #expect(rwa(html) == nil)
+    }
+
+    @Test func domesticStandardBanksThatShowEightPercentAreAccepted() {
+        // りそな S100YDP3 / FFG S100YFNB: 国内基準でも総所要自己資本額は RWA × 8%。
+        let html = """
+            <p>連結自己資本比率(国内基準) (単位：億円、％) ３．リスク・アセットの額 187,569 ４．連結総所要自己資本額 15,005</p>
+            """
+        #expect(rwa(html) == Double(187_569 * 100_000_000))
     }
 
     @Test func nilWhenNoCapitalAdequacyTable() {
@@ -67,5 +75,40 @@ import Testing
         #expect(IndividualAnalyzer.rora(netProfitMillion: nil, riskWeightedAssetsYen: 1e12) == nil)
         #expect(IndividualAnalyzer.rora(netProfitMillion: 1, riskWeightedAssetsYen: nil) == nil)
         #expect(IndividualAnalyzer.rora(netProfitMillion: 1, riskWeightedAssetsYen: 0) == nil)
+    }
+}
+
+extension BankRiskWeightedAssetsTests {
+    @Test func itemNumbersWithoutPeriodAndNoMiddleDotLabel() {
+        // 十六FG S100YA32 型: 項目番号が「３」「４」（ピリオド無し）。2 列。
+        let html = """
+            <p>連結自己資本比率(国内基準) (単位：億円、％) 2025年３月31日 2026年３月31日 １ 連結自己資本比率 (２/３) 11.23 11.53 \
+            ２ 連結における自己資本の額 3,616 3,782 ３ リスク・アセットの額 32,185 32,793 ４ 連結総所要自己資本額 1,287 1,311</p>
+            """
+        #expect(rwa(html) == Double(32_793 * 100_000_000))
+        // 「リスクアセット」（中黒なし）の表記。
+        let html2 = """
+            <p>連結自己資本比率（国内基準） （単位：億円、％） ３．リスクアセットの額 10,216 ４．連結総所要自己資本額 408</p>
+            """
+        #expect(rwa(html2) == Double(10_216 * 100_000_000))
+    }
+
+    @Test func unitInRowAndDifferenceColumn() {
+        // 山陰合同（8381）S100YBU8 型: 単位は行の中の「百万円」、右端は「増減」。当期はその 1 つ手前。
+        let html = """
+            <p>連結自己資本比率(国内基準) 2025年3月31日 2026年3月31日 増減 １ 連結自己資本比率 (２／３) ％ 11.54 11.85 0.31 \
+            ２ 連結における自己資本の額 百万円 371,304 378,651 7,347 ３ リスク・アセット等の額 百万円 3,217,084 3,192,816 △24,268 \
+            ４ 連結総所要自己資本額 百万円 128,683 127,712 △971</p>
+            """
+        #expect(rwa(html) == Double(3_192_816 * 1_000_000))
+    }
+
+    @Test func unitInColumnHeaderWithoutParenthesizedUnit() {
+        // 「金額（億円）」だけで「(単位：…)」が無い見出し。
+        let html = """
+            <p>連結自己資本比率(国内基準) 2026年３月31日 金額（億円） １ 連結自己資本比率 （２／３）（％） 9.18 \
+            ２ 連結における自己資本の額 318 ３ リスク・アセットの額 3,471 ４ 連結総所要自己資本額 138</p>
+            """
+        #expect(rwa(html) == Double(3_471 * 100_000_000))
     }
 }
