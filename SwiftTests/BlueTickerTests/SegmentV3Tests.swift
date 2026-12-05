@@ -643,6 +643,30 @@ import Testing
                 == 336_717_000_000)
     }
 
+    /// 8002 型: Revenue2IFRS のみ。セグメント + 消去行(-0.10%) = 連結。消去が連結の 1% 以下なので外部顧客として採る。
+    @Test func smallEliminationRowIsStillExternal() throws {
+        let facts = [
+            fact("Revenue2IFRS", "AReportableSegmentMember", 6_000),
+            fact("Revenue2IFRS", "BReportableSegmentMember", 4_006),
+            fact("Revenue2IFRS", "ReconcilingItemsMember", -10),
+            fact("Revenue2IFRS", nil, 9_996),
+        ]
+        let resolved = try #require(
+            SegmentExternalSales.resolve(facts: facts, consolidatedSales: 9_996))
+        #expect(resolved.salesBasis == segmentSalesBasisExternal)
+    }
+
+    /// 消去行が連結値の 1% を超える（4293 型 4.1%）ときは採らない。
+    @Test func largeEliminationRowIsNotExternal() {
+        let facts = [
+            fact("Revenue2IFRS", "AReportableSegmentMember", 6_000),
+            fact("Revenue2IFRS", "BReportableSegmentMember", 4_400),
+            fact("Revenue2IFRS", "ReconcilingItemsMember", -400),
+            fact("Revenue2IFRS", nil, 10_000),
+        ]
+        #expect(SegmentExternalSales.resolve(facts: facts, consolidatedSales: 10_000) == nil)
+    }
+
     /// RevenueIFRS のセグメント和が連結に届かない（セグメント間を含む計）ときは external_sales にしない。
     @Test func revenueIFRSWithIntersegmentIsNotExternal() {
         let facts = [
