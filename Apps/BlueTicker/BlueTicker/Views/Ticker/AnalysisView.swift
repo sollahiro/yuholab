@@ -1,7 +1,7 @@
 import Charts
 import SwiftUI
 
-/// 銘柄の分析結果。業績・収益構造・セグメント・地域・資本効率・資金配分・労働生産性を縦に並べ、スクロールで見る。
+/// 銘柄の分析結果。業績・収益構造・セグメント・地域・経営効率・資金配分・労働生産性を縦に並べ、スクロールで見る。
 /// 入力は Waterfall（`/waterfall`）。Summary の水準値に前年差を足した上位集合なので 1 本で足りる。
 /// 分析カードの並べ方。`.single` が現行（縦 1 列）。大画面だけ他を使う。
 enum AnalysisLayout {
@@ -56,7 +56,7 @@ struct AnalysisView: View {
                     PerformanceSection(years: years, currency: currency)
                     BusinessProfitSection(years: years, currency: currency)
                     BreakdownSections(model: breakdown)
-                    CapitalEfficiencySection(years: years)
+                    ManagementEfficiencySection(years: years, currency: currency)
                     CashAllocationSection(years: years, currency: currency)
                     ProductivitySection(years: years, currency: currency)
                     RelationsCard(code: code)
@@ -72,8 +72,8 @@ struct AnalysisView: View {
                     }
                     VStack(spacing: Theme.cardContentInset) {
                         BusinessProfitSection(years: years, currency: currency)
-                        CapitalEfficiencySection(years: years)
-                        CashAllocationSection(years: years, currency: currency)
+                        ManagementEfficiencySection(years: years, currency: currency)
+                            CashAllocationSection(years: years, currency: currency)
                     }
                 }
                 .padding(Theme.cardContentInset)
@@ -100,35 +100,24 @@ struct AnalysisView: View {
                         ])
                     BreakdownSections(model: breakdown)
                     b.mergedCard(
-                        CapitalEfficiencySection(years: years),
+                        ManagementEfficiencySection(years: years, currency: currency),
                         rows: [
                             b.percentRow("ROE") { $0.roe },
                             b.percentRow("ROIC") { $0.roic },
-                            b.percentRow("純利益率") { $0.netMargin },
-                            b.timesRow("総資産回転率") { $0.assetTurnover },
-                            b.timesRow("財務レバレッジ") { $0.financialLeverage },
+                            .init("EPS", unit: Format.currencyName(currency)) { year in
+                                year.eps.map { Format.groupedNumber($0, fractionDigits: 2) } ?? "—"
+                            },
+                            .init("発行済株式数", unit: "") { year in
+                                year.issuedShares.map { Format.sharesCount($0) } ?? "—"
+                            },
                         ])
                     b.mergedCard(
                         CashAllocationSection(years: years, currency: currency),
                         rows: [
                             b.amountRow("フリーCF") { $0.cfc },
-                            b.amountRow("借入の増減") { $0.cfDebtChange },
-                            b.amountRow("配当") { $0.cfDividendsParent },
-                            b.amountRow("自己株式取得") { $0.cfBuyback },
                             b.amountRow("現金の増減") { $0.cfCashChange },
                             b.amountRow("ネットキャッシュ") { $0.netCash },
-                        ],
-                        tableExtra: {
-                            // 借入・配当・自己株式取得の推移は、表の側（右）に置く。
-                            if years.contains(where: { $0.cfDebtChange != nil || $0.cfDividendsParent != nil || $0.cfBuyback != nil }) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text("借入・配当・自己株式取得の推移")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Theme.text)
-                                    FinancingTrendChart(years: years, currency: currency)
-                                }
-                            }
-                        })
+                        ])
                     b.mergedCard(
                         ProductivitySection(years: years, currency: currency),
                         rows: [
@@ -195,7 +184,6 @@ private struct FullCardBuilder {
             .frame(maxWidth: .infinity)
         }
         .environment(\.analysisCardChrome, false)
-        .environment(\.analysisWide, true)
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .bltCardSurface()
@@ -293,17 +281,7 @@ private struct AnalysisCardChromeKey: EnvironmentKey {
     static let defaultValue = true
 }
 
-private struct AnalysisWideKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
 extension EnvironmentValues {
-    /// 全画面（広い）表示。資金配分に、財務CF の内訳（借入・配当・自己株式取得）の推移を足す。
-    fileprivate var analysisWide: Bool {
-        get { self[AnalysisWideKey.self] }
-        set { self[AnalysisWideKey.self] = newValue }
-    }
-
     /// `false` のとき、分析カードの余白と背景を付けない（グラフと表を 1 枚のカードにまとめる全画面表示用）。
     fileprivate var analysisCardChrome: Bool {
         get { self[AnalysisCardChromeKey.self] }
@@ -500,8 +478,6 @@ private struct PerformanceSection: View {
                 if let salesUnit = salesScale?.unit {
                     AnalysisNote(text: "左軸は売上高（\(salesUnit)）、右軸は純利益（\(netScale?.unit ?? salesUnit)）です。")
                 }
-            } else {
-                AnalysisNote(text: "業績は未集計です。")
             }
         }
     }
@@ -726,8 +702,6 @@ private struct BusinessProfitSection: View {
                         LegendItem(title: "マイナス要因", color: Theme.negative, shape: .bar),
                     ])
                 }
-            } else {
-                AnalysisNote(text: "事業利益は未算出です。")
             }
             AnalysisNote(text: "事業利益は売上総利益 − 販管費です。開示されている営業利益と一致しない場合がございます。")
         }
@@ -1122,14 +1096,199 @@ private struct BusinessProfitSection: View {
     }
 }
 
-// MARK: - 資本効率
+// MARK: - 1株あたり利益と株数
 
-/// ROE と ROIC の推移を 1 枚の折れ線に重ね、その下に ROE のデュポン分解を直近 5 年分並べる。
-private struct CapitalEfficiencySection: View {
+/// 経営効率カードに置く。EPS（棒・左軸）と ROE（折れ線・右軸）を重ね、その下に発行済株式数の推移を出す。
+/// EPS の伸びが、利益の増加（ROE の上昇）によるのか、株数の減少（自社株消却）によるのかを見比べる。
+/// 発行済株式数は期末の発行済株式総数（自己株式の控除前）。期中平均株式数ではない。
+private struct PerShareCharts: View {
     var years: [FinancialsYear]
+    var currency: String?
+
+    private var labels: [String] { years.map { Format.fy($0.fyEnd) } }
 
     var body: some View {
-        AnalysisCard(title: "資本効率") {
+        VStack(alignment: .leading, spacing: 16) {
+            if years.contains(where: { $0.eps != nil }) {
+                AnalysisSubheading(text: "EPSとROE")
+                epsRoeChart
+                ChartLegend(items: [
+                    LegendItem(
+                        title: "EPS（左軸）", color: ChartStyle.primaryBar, shape: .bar,
+                        detail: years.last { $0.eps != nil }.flatMap { $0.eps }.map {
+                            Format.groupedNumber($0, fractionDigits: 2) + Format.currencyName(currency)
+                        }),
+                    LegendItem(
+                        title: "ROE（右軸）", color: Theme.growthTint, shape: .line,
+                        detail: years.last { $0.roe != nil }.map { Format.percent($0.roe, digits: 2) }),
+                ])
+            }
+            if years.contains(where: { $0.issuedShares != nil }) {
+                AnalysisSubheading(text: "発行済株式数（期末）")
+                sharesChart
+                AnalysisNote(text: "自己株式を控除する前の発行済株式総数です。期中平均株式数ではないため、EPS の増減と株数の増減は完全には対応しません。")
+            }
+        }
+    }
+
+    // MARK: EPS と ROE
+
+    private var epsTicks: [Double] {
+        let values = years.compactMap(\.eps)
+        return ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
+    }
+
+    private var roeTicks: [Double] {
+        let values = years.compactMap(\.roe)
+        return ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
+    }
+
+    /// ROE を左軸（EPS）の目盛りへ重ねる倍率。0 は共通。両軸の上端・下端がそろう倍率の小さい方を使い、はみ出しを防ぐ。
+    private var roeFactor: Double {
+        var ratios: [Double] = []
+        let epsUpper = epsTicks.max() ?? 0, epsLower = epsTicks.min() ?? 0
+        let roeUpper = roeTicks.max() ?? 0, roeLower = roeTicks.min() ?? 0
+        if epsUpper > 0, roeUpper > 0 { ratios.append(epsUpper / roeUpper) }
+        if epsLower < 0, roeLower < 0 { ratios.append(epsLower / roeLower) }
+        return ratios.min() ?? 1
+    }
+
+    private var epsDomain: ClosedRange<Double> {
+        let factor = roeFactor
+        let lower = min(epsTicks.min() ?? 0, (roeTicks.min() ?? 0) * factor)
+        let upper = max(epsTicks.max() ?? 0, (roeTicks.max() ?? 0) * factor)
+        let pad = (upper - lower) * 0.05
+        return (lower - (lower < 0 ? pad : 0))...(upper + pad)
+    }
+
+    private var epsRoeChart: some View {
+        let factor = roeFactor
+        let roePoints = ChartMath.linePoints(years) { $0.roe }
+        return Chart {
+            ForEach(years) { year in
+                if let eps = year.eps {
+                    let label = Format.fy(year.fyEnd)
+                    BarMark(x: .value("年度", label), y: .value("EPS", eps), width: .fixed(18))
+                        .foregroundStyle(eps < 0 ? Theme.negative : ChartStyle.primaryBar)
+                        .cornerRadius(3)
+                        .accessibilityLabel("\(label) EPS")
+                        .accessibilityValue(Format.groupedNumber(eps, fractionDigits: 2) + Format.currencyName(currency))
+                }
+            }
+            ForEach(roePoints) { point in
+                LineMark(
+                    x: .value("年度", point.label),
+                    y: .value("ROE", point.value * factor),
+                    series: .value("線", "roe-\(point.run)")
+                )
+                .foregroundStyle(Theme.growthTint)
+                .lineStyle(StrokeStyle(lineWidth: 2.5))
+                PointMark(x: .value("年度", point.label), y: .value("ROE", point.value * factor))
+                    .foregroundStyle(Theme.growthTint)
+                    .symbolSize(40)
+                    .accessibilityLabel("\(point.label) ROE")
+                    .accessibilityValue(Format.percent(point.value, digits: 2))
+            }
+            RuleMark(y: .value("zero", 0))
+                .foregroundStyle(ChartStyle.zeroLine)
+                .lineStyle(StrokeStyle(lineWidth: 0.5))
+        }
+        .chartXScale(domain: labels)
+        .chartYScale(domain: epsDomain)
+        .chartXAxis {
+            AxisMarks { _ in
+                AxisValueLabel()
+                    .font(.caption2)
+                    .foregroundStyle(Theme.textMuted)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: epsTicks) { value in
+                AxisGridLine(stroke: ChartStyle.grid)
+                    .foregroundStyle(ChartStyle.gridColor)
+                AxisValueLabel {
+                    if let number = value.as(Double.self) {
+                        Text(Format.groupedNumber(number))
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                }
+            }
+            AxisMarks(position: .trailing, values: roeTicks.map { $0 * factor }) { value in
+                AxisValueLabel {
+                    if let number = value.as(Double.self) {
+                        Text(Format.percent(factor == 0 ? 0 : number / factor, digits: 0))
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                }
+            }
+        }
+        .chartLegend(.hidden)
+        .frame(height: ChartStyle.height)
+    }
+
+    // MARK: 発行済株式数
+
+    private var sharesChart: some View {
+        let values = years.compactMap(\.issuedShares)
+        let lower = values.min() ?? 0
+        let upper = values.max() ?? 0
+        // 株数は 0 から始めると変化が見えないため、最小〜最大に余白を足した範囲で描く。
+        let pad = max((upper - lower) * 0.25, upper * 0.01)
+        let domain = max(lower - pad, 0)...(upper + pad)
+        return Chart {
+            ForEach(ChartMath.linePoints(years) { $0.issuedShares }) { point in
+                LineMark(
+                    x: .value("年度", point.label),
+                    y: .value("株数", point.value),
+                    series: .value("線", "shares-\(point.run)")
+                )
+                .foregroundStyle(ChartStyle.line)
+                .lineStyle(StrokeStyle(lineWidth: 2.5))
+                PointMark(x: .value("年度", point.label), y: .value("株数", point.value))
+                    .foregroundStyle(ChartStyle.line)
+                    .symbolSize(40)
+                    .accessibilityLabel("\(point.label) 発行済株式数")
+                    .accessibilityValue(Format.sharesCount(point.value))
+            }
+        }
+        .chartXScale(domain: labels)
+        .chartYScale(domain: domain)
+        .chartXAxis {
+            AxisMarks { _ in
+                AxisValueLabel()
+                    .font(.caption2)
+                    .foregroundStyle(Theme.textMuted)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine(stroke: ChartStyle.grid)
+                    .foregroundStyle(ChartStyle.gridColor)
+                AxisValueLabel {
+                    if let number = value.as(Double.self) {
+                        Text(Format.sharesCount(number))
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                }
+            }
+        }
+        .chartLegend(.hidden)
+        .frame(height: ChartStyle.height * 0.7)
+    }
+}
+
+// MARK: - 経営効率
+
+/// ROE と ROIC の推移を 1 枚の折れ線に重ね、その下に EPS・ROE・発行済株式数のグラフを置く。
+private struct ManagementEfficiencySection: View {
+    var years: [FinancialsYear]
+    var currency: String?
+
+    var body: some View {
+        AnalysisCard(title: "経営効率") {
             AnalysisSubheading(text: "ROE・ROICの推移")
             if years.contains(where: { $0.roic != nil || $0.roe != nil }) {
                 ratioChart
@@ -1142,10 +1301,8 @@ private struct CapitalEfficiencySection: View {
                         detail: latest.map { "\(Format.percent(series.value($0), digits: 2))（\(Format.fy($0.fyEnd))）" }
                     )
                 })
-            } else {
-                AnalysisNote(text: "ROIC・ROE は未算出です。")
             }
-            duPontTable(Array(years.suffix(5)))
+            PerShareCharts(years: years, currency: currency)
         }
     }
 
@@ -1224,102 +1381,6 @@ private struct CapitalEfficiencySection: View {
         .chartLegend(.hidden)
         .frame(height: ChartStyle.height)
     }
-
-    /// ROE のデュポン3要素。最新年度の値を並べ、隣に直近 5 年の推移をスパークラインで添える。
-    /// 純利益率 × 総資産回転率 × 財務レバレッジ = ROE。
-    private func duPontTable(_ years: [FinancialsYear]) -> some View {
-        let latest = years.last { $0.roe != nil } ?? years.last
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("ROEのデュポン分解")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.text)
-                Spacer()
-                if let latest {
-                    Text(Format.fy(latest.fyEnd))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Theme.textMuted)
-                }
-            }
-            duPontRow("純利益率", years: years, latest: latest, value: \.netMargin) {
-                Format.percent($0, includeUnit: true)
-            }
-            duPontRow("総資産回転率", years: years, latest: latest, value: \.assetTurnover) {
-                Format.times($0)
-            }
-            duPontRow("財務レバレッジ", years: years, latest: latest, value: \.financialLeverage) {
-                Format.times($0)
-            }
-            Rectangle()
-                .fill(Theme.textMuted.opacity(0.45))
-                .frame(height: 1)
-            duPontRow("ROE", years: years, latest: latest, value: \.roe, emphasized: true) {
-                Format.percent($0, digits: 2, includeUnit: true)
-            }
-        }
-        .padding(.top, 8)
-    }
-
-    private func duPontRow(
-        _ title: String,
-        years: [FinancialsYear],
-        latest: FinancialsYear?,
-        value: KeyPath<FinancialsYear, Double?>,
-        emphasized: Bool = false,
-        format: (Double?) -> String
-    ) -> some View {
-        HStack(spacing: 12) {
-            Text(title)
-                .font(.caption.weight(emphasized ? .bold : .regular))
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
-                .frame(width: 92, alignment: .leading)
-            Text(format(latest?[keyPath: value]))
-                .font(.callout.monospacedDigit().weight(emphasized ? .bold : .semibold))
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(width: 76, alignment: .trailing)
-            Sparkline(
-                labels: years.map { Format.fy($0.fyEnd) },
-                points: ChartMath.linePoints(years) { $0[keyPath: value] },
-                color: emphasized ? RatioSeries.roe.color : ChartStyle.line
-            )
-            .frame(height: 30)
-            .accessibilityHidden(true)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// 軸のない小さな折れ線。各年度に丸を打つ。欠損年を挟んだら線を切る。
-private struct Sparkline: View {
-    var labels: [String]
-    var points: [LinePoint]
-    var color: Color
-
-    var body: some View {
-        Chart {
-            ForEach(points) { point in
-                LineMark(
-                    x: .value("年度", point.label),
-                    y: .value("値", point.value),
-                    series: .value("線", "spark-\(point.run)")
-                )
-                .foregroundStyle(color)
-                .lineStyle(StrokeStyle(lineWidth: 1.5))
-                PointMark(x: .value("年度", point.label), y: .value("値", point.value))
-                    .foregroundStyle(color)
-                    .symbolSize(18)
-            }
-        }
-        .chartXScale(domain: labels)
-        .chartXAxis(.hidden)
-        .chartYAxis(.hidden)
-        .chartYScale(domain: .automatic(includesZero: false))
-        .chartLegend(.hidden)
-        .chartPlotStyle { $0.padding(.vertical, 4) }
-    }
 }
 
 // MARK: - 労働生産性
@@ -1343,13 +1404,6 @@ private struct ProductivitySection: View {
                 if let scale {
                     AnalysisNote(text: "右軸の単位は\(scale.unit)です。")
                 }
-                if !hasEmployees {
-                    AnalysisNote(text: "従業員数は未集計です。")
-                } else if !hasSalesPerEmployee {
-                    AnalysisNote(text: "従業員あたりの売上高は未算出です。")
-                }
-            } else {
-                AnalysisNote(text: "従業員数は未集計です。")
             }
         }
     }
@@ -1464,67 +1518,9 @@ private struct ProductivitySection: View {
 
 /// フリーCF から現金増減までのウォーターフォールと、現金残高の増減（期末の現金の棒・正味現金の折れ線）。
 /// 値は CF の符号（収入が正、支出が負）。換算差額とその他の現金増減は「その他」にまとめる。
-/// 財務 CF の内訳（借入の増減・配当・自己株式取得）を年ごとに並べた棒グラフ。
-private struct FinancingTrendChart: View {
-    var years: [FinancialsYear]
-    var currency: String?
-
-    private struct Point: Identifiable {
-        var year: String
-        var series: String
-        var value: Double
-        var id: String { year + series }
-    }
-
-    private static let series: [(name: String, color: Color)] = [
-        ("借入の増減", ChartStyle.line),
-        ("配当", Theme.negative),
-        ("自己株式取得", Theme.growthTint),
-    ]
-
-    private var scale: Format.YenScale? {
-        Format.commonScale(
-            for: years.flatMap { [$0.cfDebtChange, $0.cfDividendsParent, $0.cfBuyback] }, currency: currency)
-    }
-
-    private var points: [Point] {
-        guard let scale else { return [] }
-        return years.flatMap { year -> [Point] in
-            let label = Format.fy(year.fyEnd)
-            return [
-                year.cfDebtChange.map { Point(year: label, series: "借入の増減", value: $0 / scale.divisor) },
-                year.cfDividendsParent.map { Point(year: label, series: "配当", value: $0 / scale.divisor) },
-                year.cfBuyback.map { Point(year: label, series: "自己株式取得", value: $0 / scale.divisor) },
-            ].compactMap { $0 }
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Chart(points) { point in
-                BarMark(
-                    x: .value("年", point.year),
-                    y: .value("金額", point.value)
-                )
-                .position(by: .value("項目", point.series))
-                .foregroundStyle(by: .value("項目", point.series))
-            }
-            .chartForegroundStyleScale(domain: Self.series.map(\.name), range: Self.series.map(\.color))
-            .chartLegend(.hidden)
-            .frame(height: 150)
-            ChartLegend(items: Self.series.map { LegendItem(title: $0.name, color: $0.color, shape: .bar) })
-            if let scale {
-                AnalysisNote(text: "単位は\(scale.unit)です。")
-            }
-        }
-    }
-}
-
 private struct CashAllocationSection: View {
     var years: [FinancialsYear]
     var currency: String?
-    @State private var selectedYearID: String?
-
     var body: some View {
         AnalysisCard(title: "資金配分") {
             AnalysisSubheading(text: "フリーCF・ネットキャッシュの推移")
@@ -1534,82 +1530,8 @@ private struct CashAllocationSection: View {
                     LegendItem(title: "フリーCF", color: ChartStyle.primaryBar, shape: .bar),
                     LegendItem(title: "ネットキャッシュ", color: ChartStyle.line, shape: .bar),
                 ])
-            } else {
-                AnalysisNote(text: "ネットキャッシュ・フリーCFは未集計です。")
-            }
-            AnalysisSubheading(text: "フリーCFの使い道")
-            if selectableYears.isEmpty {
-                AnalysisNote(text: "キャッシュ・フロー計算書の内訳は未集計です。")
-            } else if let year = selectableYears.first(where: { $0.id == currentYearID }) {
-                waterfall(year)
             }
         }
-    }
-
-    private var selectableYears: [FinancialsYear] {
-        years.filter { $0.cfCashChange != nil && $0.cfc != nil && $0.cff != nil }
-    }
-
-    private var currentYearID: String? {
-        selectedYearID ?? selectableYears.last?.id
-    }
-
-    private struct Step: Identifiable {
-        var title: String
-        var value: Double
-        var start: Double
-        var end: Double
-        var isTotal: Bool
-        var id: String { title }
-    }
-
-    /// 銀行など借入・配当の内訳が無い年は、財務CF を 1 行で出す。
-    private static func steps(_ year: FinancialsYear) -> [Step] {
-        var items: [(String, Double)] = [("フリーCF", year.cfc ?? 0)]
-        if let debt = year.cfDebtChange, let dividends = year.cfDividendsParent, let other = year.cfOtherFinancing {
-            items.append(("借入の増減", debt))
-            // 無配の年は配当の段を出さない。
-            if dividends != 0 { items.append(("配当", dividends)) }
-            // 自己株式の取得が無い年（旧データで cf_buyback が無い年を含む）は段を出さない。
-            if let buyback = year.cfBuyback, buyback != 0 { items.append(("自己株式取得", buyback)) }
-            items.append(("その他財務CF", other))
-        } else {
-            items.append(("財務CF", year.cff ?? 0))
-        }
-        items.append(("その他", (year.cfFxEffect ?? 0) + (year.cfOtherCashChange ?? 0)))
-        var running = 0.0
-        var steps: [Step] = items.map { title, value in
-            defer { running += value }
-            return Step(title: title, value: value, start: running, end: running + value, isTotal: false)
-        }
-        let total = year.cfCashChange ?? running
-        steps.append(Step(title: "現金の増減", value: total, start: 0, end: total, isTotal: true))
-        return steps
-    }
-
-    private func waterfall(_ year: FinancialsYear) -> some View {
-        let steps = Self.steps(year)
-        // 行ごとに単位が変わると桁を比べにくいので、カード内は共通の単位にそろえる。
-        let yearCurrency = year.currency ?? currency
-        let scale = Format.commonScale(for: steps.map(\.value), currency: yearCurrency)
-        let format: (Double) -> String = { value in
-            scale.map { Format.scaledYen(value, scale: $0) + $0.unit } ?? Format.autoYen(value, currency: yearCurrency)
-        }
-        return VStack(alignment: .leading, spacing: 8) {
-            WaterfallChart(
-                steps: steps.map { step in
-                    WaterfallStep(
-                        id: step.id,
-                        title: step.title,
-                        start: step.start,
-                        end: step.end,
-                        valueText: format(step.value),
-                        valueColor: step.value > 0 ? Theme.positive : step.value < 0 ? Theme.negative : Theme.text,
-                        isTotal: step.isTotal
-                    )
-                })
-        }
-        .padding(.top, 4)
     }
 
     /// フリーCF（灰色）とネットキャッシュ（青。マイナスも同じ色）の棒を年度ごとに並べる。
@@ -1620,11 +1542,6 @@ private struct CashAllocationSection: View {
         return Chart {
             ForEach(years) { year in
                 let label = Format.fy(year.fyEnd)
-                // 選んでいる年（下のフリーCFの使い道の年）の背景を薄く塗る。
-                if year.id == currentYearID {
-                    RectangleMark(x: .value("年度", label), width: .ratio(1))
-                        .foregroundStyle(Theme.accent.opacity(0.14))
-                }
                 if let freeCF = year.cfc {
                     BarMark(x: .value("年度", label), y: .value("金額", freeCF), width: .fixed(12))
                         .position(by: .value("系列", "1フリーCF"))
@@ -1647,15 +1564,6 @@ private struct CashAllocationSection: View {
                 .lineStyle(StrokeStyle(lineWidth: 0.5))
         }
         .chartXScale(domain: labels)
-        // 年の棒をタップすると、下のフリーCFの使い道がその年になる。
-        .chartGesture { proxy in
-            SpatialTapGesture().onEnded { value in
-                guard let label = proxy.value(atX: value.location.x, as: String.self),
-                      let year = selectableYears.first(where: { Format.fy($0.fyEnd) == label })
-                else { return }
-                selectedYearID = year.id
-            }
-        }
         .chartXAxis {
             AxisMarks { _ in
                 AxisValueLabel()
@@ -1823,146 +1731,5 @@ struct ProfitBridgeExplainer: View {
         .chartYAxis(.hidden)
         .chartLegend(.hidden)
         .frame(height: 200)
-    }
-}
-
-/// ウォーターフォールの 1 段。合計の段は `start` を 0 にして 0 から伸ばす。
-private struct WaterfallStep: Identifiable {
-    var id: String
-    var title: String
-    var start: Double
-    var end: Double
-    var valueText: String
-    var valueColor: Color
-    var isTotal: Bool
-}
-
-/// 浮き棒のウォーターフォール（資金配分・収益構造で共通）。
-/// 各段の終点から次の段へ点線を引く。
-/// 段をまたぐ点線をつなげるため、棒は行ごとでなく全段まとめて 1 枚の背景に描く。
-private struct WaterfallChart: View {
-    var steps: [WaterfallStep]
-    var selectedID: String?
-    /// 渡すと合計以外の段をタップで選べる。
-    var onSelect: ((String) -> Void)?
-
-    private static let sideWidth: CGFloat = 88
-    private static let columnSpacing: CGFloat = 8
-    private static let barHeight: CGFloat = 16
-    private static let rowPadding: CGFloat = 2
-    private static let rowSpacing: CGFloat = 8
-    /// 合計の前の区切り線（1pt と上下 2pt）。
-    private static let dividerHeight: CGFloat = 5
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Self.rowSpacing) {
-            ForEach(steps) { step in
-                if step.isTotal {
-                    Rectangle()
-                        .fill(Theme.textMuted.opacity(0.45))
-                        .frame(height: 1)
-                        .padding(.vertical, 2)
-                }
-                row(step)
-            }
-        }
-        .background(alignment: .topLeading) {
-            GeometryReader { geo in
-                bars(width: geo.size.width)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func row(_ step: WaterfallStep) -> some View {
-        let selected = step.id == selectedID
-        let content = HStack(spacing: Self.columnSpacing) {
-            Text(step.title)
-                .font(.caption.weight(selected || step.isTotal ? .bold : .regular))
-                .foregroundStyle(selected ? Theme.accent : Theme.text)
-                .frame(width: Self.sideWidth, alignment: .leading)
-            Spacer(minLength: 0)
-            Text(step.valueText)
-                .font(.caption.monospacedDigit().weight(step.isTotal ? .semibold : .regular))
-                .foregroundStyle(step.valueColor)
-                .frame(width: Self.sideWidth, alignment: .trailing)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .frame(height: Self.barHeight + Self.rowPadding * 2)
-        .background(selected ? Theme.accent.opacity(0.12) : Color.clear)
-        .accessibilityElement(children: .combine)
-        if let onSelect, !step.isTotal {
-            content
-                .contentShape(Rectangle())
-                .onTapGesture { onSelect(step.id) }
-                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        } else {
-            content
-        }
-    }
-
-    /// 各段の棒の上端。合計の段は区切り線の分だけ下がる。
-    private var barTops: [CGFloat] {
-        var y: CGFloat = 0
-        return steps.map { step in
-            if step.isTotal { y += Self.dividerHeight + Self.rowSpacing }
-            defer { y += Self.barHeight + Self.rowPadding * 2 + Self.rowSpacing }
-            return y + Self.rowPadding
-        }
-    }
-
-    private func bars(width: CGFloat) -> some View {
-        let bounds: [Double] = steps.flatMap { step -> [Double] in [step.start, step.end] } + [0.0]
-        let lower = bounds.min() ?? 0
-        let upper = bounds.max() ?? 0
-        let left = Self.sideWidth + Self.columnSpacing
-        let span = max(width - left * 2, 0)
-        let x: (Double) -> CGFloat = { upper > lower ? left + CGFloat(($0 - lower) / (upper - lower)) * span : left }
-        let tops = barTops
-        return ZStack(alignment: .topLeading) {
-            ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
-                let barLeft = x(min(step.start, step.end))
-                let barWidth = step.end == step.start ? 0 : max(x(max(step.start, step.end)) - barLeft, 4)
-                // 0 から伸ばす最初と合計の段は 0 軸側を直角に、間の段は両端を控えめに丸める。
-                UnevenRoundedRectangle.horizontalBar(
-                    growsRight: step.end >= step.start, fromZero: index == 0 || step.isTotal
-                )
-                .fill(step.end >= step.start ? Theme.positive : Theme.negative)
-                    .frame(width: barWidth, height: Self.barHeight)
-                    .offset(x: barLeft, y: tops[index])
-            }
-            Path { path in
-                for index in steps.indices.dropLast() {
-                    let connectorX = x(steps[index].end)
-                    path.move(to: CGPoint(x: connectorX, y: tops[index] + Self.barHeight))
-                    path.addLine(to: CGPoint(x: connectorX, y: tops[index + 1]))
-                }
-            }
-            .stroke(ChartStyle.gridColor, style: ChartStyle.grid)
-            if let first = tops.first, let last = tops.last {
-                Rectangle()
-                    .fill(ChartStyle.zeroLine)
-                    .frame(width: 0.5, height: last + Self.barHeight - first)
-                    .offset(x: x(0), y: first)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-private extension UnevenRoundedRectangle {
-    /// 横棒。0 から伸ばす棒は 0 軸側を直角にし、伸びた先の端だけ控えめに丸める。
-    /// 0 に接しない棒（ウォーターフォールの間の段）は両端とも丸める。
-    static func horizontalBar(growsRight: Bool, fromZero: Bool = true) -> UnevenRoundedRectangle {
-        let radius: CGFloat = 3
-        let start: CGFloat = fromZero ? 0 : radius
-        return growsRight
-            ? UnevenRoundedRectangle(
-                topLeadingRadius: start, bottomLeadingRadius: start,
-                bottomTrailingRadius: radius, topTrailingRadius: radius)
-            : UnevenRoundedRectangle(
-                topLeadingRadius: radius, bottomLeadingRadius: radius,
-                bottomTrailingRadius: start, topTrailingRadius: start)
     }
 }

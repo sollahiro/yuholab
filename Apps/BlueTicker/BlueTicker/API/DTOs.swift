@@ -74,6 +74,8 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
     var eps: Double?
     /// 最新 FY の Summary 一株当たり純資産。単位は円/株。
     var bps: Double?
+    /// 期末の発行済株式総数（自己株式を控除する前）。単位は株。
+    var issuedShares: Double?
 
     var businessProfit: Double?
     var businessProfitMargin: Double?
@@ -129,6 +131,7 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
         case netAssets = "net_assets"
         case eps
         case bps
+        case issuedShares = "issued_shares"
         case businessProfit = "business_profit"
         case businessProfitMargin = "business_profit_margin"
         case businessProfitChange = "business_profit_change"

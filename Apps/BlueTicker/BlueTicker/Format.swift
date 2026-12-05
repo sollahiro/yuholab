@@ -73,6 +73,18 @@ enum Format {
         return includeUnit ? number + "%" : number
     }
 
+    /// 株数を億株・万株で短く表す（例: 157.9億株、1,250万株）。
+    static func sharesCount(_ value: Double) -> String {
+        let absValue = abs(value)
+        if absValue >= 100_000_000 {
+            return groupedNumber(value / 100_000_000, fractionDigits: absValue >= 10_000_000_000 ? 1 : 2) + "億株"
+        }
+        if absValue >= 10_000 {
+            return groupedNumber(value / 10_000) + "万株"
+        }
+        return groupedNumber(value) + "株"
+    }
+
     static func times(_ value: Double?, includeUnit: Bool = true) -> String {
         guard let value else { return "—" }
         let number = String(format: "%.2f", value)
