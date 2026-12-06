@@ -41,17 +41,12 @@ final class FeedSession {
     }
 }
 
-/// トップから push する画面。銘柄は `CompanyRef`、履歴画面は `TopRoute` で積む。
-enum TopRoute: Hashable {
-    case history
-}
-
-/// トップ。右上に検索と履歴。本文は最近有報が更新された企業のキュレーション。
-/// 検索を押すと上部が検索バーに変わり、未入力なら履歴、入力中は会社名の候補を出す。
+/// トップ。上部に画面幅いっぱいの検索バーを常設し、本文は最近有報が更新された企業のキュレーション。
+/// バーを押して入力中（フォーカス中）は、未入力なら履歴、入力があれば会社名の候補を出す。
 struct TopView: View {
     @Binding var query: String
     @Bindable var feed: FeedSession
-    @State private var searching = false
+    @FocusState private var focused: Bool
     @State private var searchResults: [CompanyHit] = []
     @State private var searchError: String?
     @State private var isSearching = false
@@ -60,7 +55,7 @@ struct TopView: View {
 
     var body: some View {
         Group {
-            if searching {
+            if focused {
                 searchContent
                     .transition(.opacity)
             } else {
@@ -69,32 +64,10 @@ struct TopView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(.snappy(duration: 0.22), value: focused)
         .bltChrome("")
-        .toolbar(searching ? .hidden : .visible, for: .navigationBar)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    withAnimation(.snappy(duration: 0.22)) { searching = true }
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                }
-                .accessibilityLabel("検索")
-                NavigationLink(value: TopRoute.history) {
-                    Image(systemName: "clock")
-                }
-                .accessibilityLabel("履歴")
-            }
-        }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if searching {
-                TopSearchBar(query: $query, onCancel: endSearch)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .navigationDestination(for: TopRoute.self) { route in
-            switch route {
-            case .history: HistoryListView()
-            }
+            TopSearchBar(query: $query, focused: $focused)
         }
         .onChange(of: query) { _, newValue in
             scheduleSearch(newValue, debounce: .milliseconds(280))
@@ -162,13 +135,6 @@ struct TopView: View {
         }
         .scrollDismissesKeyboard(.immediately)
         .scrollContentBackground(.hidden)
-    }
-
-    private func endSearch() {
-        withAnimation(.snappy(duration: 0.22)) {
-            searching = false
-        }
-        query = ""
     }
 
     private func scheduleSearch(_ raw: String, debounce: Duration? = nil) {
@@ -353,58 +319,46 @@ struct CurationCarousel: View {
     }
 }
 
-/// 検索ボタンでトップ上部に出る検索バー。出たらすぐ入力でき、右の円形バツで検索を閉じる。
+/// トップ上部に常設する、画面幅いっぱいの検索バー。入力中（フォーカス中）だけ右端にクリア用のバツを出す。
+/// バツは入力を消し、すでに空ならフォーカスを外して履歴一覧を閉じる。
 struct TopSearchBar: View {
     @Binding var query: String
-    var onCancel: () -> Void
-    @FocusState private var focused: Bool
+    var focused: FocusState<Bool>.Binding
 
     var body: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(Theme.textMuted)
-                    .accessibilityHidden(true)
-                TextField("会社名・銘柄コード", text: $query)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-                    .foregroundStyle(Theme.text)
-                    .focused($focused)
-                    .onSubmit { focused = false }
-                if !query.isEmpty {
-                    Button {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(Theme.textMuted)
+                .accessibilityHidden(true)
+            TextField("会社名・銘柄コード", text: $query)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .foregroundStyle(Theme.text)
+                .focused(focused)
+                .onSubmit { focused.wrappedValue = false }
+            if focused.wrappedValue {
+                Button {
+                    if query.isEmpty {
+                        focused.wrappedValue = false
+                    } else {
                         query = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(Theme.textMuted)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("クリア")
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Theme.textMuted)
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("クリア")
             }
-            .padding(.leading, 16)
-            .padding(.trailing, 12)
-            .padding(.vertical, 10)
-            .glassEffect(.regular.interactive())
-
-            Button {
-                focused = false
-                onCancel()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.text)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: Circle())
-            .accessibilityLabel("検索を閉じる")
         }
+        .padding(.leading, 16)
+        .padding(.trailing, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
+        .glassEffect(.regular.interactive())
         .padding(.horizontal, 12)
         .padding(.top, 4)
         .padding(.bottom, 6)
-        .task { focused = true }
     }
 }
