@@ -1,0 +1,289 @@
+// 地域ラベルの地理タグ（決定論）。開示どおりのラベルは保持し、裏側にキーを付ける。
+// 方針・規則は docs/decisions/geo-tags.md。マスタと別名辞書は assets/geo/（正本）を
+// GeoTagSeed.generated.swift に埋め込んで読む。Jev も LLM も使わない。
+//
+// 解決の順序: 別名辞書（実在ラベル）→ マスタの名称 → 構造規則（括弧・スラッシュ・並記・「その他」）。
+// 解けないものは UNRESOLVED のままにして、無理にタグを付けない。
+
+import Foundation
+
+/// ラベル1つの解釈結果。
+public struct GeoResolution: Equatable, Sendable {
+    public enum Kind: String, Sendable {
+        /// `keys`（並記は複数）と、任意の `parent`（文脈。キーの一部ではない）。
+        case keys = "KEYS"
+        /// `base` から `except` を除く（`アジア(中国除く)`）。
+        case difference = "DIFFERENCE"
+        /// `parent` の残余（`その他(アジア)` → parent = R:ASIA）。
+        case others = "OTHERS"
+        /// 国内 / 海外（`keys` に DOMESTIC / OVERSEAS）。
+        case relative = "RELATIVE"
+        /// 地理を表さないラベル。
+        case nonGeo = "NON_GEO"
+        /// 解けない。
+        case unresolved = "UNRESOLVED"
+    }
+
+    public var kind: Kind
+    public var keys: [String] = []
+    public var parent: String?
+    public var base: [String] = []
+    public var except: [String] = []
+    public var reason: String?
+
+    public static func keys(_ keys: [String], parent: String? = nil) -> GeoResolution {
+        GeoResolution(kind: .keys, keys: keys, parent: parent)
+    }
+
+    public static func unresolved(_ reason: String) -> GeoResolution {
+        GeoResolution(kind: .unresolved, reason: reason)
+    }
+}
+
+public enum GeoTags {
+    public static let domestic = "DOMESTIC"
+    public static let overseas = "OVERSEAS"
+    public static let others = "OTHERS"
+    public static let world = "R:WORLD"
+
+    // MARK: - 解釈
+
+    /// ラベルを解釈する。脚注・空白を除いて正規化してから、辞書→マスタ→構造規則の順に当てる。
+    public static func resolve(_ label: String) -> GeoResolution {
+        let text = normalize(label)
+        guard !text.isEmpty else { return .unresolved("空のラベル") }
+        if let hit = seed.aliases[text] { return hit }
+        return structural(text, depth: 0)
+    }
+
+    /// NFKC・空白除去・脚注（「（注）2」「※1」）除去。辞書のキーと同じ形にする。
+    public static func normalize(_ label: String) -> String {
+        var text = label.precomposedStringWithCompatibilityMapping
+        for pattern in [#"[(][注脚][^)]*[)]\s*[0-9]*"#, #"[※*]\s*[0-9]*"#] {
+            text = text.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
+        }
+        return text.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "\u{3000}", with: "")
+    }
+
+    // MARK: - マスタ
+
+    public static func entityType(of key: String) -> String? { seed.entityTypes[key] }
+
+    /// キーを国（ISO alpha-2）の集合へ展開する。国はそのまま、疑似キー（OTHERS 等）は空。
+    public static func countries(of key: String) -> Set<String> {
+        guard seed.entityTypes[key] != nil else { return [] }
+        return expand(key, stack: [])
+    }
+
+    private static func expand(_ key: String, stack: Set<String>) -> Set<String> {
+        if seed.entityTypes[key] == "COUNTRY" { return [key] }
+        guard !stack.contains(key) else { return [] }
+        var out: Set<String> = []
+        for child in seed.contains[key] ?? [] { out.formUnion(expand(child, stack: stack.union([key]))) }
+        return out
+    }
+
+    // MARK: - 構造規則
+
+    private static let exceptWords = ["を除く", "除く", "を除いた", "以外", "除"]
+    private static let includeWords = ["を含む", "含む", "含め"]
+    private static let separators = ["・", "、", ",", "/", "及び", "および", "と"]
+
+    private static func structural(_ text: String, depth: Int) -> GeoResolution {
+        guard depth < 4 else { return .unresolved("入れ子が深い") }
+        if let key = seed.nameToKey[text] { return keyResolution(key) }
+
+        // 親(子) / 子(親) / 補足の括弧: 「タイ(アジア)」「アジア(中国除く)」「中国(香港含む)」
+        if let (head, inner) = bracket(text) {
+            if exceptWords.contains(where: { inner.contains($0) }) {
+                let base = keyList(head)
+                let removed = keyList(stripExcept(inner))
+                guard let base, let removed else { return .unresolved("除外の対象を解けない") }
+                return GeoResolution(kind: .difference, base: base, except: removed)
+            }
+            if includeWords.contains(where: { inner.contains($0) }) {
+                let extra = keyList(includeWords.reduce(inner) { $0.replacingOccurrences(of: $1, with: "") })
+                if let headKeys = keyList(head), let extra { return .keys(unique(headKeys + extra)) }
+                return .unresolved("包含の対象を解けない")
+            }
+            if inner == "その他" || inner == "他" {
+                if let parent = seed.nameToKey[head] { return GeoResolution(kind: .others, parent: parent) }
+                return .unresolved("残余の親を解けない")
+            }
+            if head == "その他" || head == "他" {
+                if let parent = seed.nameToKey[inner] { return GeoResolution(kind: .others, parent: parent) }
+                return .unresolved("残余の親を解けない")
+            }
+            let child = structural(head, depth: depth + 1)
+            if child.kind == .keys, let parent = seed.nameToKey[inner] {
+                return .keys(child.keys, parent: child.keys == [parent] ? nil : parent)
+            }
+            // 括弧の中が辞書にない補足（「(うち米国)」など）は、見出し語だけで読む。
+            if child.kind == .keys || child.kind == .others || child.kind == .relative { return child }
+            return child
+        }
+
+        // 親/子: 「東アジア/中国」
+        if let slash = text.firstIndex(where: { $0 == "/" || $0 == "／" }) {
+            let parentText = String(text[..<slash])
+            let childText = String(text[text.index(after: slash)...])
+            if let parent = seed.nameToKey[parentText] {
+                if childText == "その他" { return GeoResolution(kind: .others, parent: parent) }
+                if let child = seed.nameToKey[childText] {
+                    return .keys([child], parent: child == parent ? nil : parent)
+                }
+            }
+        }
+
+        // 並記: 「中国・韓国」。すべての要素が解けるときだけ。
+        if let keys = keyList(text), keys.count > 1 { return .keys(unique(keys)) }
+
+        // 「その他X」「Xその他」
+        if text.hasPrefix("その他") {
+            var rest = String(text.dropFirst("その他".count))
+            if rest.hasPrefix("の") { rest.removeFirst() }
+            if let parent = seed.nameToKey[rest] { return GeoResolution(kind: .others, parent: parent) }
+        }
+        // 「アジアその他」「アジア等」は親の残り。「欧州他」「アジア・その他」は成分 + その他。
+        for suffix in ["その他", "等"] where text.hasSuffix(suffix) && text.count > suffix.count {
+            let head = String(text.dropLast(suffix.count))
+            if let parent = seed.nameToKey[head] { return GeoResolution(kind: .others, parent: parent) }
+        }
+        if text.hasSuffix("他"), text.count > 1, let head = seed.nameToKey[String(text.dropLast())] {
+            return .keys([head, others])
+        }
+        return .unresolved("辞書にない表記")
+    }
+
+    private static func keyResolution(_ key: String) -> GeoResolution {
+        switch seed.entityTypes[key] {
+        case "RELATIVE": return GeoResolution(kind: .relative, keys: [key])
+        case "RESIDUAL": return GeoResolution(kind: .others, parent: world)
+        default: return .keys([key])
+        }
+    }
+
+    /// 「見出し(中身)」に分ける。末尾が閉じ括弧で、見出しが空でないときだけ。
+    private static func bracket(_ text: String) -> (head: String, inner: String)? {
+        guard text.hasSuffix(")"), let open = text.firstIndex(of: "("), open > text.startIndex else { return nil }
+        let head = String(text[..<open])
+        let inner = String(text[text.index(after: open)..<text.index(before: text.endIndex)])
+        return inner.isEmpty ? nil : (head, inner)
+    }
+
+    private static func stripExcept(_ text: String) -> String {
+        var out = text
+        for word in exceptWords.sorted(by: { $0.count > $1.count }) {
+            out = out.replacingOccurrences(of: word, with: "")
+        }
+        return out.trimmingCharacters(in: CharacterSet(charactersIn: "、,・。"))
+    }
+
+    /// 単独の名称、または区切りで並べた名称のすべてがキーに解けるときの、キーの列。
+    private static func keyList(_ text: String) -> [String]? {
+        if let key = seed.nameToKey[text] { return [key] }
+        var parts = [text]
+        for separator in separators { parts = parts.flatMap { $0.components(separatedBy: separator) } }
+        parts = parts.filter { !$0.isEmpty }
+        guard parts.count > 1 else { return nil }
+        let keys = parts.compactMap { seed.nameToKey[$0] }
+        return keys.count == parts.count ? keys : nil
+    }
+
+    private static func unique(_ keys: [String]) -> [String] {
+        var seen: Set<String> = []
+        return keys.filter { seen.insert($0).inserted }
+    }
+
+    // MARK: - シード
+
+    private struct Seed: Sendable {
+        var entityTypes: [String: String]
+        var nameToKey: [String: String]
+        var contains: [String: [String]]
+        var aliases: [String: GeoResolution]
+    }
+
+    private static let seed: Seed = {
+        let decoder = JSONDecoder()
+        guard let masterData = GeoTagSeed.masterJSON.data(using: .utf8),
+            let aliasData = GeoTagSeed.aliasesJSON.data(using: .utf8),
+            let master = try? decoder.decode(MasterFile.self, from: masterData),
+            let aliasFile = try? decoder.decode(AliasFile.self, from: aliasData)
+        else {
+            // 生成物が壊れていると全ラベルが解けなくなる。テストで検出する。
+            return Seed(entityTypes: [:], nameToKey: [:], contains: [:], aliases: [:])
+        }
+        var types: [String: String] = [:]
+        var names: [String: String] = [:]
+        for entity in master.entities {
+            types[entity.key] = entity.type
+            for name in [entity.name] + entity.names {
+                let normalized = normalize(name)
+                if names[normalized] == nil { names[normalized] = entity.key }
+            }
+        }
+        var contains: [String: [String]] = [:]
+        for relation in master.relations where relation.type == "CONTAINS" {
+            contains[relation.from, default: []].append(relation.to)
+        }
+        return Seed(
+            entityTypes: types, nameToKey: names, contains: contains,
+            aliases: aliasFile.aliases.mapValues { $0.resolution })
+    }()
+
+    private struct MasterFile: Decodable {
+        struct Entity: Decodable {
+            var key: String
+            var type: String
+            var name: String
+            var names: [String]
+        }
+        struct Relation: Decodable {
+            var from: String
+            var type: String
+            var to: String
+        }
+        var entities: [Entity]
+        var relations: [Relation]
+    }
+
+    private struct AliasFile: Decodable {
+        var aliases: [String: AliasEntry]
+    }
+
+    private struct AliasEntry: Decodable {
+        var kind: String
+        var keys: [String]?
+        var key: String?
+        var parent: String?
+        var base: StringOrList?
+        var except: [String]?
+        var reason: String?
+
+        var resolution: GeoResolution {
+            let kind = GeoResolution.Kind(rawValue: kind) ?? .unresolved
+            switch kind {
+            case .keys: return GeoResolution(kind: .keys, keys: keys ?? [], parent: parent)
+            case .difference:
+                return GeoResolution(kind: .difference, base: base?.values ?? [], except: except ?? [])
+            case .others: return GeoResolution(kind: .others, parent: parent)
+            case .relative: return GeoResolution(kind: .relative, keys: key.map { [$0] } ?? [])
+            case .nonGeo: return GeoResolution(kind: .nonGeo)
+            case .unresolved: return GeoResolution(kind: .unresolved, reason: reason)
+            }
+        }
+    }
+
+    private struct StringOrList: Decodable {
+        var values: [String]
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let one = try? container.decode(String.self) {
+                values = [one]
+            } else {
+                values = try container.decode([String].self)
+            }
+        }
+    }
+}

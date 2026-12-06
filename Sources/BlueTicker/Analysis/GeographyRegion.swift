@@ -53,7 +53,74 @@ public enum GeographyRegion {
         "アジア", "米州", "北米", "欧州", "ヨーロッパ", "中南米", "オセアニア", "中東", "アフリカ",
     ]
 
+    /// 地理タグ（`GeoTags`）で解いてから、既存の粗い区分コードへ寄せる。
+    /// 新しいリゾルバが区分コードへ寄せられないとき（解けない・国だけ）は、従来の語の辞書へ落とす。
     public static func normalize(label: String) -> Normalized {
+        if let tagged = normalizeByGeoTag(label: label) { return tagged }
+        return legacyNormalize(label: label)
+    }
+
+    /// 地理タグの解釈結果を区分コードへ寄せる。1つでも区分コードが無い成分があれば nil。
+    static func normalizeByGeoTag(label: String) -> Normalized? {
+        let resolution = GeoTags.resolve(label)
+        var codes: [String] = []
+        switch resolution.kind {
+        case .keys, .relative:
+            var keys = resolution.keys
+            // 「中国(香港含む)」「中国・香港」は中国。香港・マカオ単独は区分コードを持たない。
+            if keys.contains("CN") { keys.removeAll { $0 == "HK" || $0 == "MO" } }
+            for key in keys {
+                guard let mapped = regionCodes(forKey: key) else { return nil }
+                codes += mapped
+            }
+        case .difference:
+            // 従来どおり、除外は成分に数えず、除外前の地域で寄せる。
+            for key in resolution.base {
+                guard let mapped = regionCodes(forKey: key) else { return nil }
+                codes += mapped
+            }
+        case .others:
+            guard let parent = resolution.parent else { return nil }
+            if parent == GeoTags.world || parent == GeoTags.overseas || parent == GeoTags.domestic {
+                codes = ["other"]
+            } else {
+                guard let mapped = regionCodes(forKey: parent) else { return nil }
+                codes = mapped
+            }
+        case .nonGeo, .unresolved:
+            return nil
+        }
+        guard !codes.isEmpty else { return nil }
+        let unique = Array(Set(codes)).sorted { rank($0) < rank($1) }
+        return Normalized(region: unique.joined(separator: "+"), components: unique)
+    }
+
+    /// 地理タグのキー → 区分コード（複合は複数）。区分コードが無いキーは nil。
+    private static func regionCodes(forKey key: String) -> [String]? {
+        switch key {
+        case "JP", "DOMESTIC": return ["japan"]
+        case "OVERSEAS": return ["overseas"]
+        case "OTHERS": return ["other"]
+        case "US": return ["united_states"]
+        case "CN": return ["china"]
+        case "CA", "R:NORTH_AMERICA": return ["north_america"]
+        case "R:CENTRAL_AMERICA", "R:SOUTH_AMERICA", "R:LATIN_AMERICA", "R:NORTH_CENTRAL_AMERICA":
+            return ["latin_america"]
+        case "R:AMERICAS": return ["americas"]
+        case "R:EUROPE": return ["europe"]
+        case "G:EMEA": return ["europe", "middle_east", "africa"]
+        case "G:EURO_AMERICA": return ["europe", "north_america"]
+        case "R:ASIA", "R:EAST_ASIA", "R:SOUTHEAST_ASIA", "R:SOUTH_ASIA", "R:CENTRAL_ASIA": return ["asia"]
+        case "R:ASIA_OCEANIA": return ["asia", "oceania"]
+        case "R:OCEANIA", "AU": return ["oceania"]
+        case "R:MIDDLE_EAST": return ["middle_east"]
+        case "R:AFRICA", "R:WEST_AFRICA": return ["africa"]
+        default: return nil
+        }
+    }
+
+    /// 従来の語の辞書（部分一致）。新しいリゾルバで区分コードに寄せられないときだけ使う。
+    static func legacyNormalize(label: String) -> Normalized {
         // 「子（親）」は子の地域として読む。「その他（アジア）」はアジアの残りなのでアジア。
         // 子が辞書に無い（タイ）ときは region を nil にして、開示の名前のまま別の行にする。
         let pair = label.replacingOccurrences(of: " ", with: "")
