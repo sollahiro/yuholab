@@ -46,7 +46,7 @@ final class FeedSession {
 struct TopView: View {
     @Binding var query: String
     @Bindable var feed: FeedSession
-    @FocusState private var focused: Bool
+    @State private var searchFocused = false
     @State private var searchResults: [CompanyHit] = []
     @State private var searchError: String?
     @State private var isSearching = false
@@ -54,20 +54,20 @@ struct TopView: View {
     @State private var searchGeneration = 0
 
     var body: some View {
-        Group {
-            if focused {
+        // 切り替えは ZStack の重ねで行う。フォーカス変化のたびに本文のビューを差し替えて
+        // アニメーションさせると、キーボードの出入りと干渉して不安定になる。
+        ZStack {
+            curationContent
+                .opacity(searchFocused ? 0 : 1)
+                .allowsHitTesting(!searchFocused)
+            if searchFocused {
                 searchContent
-                    .transition(.opacity)
-            } else {
-                curationContent
-                    .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.snappy(duration: 0.22), value: focused)
         .bltChrome("")
         .safeAreaInset(edge: .top, spacing: 0) {
-            TopSearchBar(query: $query, focused: $focused)
+            TopSearchBar(query: $query, isFocused: $searchFocused)
         }
         .onChange(of: query) { _, newValue in
             scheduleSearch(newValue, debounce: .milliseconds(280))
@@ -133,7 +133,7 @@ struct TopView: View {
                 }
             }
         }
-        .scrollDismissesKeyboard(.immediately)
+        .scrollDismissesKeyboard(.interactively)
         .scrollContentBackground(.hidden)
     }
 
@@ -323,7 +323,8 @@ struct CurationCarousel: View {
 /// バツは入力を消し、すでに空ならフォーカスを外して履歴一覧を閉じる。
 struct TopSearchBar: View {
     @Binding var query: String
-    var focused: FocusState<Bool>.Binding
+    @Binding var isFocused: Bool
+    @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 8) {
@@ -335,12 +336,12 @@ struct TopSearchBar: View {
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 .foregroundStyle(Theme.text)
-                .focused(focused)
-                .onSubmit { focused.wrappedValue = false }
-            if focused.wrappedValue {
+                .focused($focused)
+                .onSubmit { focused = false }
+            if isFocused {
                 Button {
                     if query.isEmpty {
-                        focused.wrappedValue = false
+                        focused = false
                     } else {
                         query = ""
                     }
@@ -360,5 +361,6 @@ struct TopSearchBar: View {
         .padding(.horizontal, 12)
         .padding(.top, 4)
         .padding(.bottom, 6)
+        .onChange(of: focused) { _, newValue in isFocused = newValue }
     }
 }
