@@ -357,27 +357,6 @@ public extension BltServerContext {
         await masterDataManager.edinetCode(forListedCode: code)
     }
 
-    /// 上場ユニバースのうち提出者業種が銀行業の 4 桁コード。業種 KPI（銀行）の対象選定に使う。
-    /// 業種が銀行業でなくても許可リスト・銀行様式 IS・預金マーカーの会社は ingest 側で足す。
-    func bankIndustryListedCodes() async -> Set<String> {
-        await masterDataManager.listedCodes(inIndustry: Xbrl.bankEdinetIndustry)
-    }
-
-    /// 業種 KPI ステップ 1: 銀行の jppfs BNK 数値と預貸率・OHR。決定論のみ。
-    /// 対象は ingest が「業種が銀行業」または「statements に預金マーカー / 銀行様式 IS」または
-    /// 許可リストで先に絞る。抽出側は預金マーカーだけでは対象にせず、業種＝銀行業・許可リスト・
-    /// 損益計算書の銀行様式（`OrdinaryIncomeBNK`）で判定する。
-    func extractIndustryKpis(
-        docID: String, code: String, correctionDocIDs: [String] = []
-    ) async -> IndustryKpiResolveResult {
-        let industry = await masterDataManager.getByCode(code)?.s33nm
-        guard let xbrlDir = await downloadAnnualFilingXbrl(
-            docID: docID, correctionDocIDs: correctionDocIDs
-        ) else { return .failed }
-        return BankIndustryKpiExtractor.resolve(
-            xbrlDir: xbrlDir, edinetIndustry: industry, listedCode: code)
-    }
-
     /// Statement 取り込み（Statement 本体）: 単一書類の XBRL から BS/PL/CF/SS を抽出する。決定論のみ（LLM不要）。
     /// statements 取り込みと同型: 1書類分のみを扱い、複数年度の履歴集約は
     /// 行わない。US-GAAP は `.notApplicable`（連結に数値 fact が無く正規化不可。notes と同方針）。

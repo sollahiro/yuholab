@@ -1,4 +1,4 @@
-// 有報(120)の取り込み候補選定。breakdowns / statements / statement-notes / industry-kpis の各取り込みステージが
+// 有報(120)の取り込み候補選定。breakdowns / statements / statement-notes の各取り込みステージが
 // 共用する（旧 filing-sections ステージの廃止後も、候補選定ロジックだけここに残している）。
 //
 // 保持窓は「各社 提出日時降順の直近 years 件」（有報は通常年1件のため ≈ years 年）。
