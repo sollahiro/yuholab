@@ -112,6 +112,14 @@ private func resolve(
         #expect(result.relatedCode == nil)
     }
 
+    @Test func renamedHoldingCompanyIsLinkedByAlternateSuffix() async {
+        let dir = await directory()
+        // 中点は正規化で消える。残る差は改称（ホールディングス → グループ）だけ。
+        let r = resolve("三井住友トラスト・ホールディングス㈱", kind: relationKindInvestee, ownCode: "2871", directory: dir)
+        #expect(r.relatedCode == "8309")
+        #expect(r.resolution == relationResolutionNameExact)
+    }
+
     @Test func investeeAndMajorShareholderAreNotLinkedViaParent() async {
         let dir = await directory()
         for kind in [relationKindInvestee, relationKindMajorShareholder] {
