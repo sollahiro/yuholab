@@ -69,7 +69,7 @@ enum BreakdownNormalizer {
     static func normalize(
         _ result: ExtractedBreakdown, consolidatedSales: Double?,
         labelsByTag: [String: String] = [:], profitTagOverride: String? = nil,
-        reportableSegmentAxis: Bool = false
+        reportableSegmentAxis: Bool = false, salesTagOverride: String? = nil
     ) -> BreakdownSnapshot? {
         guard result.method == "xbrl_facts", !result.facts.isEmpty else { return nil }
 
@@ -77,7 +77,8 @@ enum BreakdownNormalizer {
            let snapshot = normalizeSalesBasis(
                facts: result.facts, tables: result.tables, rowLabelsByTag: result.rowLabelsByTag,
                consolidatedSales: consolidatedSales, labelsByTag: labelsByTag,
-               profitTagOverride: profitTagOverride, reportableSegmentAxis: reportableSegmentAxis)
+               profitTagOverride: profitTagOverride, reportableSegmentAxis: reportableSegmentAxis,
+               salesTagOverride: salesTagOverride)
         {
             return snapshot
         }
@@ -110,11 +111,14 @@ enum BreakdownNormalizer {
     private static func normalizeSalesBasis(
         facts: [BreakdownFact], tables: [BreakdownTable], rowLabelsByTag: [String: Set<String>],
         consolidatedSales: Double, labelsByTag: [String: String] = [:],
-        profitTagOverride: String? = nil, reportableSegmentAxis: Bool = false
+        profitTagOverride: String? = nil, reportableSegmentAxis: Bool = false,
+        salesTagOverride: String? = nil
     ) -> BreakdownSnapshot? {
         var denominatorNeedsReview = false
         let denominatorTag: String
-        if let whitelisted = Xbrl.segmentExternalRevenueTags.first(where: { tag in
+        if let salesTagOverride {
+            denominatorTag = salesTagOverride
+        } else if let whitelisted = Xbrl.segmentExternalRevenueTags.first(where: { tag in
             facts.contains(where: { $0.tag == tag })
         }) {
             denominatorTag = whitelisted

@@ -501,7 +501,7 @@ enum StackedSegmentPnLNormalizer {
 
     // MARK: - グリッド / ブロック
 
-    private static func parseMarkdownGrid(_ markdown: String) -> [[String]] {
+    static func parseMarkdownGrid(_ markdown: String) -> [[String]] {
         var grid: [[String]] = []
         for line in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)

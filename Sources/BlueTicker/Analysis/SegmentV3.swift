@@ -58,8 +58,13 @@ enum SegmentV3 {
         } else {
             salesBasis = Self.salesBasis(of: segment, external: external)
         }
-        let externalSource = external ?? (
+        var externalSource = external ?? (
             salesBasis == segmentSalesBasisExternal ? snapshotFromPayload(segment) : nil)
+        // 収益の分解注記から読んだ売上（`RevenueNoteSegmentSales`）はタグ付き fact ではない。
+        // 利益などの出どころ（骨格の sourceKind）は変えず、売上セルだけ表由来にする。
+        if external == nil, Xbrl.revenueRecognitionTextBlockTags.contains(segment.denominatorTag) {
+            externalSource?.sourceKind = "html_table"
+        }
 
         for source in segment.rows {
             let kind = SegmentMemberKind.classify(localName: source.labelRaw, label: source.label)
