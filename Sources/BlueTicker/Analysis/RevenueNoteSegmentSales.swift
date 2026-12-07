@@ -68,21 +68,23 @@ enum RevenueNoteSegmentSales {
             })
         guard reportable.count >= 2 else { return nil }
 
-        let matched = tables.compactMap { table -> [(String?, Double)]? in
+        let matched = tables.compactMap { table -> (scale: Double, values: [(String?, Double)])? in
             guard table.period == "当期", let scale = scale(table.unitCaption) else { return nil }
-            return columns(
+            let values = columns(
                 grid: StackedSegmentPnLNormalizer.parseMarkdownGrid(table.markdown),
                 scale: scale, reportable: reportable, members: Set(templates.keys),
                 labelsByTag: labelsByTag, consolidatedSales: consolidatedSales)
+            return values.map { (scale, $0) }
         }
-        guard matched.count == 1, let values = matched.first else { return nil }
+        guard matched.count == 1, let (scale, values) = matched.first else { return nil }
+        let decimals = scale == 1_000_000 ? "-6" : "-3"
         return values.map { member, value in
             var fact = member.flatMap { templates[$0] } ?? entityTemplate
             fact.tag = tag
             fact.value = value
             fact.label = nil
             fact.unitRef = "JPY"
-            fact.decimals = "-6"
+            fact.decimals = decimals
             return fact
         }
     }
