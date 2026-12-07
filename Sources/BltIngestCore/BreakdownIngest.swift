@@ -125,7 +125,7 @@ func runBreakdownIngest(
             } else if isLLMBreakdownSource(existing.source), existing.needsReview {
                 // LLM は現行版でも needs_review で再試行（決定論とは非対称）。
                 flaggedForReview.append(cand)
-            } else if jevRetryable.contains(key) {
+            } else if jevRetryable[key] != nil {
                 // interest_bearing_debt は xbrl_facts でも、Jev が分類・近似重複で止まった行だけ再試行。
                 flaggedForReview.append(cand)
             } else {
@@ -144,110 +144,96 @@ func runBreakdownIngest(
     // 分類フェーズと実処理フェーズでリトライ予算を分ける。
     unhealthyRetries = 0
 
-    for cand in candidates {
-        if unhealthyRetries >= Api.ingestDbUnhealthyRetryThreshold {
-            logger?.error(
-                "DB接続が不安定なため 内訳取り込み(\(axis)) を中断します(リトライ\(unhealthyRetries)回・残り\(candidates.count - attempted)件は次回スケジュールで再試行)"
-            )
-            break
-        }
-        let key = CompanyBreakdown.compositeID(docID: cand.docID, axis: axis)
-        let existing = try await withDbRetry(
-            logger: logger, context: "docID=\(cand.docID)", onRetry: { unhealthyRetries += 1 }
-        ) {
-            try await CompanyBreakdown.find(key, on: db)
-        }
-        // interest_bearing_debt の Jev 再試行なら何回目か（0 は再試行でない）。
-        var ibdJevRetryAttempt = 0
-        if !forceDocIDs.contains(cand.docID), let row = existing {
-            let versionGated = isVersionGatedBreakdownSource(row.source)
-            if versionGated, row.cacheVersion == currentCacheVersion {
-                // 現行版の決定論は skip。LLM の needs_review は再試行する。
-                // content_hash は見ない。clean な geography_llm は --codes でも skip する。
-                // 経路の差し替え（旧 LLM 行→Jev 等）は対象行 DELETE（または --doc-ids）が必要。バンプしない。
-                // interest_bearing_debt は Jev が分類・近似重複で止まった行だけ現行版でも再試行。
-                let priorAttempts = ibdJevRetryAttempts(row.llmAudit)
-                let jevRetry = isJevRetryableBreakdown(
-                    axis: axis, needsReview: row.needsReview, warnings: row.payload.warnings,
-                    attempts: priorAttempts)
-                if !(isLLMBreakdownSource(row.source) && row.needsReview), !jevRetry {
-                    skipped += 1
-                    continue
-                }
-                if jevRetry { ibdJevRetryAttempt = priorAttempts + 1 }
-            }
-            if !versionGated, row.needsReview == false {
-                skipped += 1
-                continue
-            }
-        }
-        if let lim = limit, attempted >= lim { break }
-        attempted += 1
-
-        let resolveResult = await resolve(cand.docID)
-
-        switch resolveResult {
-        case .resolved(let payload, let source, let contentHash, let audit):
-            let storedAudit = stampingIBDJevRetryAttempt(audit, attempt: ibdJevRetryAttempt)
-            try await withDbRetry(
-                logger: logger, context: "docID=\(cand.docID)", onRetry: { unhealthyRetries += 1 }
-            ) {
-                try await storeBreakdown(
-                    existing: try await CompanyBreakdown.find(key, on: db),
-                    docID: cand.docID, axis: axis,
-                    code: cand.code, submitDateTime: cand.submitDateTime, payload: payload,
-                    source: source, contentHash: contentHash, cacheVersion: currentCacheVersion,
-                    llmAudit: storedAudit, db: db)
-            }
-            stored += 1
-            await logXbrlOverlayRegressionIfNeeded(
-                warnings: payload.warnings, code: cand.code, docID: cand.docID, db: db,
-                logger: logger)
-        case .notApplicable(let reason, let audit):
-            notApplicable += 1
-            switch reason {
-            case breakdownNotApplicableGeographyOnly: notApplicableGeographyOnly += 1
-            case breakdownNotApplicableSingleSegmentDisclosed: notApplicableSingleSegmentDisclosed += 1
-            case breakdownNotApplicableNotFound: break
-            default: notApplicableUnknown += 1
-            }
-            // 既存行が実データ（source != not_applicable）を保持している場合は上書きしない。
-            // 再試行（needsReview=true や cache_version 不一致）の対象になった行が、LLM 一時停止等の
-            // 一時的な理由で今回だけ notApplicable 判定された場合に、既存の正しいデータを
-            // 破壊してしまうため（Opus監査で指摘、issue #132）。`.failed` と同じ
-            // 「今回は進展なし、次回また再試行対象になる」扱いにする。
-            if let existing,
-                isProtectedBreakdownRow(existingSource: existing.source, newNotApplicableReason: reason)
-            {
-                logger?.warning(
-                    "内訳取り込み(\(axis)): 既存の実データ行を notApplicable(\(reason)) で上書きしません(次回再試行): docID=\(cand.docID) code=\(cand.code)"
+    // 抽出・解決（XBRL 取得・LLM）は DB を触らずに進め、書き込みは DeferredWriteBuffer に積んで
+    // まとめて流す（Neon の compute を起こし続けない）。upsert 時の find は flush 内で行う。
+    var regressionLogs: [(String, String, [String])] = []
+    try await DeferredWriteBuffer.run(
+        db: db, label: "内訳取り込み(\(axis))", logger: logger
+    ) { buffer in
+        for cand in candidates {
+            if unhealthyRetries + buffer.retryCount >= Api.ingestDbUnhealthyRetryThreshold {
+                logger?.error(
+                    "DB接続が不安定なため 内訳取り込み(\(axis)) を中断します(リトライ\(unhealthyRetries + buffer.retryCount)回・残り\(candidates.count - attempted)件は次回スケジュールで再試行)"
                 )
-            } else {
-                // E/F / geography not_found は決定的判定のため needsReview=false。
-                // unknown 等は要調査のため needsReview=true で残す（再計算は cache_version バンプ）。
-                // Jev が確率不足・欠測・文クラスの衝突で適用しなかったときは、決定的 reason でも
-                // needs_review を立て、判断を llm_audit に残す。
-                let withheld = audit?.jev?.needsReview == true
-                let needsReview = withheld || !isDeterministicBreakdownNotApplicableReason(reason)
-                let placeholder = BreakdownSnapshotPayload(
-                    axis: axis, denominator: 0, denominatorTag: "", rows: [],
-                    sourceKind: breakdownSourceNotApplicable, needsReview: needsReview, warnings: [])
-                try await withDbRetry(
-                    logger: logger, context: "docID=\(cand.docID)", onRetry: { unhealthyRetries += 1 }
-                ) {
+                break
+            }
+            let key = CompanyBreakdown.compositeID(docID: cand.docID, axis: axis)
+            // 既存行の情報は分類時の索引から引く（ループ中に DB を読まない）。
+            let existing = forceDocIDs.contains(cand.docID) ? nil : classifyIndex[key]
+            // interest_bearing_debt の Jev 再試行なら何回目か（0 は再試行でない）。
+            var ibdJevRetryAttempt = 0
+            if let row = existing, isVersionGatedBreakdownSource(row.source),
+                row.cacheVersion == currentCacheVersion,
+                let priorAttempts = jevRetryable[key]
+            {
+                ibdJevRetryAttempt = priorAttempts + 1
+            }
+            if let lim = limit, attempted >= lim { break }
+            attempted += 1
+
+            let resolveResult = await resolve(cand.docID)
+
+            switch resolveResult {
+            case .resolved(let payload, let source, let contentHash, let audit):
+                let storedAudit = stampingIBDJevRetryAttempt(audit, attempt: ibdJevRetryAttempt)
+                try await buffer.add(context: "docID=\(cand.docID)") { db in
                     try await storeBreakdown(
                         existing: try await CompanyBreakdown.find(key, on: db),
                         docID: cand.docID, axis: axis,
-                        code: cand.code, submitDateTime: cand.submitDateTime, payload: placeholder,
-                        source: breakdownSourceNotApplicable, contentHash: "",
-                        cacheVersion: currentCacheVersion, llmAudit: audit,
-                        notApplicableReason: reason, db: db)
+                        code: cand.code, submitDateTime: cand.submitDateTime, payload: payload,
+                        source: source, contentHash: contentHash, cacheVersion: currentCacheVersion,
+                        llmAudit: storedAudit, db: db)
                 }
+                stored += 1
+                regressionLogs.append((cand.code, cand.docID, payload.warnings))
+            case .notApplicable(let reason, let audit):
+                notApplicable += 1
+                switch reason {
+                case breakdownNotApplicableGeographyOnly: notApplicableGeographyOnly += 1
+                case breakdownNotApplicableSingleSegmentDisclosed: notApplicableSingleSegmentDisclosed += 1
+                case breakdownNotApplicableNotFound: break
+                default: notApplicableUnknown += 1
+                }
+                // 既存行が実データ（source != not_applicable）を保持している場合は上書きしない。
+                // 再試行（needsReview=true や cache_version 不一致）の対象になった行が、LLM 一時停止等の
+                // 一時的な理由で今回だけ notApplicable 判定された場合に、既存の正しいデータを
+                // 破壊してしまうため（Opus監査で指摘、issue #132）。`.failed` と同じ
+                // 「今回は進展なし、次回また再試行対象になる」扱いにする。
+                if let existing = classifyIndex[key],
+                    isProtectedBreakdownRow(existingSource: existing.source, newNotApplicableReason: reason)
+                {
+                    logger?.warning(
+                        "内訳取り込み(\(axis)): 既存の実データ行を notApplicable(\(reason)) で上書きしません(次回再試行): docID=\(cand.docID) code=\(cand.code)"
+                    )
+                } else {
+                    // E/F / geography not_found は決定的判定のため needsReview=false。
+                    // unknown 等は要調査のため needsReview=true で残す（再計算は cache_version バンプ）。
+                    // Jev が確率不足・欠測・文クラスの衝突で適用しなかったときは、決定的 reason でも
+                    // needs_review を立て、判断を llm_audit に残す。
+                    let withheld = audit?.jev?.needsReview == true
+                    let needsReview = withheld || !isDeterministicBreakdownNotApplicableReason(reason)
+                    let placeholder = BreakdownSnapshotPayload(
+                        axis: axis, denominator: 0, denominatorTag: "", rows: [],
+                        sourceKind: breakdownSourceNotApplicable, needsReview: needsReview, warnings: [])
+                    try await buffer.add(context: "docID=\(cand.docID)") { db in
+                        try await storeBreakdown(
+                            existing: try await CompanyBreakdown.find(key, on: db),
+                            docID: cand.docID, axis: axis,
+                            code: cand.code, submitDateTime: cand.submitDateTime, payload: placeholder,
+                            source: breakdownSourceNotApplicable, contentHash: "",
+                            cacheVersion: currentCacheVersion, llmAudit: audit,
+                            notApplicableReason: reason, db: db)
+                    }
+                }
+            case .failed:
+                failed += 1
+                logger?.warning("内訳取り込み(\(axis)) 取り込み失敗: docID=\(cand.docID) code=\(cand.code)")
             }
-        case .failed:
-            failed += 1
-            logger?.warning("内訳取り込み(\(axis)) 取り込み失敗: docID=\(cand.docID) code=\(cand.code)")
         }
+    }
+    for entry in regressionLogs {
+        await logXbrlOverlayRegressionIfNeeded(
+            warnings: entry.2, code: entry.0, docID: entry.1, db: db, logger: logger)
     }
 
     // 保持窓を超えた既存行を purge する。分類・実処理フェーズとは別のリトライ予算を使う。
@@ -391,27 +377,28 @@ func countServableBreakdowns(db: Database) async throws -> (servable: Int, unser
 
 // MARK: - read 経路（REST/MCP breakdown）
 
-/// 分類フェーズ用。needs_review の interest_bearing_debt 行のうち、Jev 再試行対象の合成 ID。
+/// 分類フェーズ用。needs_review の interest_bearing_debt 行のうち、Jev 再試行対象の合成 ID と、
+/// これまでの再試行回数（llm_audit 由来）。実処理ループで DB を読み直さないために分類時に持つ。
 /// 他軸・coverage だけの needs_review は空（payload を転送しない）。
 private func jevRetryableBreakdownIDs(
     axis: String, classifyRows: [CompanyBreakdownSourceVersionOnly], db: Database
-) async throws -> Set<String> {
-    guard axis == breakdownAxisInterestBearingDebt else { return [] }
+) async throws -> [String: Int] {
+    guard axis == breakdownAxisInterestBearingDebt else { return [:] }
     let ids = classifyRows.compactMap { row -> String? in
         guard row.needsReview, let id = row.id else { return nil }
         return id
     }
-    guard !ids.isEmpty else { return [] }
+    guard !ids.isEmpty else { return [:] }
     let rows = try await CompanyBreakdown.query(on: db)
         .filter(\.$id ~~ ids)
         .all()
-    return Set(rows.compactMap { row -> String? in
+    return Dictionary(uniqueKeysWithValues: rows.compactMap { row -> (String, Int)? in
         guard let id = row.id,
             isJevRetryableBreakdown(
                 axis: axis, needsReview: row.needsReview, warnings: row.payload.warnings,
                 attempts: ibdJevRetryAttempts(row.llmAudit))
         else { return nil }
-        return id
+        return (id, ibdJevRetryAttempts(row.llmAudit))
     })
 }
 

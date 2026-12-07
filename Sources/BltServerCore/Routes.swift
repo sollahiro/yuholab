@@ -25,6 +25,10 @@ func registerRoutes(
     app.middleware = .init()
     app.middleware.use(AccessLogMiddleware())
     app.middleware.use(BltErrorMiddleware())
+    // DATABASE_URL 未設定（DB なし）のときは何もしない。
+    if let url = Environment.get("DATABASE_URL"), !url.isEmpty {
+        app.middleware.use(MasterDataPollMiddleware())
+    }
 
     // GET /healthz: 認証不要のヘルスチェック（Fly.io / ロードバランサ用）。
     // /v1 の認証より前に、認証グループの外へ登録する。

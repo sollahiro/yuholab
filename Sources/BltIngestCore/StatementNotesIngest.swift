@@ -75,6 +75,7 @@ func runStatementNotesIngest(
     var failed = 0
     var skipped = 0
     var unhealthyRetries = 0
+    var regressionLogs: [(String, String, [String])] = []
     var missing: [FilingDocCandidate] = []
     var flaggedForReview: [FilingDocCandidate] = []
     var staleVersion: [FilingDocCandidate] = []
@@ -120,70 +121,64 @@ func runStatementNotesIngest(
     // 分類フェーズと実処理フェーズでリトライ予算を分ける。
     unhealthyRetries = 0
 
-    for cand in candidates {
-        if unhealthyRetries >= Api.ingestDbUnhealthyRetryThreshold {
-            logger?.error(
-                "DB接続が不安定なため 財務諸表注記取り込み(\(noteType)) を中断します(リトライ\(unhealthyRetries)回・残り\(candidates.count - attempted)件は次回スケジュールで再試行)"
-            )
-            break
-        }
-        let key = CompanyStatementNote.compositeID(docID: cand.docID, noteType: noteType)
-        let existing = try await withDbRetry(
-            logger: logger, context: "docID=\(cand.docID)", onRetry: { unhealthyRetries += 1 }
-        ) {
-            try await CompanyStatementNote.find(key, on: db)
-        }
-        if !forceDocIDs.contains(cand.docID), let row = existing, row.needsReview == false,
-            // `--doc-ids` は現行版・needs_review=false でも書き直す（艦隊の skip は変えない）。
-            !isVersionGatedStatementNoteSource(row.source) || row.cacheVersion == currentCacheVersion
-        {
-            skipped += 1
-            continue
-        }
-        if let lim = limit, attempted >= lim { break }
-        attempted += 1
-
-        switch await resolve(cand.docID, cand.code) {
-        case .resolved(let payload, let source, let contentHash):
-            try await withDbRetry(
-                logger: logger, context: "docID=\(cand.docID)", onRetry: { unhealthyRetries += 1 }
-            ) {
-                try await storeStatementNote(
-                    existing: try await CompanyStatementNote.find(key, on: db),
-                    docID: cand.docID, noteType: noteType,
-                    code: cand.code, submitDateTime: cand.submitDateTime, payload: payload,
-                    source: source, contentHash: contentHash, cacheVersion: currentCacheVersion,
-                    db: db)
-            }
-            stored += 1
-            await logXbrlOverlayRegressionIfNeeded(
-                warnings: payload.warnings, code: cand.code, docID: cand.docID, db: db,
-                logger: logger)
-        case .notApplicable(let reason):
-            notApplicable += 1
-            if let existing, existing.source != statementNoteSourceNotApplicable {
-                logger?.warning(
-                    "財務諸表注記取り込み(\(noteType)): 既存の実データ行を notApplicable(\(reason)) で上書きしません(次回再試行): docID=\(cand.docID) code=\(cand.code)"
+    // 抽出は DB を触らずに進め、書き込みは DeferredWriteBuffer に積んでまとめて流す
+    // （Neon の compute を起こし続けない）。upsert 時の find は flush 内で行う。
+    try await DeferredWriteBuffer.run(
+        db: db, label: "財務諸表注記取り込み(\(noteType))", logger: logger
+    ) { buffer in
+        for cand in candidates {
+            if unhealthyRetries + buffer.retryCount >= Api.ingestDbUnhealthyRetryThreshold {
+                logger?.error(
+                    "DB接続が不安定なため 財務諸表注記取り込み(\(noteType)) を中断します(リトライ\(unhealthyRetries + buffer.retryCount)回・残り\(candidates.count - attempted)件は次回スケジュールで再試行)"
                 )
-            } else {
-                let placeholder = StatementNotePayload(
-                    needsReview: false, warnings: [])
-                try await withDbRetry(
-                    logger: logger, context: "docID=\(cand.docID)", onRetry: { unhealthyRetries += 1 }
-                ) {
+                break
+            }
+            let key = CompanyStatementNote.compositeID(docID: cand.docID, noteType: noteType)
+            if let lim = limit, attempted >= lim { break }
+            attempted += 1
+
+            switch await resolve(cand.docID, cand.code) {
+            case .resolved(let payload, let source, let contentHash):
+                try await buffer.add(context: "docID=\(cand.docID)") { db in
                     try await storeStatementNote(
                         existing: try await CompanyStatementNote.find(key, on: db),
                         docID: cand.docID, noteType: noteType,
-                        code: cand.code, submitDateTime: cand.submitDateTime,
-                        payload: placeholder, source: statementNoteSourceNotApplicable,
-                        contentHash: "", cacheVersion: currentCacheVersion,
-                        notApplicableReason: reason, db: db)
+                        code: cand.code, submitDateTime: cand.submitDateTime, payload: payload,
+                        source: source, contentHash: contentHash, cacheVersion: currentCacheVersion,
+                        db: db)
                 }
+                stored += 1
+                // 回帰ログは DB を読む。書き込みの flush 後にまとめて出す。
+                regressionLogs.append((cand.code, cand.docID, payload.warnings))
+            case .notApplicable(let reason):
+                notApplicable += 1
+                // 既存の実データ行は分類時点の索引で判定する（ループ中に DB を読まない）。
+                if let existing = classifyIndex[key], existing.source != statementNoteSourceNotApplicable {
+                    logger?.warning(
+                        "財務諸表注記取り込み(\(noteType)): 既存の実データ行を notApplicable(\(reason)) で上書きしません(次回再試行): docID=\(cand.docID) code=\(cand.code)"
+                    )
+                } else {
+                    let placeholder = StatementNotePayload(
+                        needsReview: false, warnings: [])
+                    try await buffer.add(context: "docID=\(cand.docID)") { db in
+                        try await storeStatementNote(
+                            existing: try await CompanyStatementNote.find(key, on: db),
+                            docID: cand.docID, noteType: noteType,
+                            code: cand.code, submitDateTime: cand.submitDateTime,
+                            payload: placeholder, source: statementNoteSourceNotApplicable,
+                            contentHash: "", cacheVersion: currentCacheVersion,
+                            notApplicableReason: reason, db: db)
+                    }
+                }
+            case .failed:
+                failed += 1
+                logger?.warning("財務諸表注記取り込み(\(noteType)) 取り込み失敗: docID=\(cand.docID) code=\(cand.code)")
             }
-        case .failed:
-            failed += 1
-            logger?.warning("財務諸表注記取り込み(\(noteType)) 取り込み失敗: docID=\(cand.docID) code=\(cand.code)")
         }
+    }
+    for entry in regressionLogs {
+        await logXbrlOverlayRegressionIfNeeded(
+            warnings: entry.2, code: entry.0, docID: entry.1, db: db, logger: logger)
     }
 
     // 保持窓を超えた既存行を purge する。分類・実処理フェーズとは別のリトライ予算を使う。

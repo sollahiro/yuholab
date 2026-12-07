@@ -210,7 +210,8 @@ public enum Api {
     static let cacheLockTimeoutSeconds: Double = 3 * 60
 
     /// EDINET マスタデータ（コードリスト CSV）の Neon 定期ポーリング間隔（秒）。
-    /// デプロイ不要で手動アップロードを反映するための鮮度チェック周期。
+    /// デプロイ不要で手動アップロードを反映するための鮮度チェックの最小間隔。タイマーではなく、起動時と
+    /// 間隔経過後の最初のリクエストで確認する（アクセスが無い間は Neon を起こさない）。
     /// BltServerCore（起動中サーバーのポーリングループ）から参照するため public。
     public static let masterDataPollIntervalSeconds: UInt64 = 1800
 }

@@ -101,53 +101,42 @@ func runStatementIngest(
     // 分類フェーズと実処理フェーズでリトライ予算を分ける。
     unhealthyRetries = 0
 
-    for cand in candidates {
-        if unhealthyRetries >= Api.ingestDbUnhealthyRetryThreshold {
-            logger?.error(
-                "DB接続が不安定なため Statement 取り込み を中断します(リトライ\(unhealthyRetries)回・残り\(candidates.count - attempted)件は次回スケジュールで再試行)"
-            )
-            break
-        }
-        let existing = try await withDbRetry(
-            logger: logger, context: "docID=\(cand.docID)", onRetry: { unhealthyRetries += 1 }
-        ) {
-            try await CompanyStatement.find(cand.docID, on: db)
-        }
-        if !forceDocIDs.contains(cand.docID), let row = existing,
-            row.cacheVersion == statementCacheVersion
-        {
-            skipped += 1
-            continue
-        }
-        if let lim = limit, attempted >= lim { break }
-        attempted += 1
-        switch await extract(cand.docID) {
-        case .resolved(let payload):
-            try await withDbRetry(
-                logger: logger, context: "docID=\(cand.docID)", onRetry: { unhealthyRetries += 1 }
-            ) {
-                try await storeCompanyStatement(
-                    existing: try await CompanyStatement.find(cand.docID, on: db),
-                    docID: cand.docID, code: cand.code,
-                    submitDateTime: cand.submitDateTime, payload: payload, db: db)
+    // 抽出は DB を触らずに進め、書き込みは DeferredWriteBuffer に積んでまとめて流す
+    // （Neon の compute を起こし続けない）。upsert 時の find は flush 内で行う。
+    try await DeferredWriteBuffer.run(db: db, label: "Statement 取り込み", logger: logger) { buffer in
+        for cand in candidates {
+            if unhealthyRetries + buffer.retryCount >= Api.ingestDbUnhealthyRetryThreshold {
+                logger?.error(
+                    "DB接続が不安定なため Statement 取り込み を中断します(リトライ\(unhealthyRetries + buffer.retryCount)回・残り\(candidates.count - attempted)件は次回スケジュールで再試行)"
+                )
+                break
             }
-            stored += 1
-        case .notApplicable:
-            // US-GAAP 等。空プレースホルダを保存し、現行 version では再試行しない
-            // （読み取りはプレースホルダを除外して 404 相当を維持）。
-            try await withDbRetry(
-                logger: logger, context: "docID=\(cand.docID)", onRetry: { unhealthyRetries += 1 }
-            ) {
-                try await storeCompanyStatement(
-                    existing: try await CompanyStatement.find(cand.docID, on: db),
-                    docID: cand.docID, code: cand.code,
-                    submitDateTime: cand.submitDateTime,
-                    payload: statementNotApplicablePlaceholderYear(docID: cand.docID), db: db)
+            if let lim = limit, attempted >= lim { break }
+            attempted += 1
+            switch await extract(cand.docID) {
+            case .resolved(let payload):
+                try await buffer.add(context: "docID=\(cand.docID)") { db in
+                    try await storeCompanyStatement(
+                        existing: try await CompanyStatement.find(cand.docID, on: db),
+                        docID: cand.docID, code: cand.code,
+                        submitDateTime: cand.submitDateTime, payload: payload, db: db)
+                }
+                stored += 1
+            case .notApplicable:
+                // US-GAAP 等。空プレースホルダを保存し、現行 version では再試行しない
+                // （読み取りはプレースホルダを除外して 404 相当を維持）。
+                try await buffer.add(context: "docID=\(cand.docID)") { db in
+                    try await storeCompanyStatement(
+                        existing: try await CompanyStatement.find(cand.docID, on: db),
+                        docID: cand.docID, code: cand.code,
+                        submitDateTime: cand.submitDateTime,
+                        payload: statementNotApplicablePlaceholderYear(docID: cand.docID), db: db)
+                }
+                notApplicable += 1
+            case .failed:
+                failed += 1
+                logger?.warning("Statement 取り込み失敗: docID=\(cand.docID) code=\(cand.code)")
             }
-            notApplicable += 1
-        case .failed:
-            failed += 1
-            logger?.warning("Statement 取り込み失敗: docID=\(cand.docID) code=\(cand.code)")
         }
     }
 
