@@ -45,12 +45,20 @@ enum PerShareExtractor {
     /// `_OrdinaryShareMember` の文脈。優先株式など他クラスの文脈は使わない）。
     /// 5期とも値が無ければ nil。EPS は最新年度に値を持ったタグを全期で使う（期ごとにタグを混ぜない）。
     static func history(tagElements el: XbrlTagElements, ifrsBps: [Int: Double] = [:]) -> [PerShareHistoryPoint]? {
+        // 期ごとに、優先順位の高いタグ・文脈で値のある最初のものを使う。
+        // - IFRS の損益計算書の本表タグは当期・前期の2期分しか文脈が無く、5期分は Summary タグ側にあるため、
+        //   期をまたいでタグが変わる（同じ概念で値は同じ）。
+        // - 連結（接尾辞なしの文脈）に値が無い期は、提出会社の表（`_NonConsolidatedMember`）の値を使う。
+        //   連結財務諸表を作らない会社は全期がこちら、連結を作り始めた会社は古い期がこちらになる
+        //   （古い期は連結でなく単体の値になる）。
         func series(_ tags: [String], durationSuffix: String = "Duration") -> [Int: Double] {
-            guard let tag = tags.first(where: { el[$0]?["CurrentYear\(durationSuffix)"] != nil }) else { return [:] }
             var out: [Int: Double] = [:]
             for n in 0...4 {
-                let prefix = n == 0 ? "CurrentYear\(durationSuffix)" : "Prior\(n)Year\(durationSuffix)"
-                if let v = el[tag]?[prefix] { out[n] = v }
+                let context = n == 0 ? "CurrentYear\(durationSuffix)" : "Prior\(n)Year\(durationSuffix)"
+                let candidates = [context, context + "_NonConsolidatedMember"]
+                if let value = candidates.lazy.compactMap({ c in tags.lazy.compactMap { el[$0]?[c] }.first }).first {
+                    out[n] = value
+                }
             }
             return out
         }
@@ -58,9 +66,9 @@ enum PerShareExtractor {
         let diluted = series(Xbrl.dilutedEpsTags)
         // BPS は Summary の期末値（連結＝接尾辞なしの文脈）。現行 BPS 取得と同じ優先順位（IFRS の誤称タグ →
         // US-GAAP → 日本基準）。IFRS の誤称タグは単位（1株当たり金額か）の判定が要るので呼び出し側が `ifrsBps` で渡す。
-        let bps = ifrsBps.isEmpty
-            ? series(Xbrl.equityPerShareUSGAAPTags + Xbrl.netAssetsPerShareTags, durationSuffix: "Instant")
-            : ifrsBps
+        let bps = ifrsBps.merging(
+            series(Xbrl.equityPerShareUSGAAPTags + Xbrl.netAssetsPerShareTags, durationSuffix: "Instant")
+        ) { ifrs, _ in ifrs }
         // 継続・非継続（IFRS 損益計算書の本表タグ。当期・前期の2期分しか文脈が無い）。
         func operations(_ tag: String) -> [Int: Double] {
             var out: [Int: Double] = [:]
