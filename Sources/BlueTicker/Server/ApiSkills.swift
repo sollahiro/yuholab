@@ -25,7 +25,8 @@ import Foundation
 /// `GET /waterfall/segment` を追加。
 /// v16（2026-11-12）: 報告セグメント年次は `GET /waterfall/segment` 1 本。つなぎは years[] に載せ、
 /// `/waterfall/segment/transitions` は置かない。years（既定 5）と fiscal_year（単年）。
-public let apiSkillsSchemaVersion = 21
+/// v22（2026-12-07）: shares の応答を `history`（直近5期）だけにし、`items` を廃止した。
+public let apiSkillsSchemaVersion = 22
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -634,14 +635,19 @@ public func apiSkillsCatalog() -> [ApiSkill] {
             id: "get-shares",
             name: "株式",
             description: """
-                有価証券報告書に記載された EPS（1株当たり当期純利益）・希薄化後 EPS・BPS（1株当たり純資産）・
-                発行済株式総数を取得します（格納済みデータのみ）。値は有報の記載をそのまま返します。
+                有価証券報告書の主要な経営指標等の推移から、直近5期の EPS（1株当たり当期純利益）・希薄化後 EPS・
+                BPS（1株当たり純資産）・発行済株式総数を取得します（格納済みデータのみ）。
                 対象は上場企業。doc_id を省略すると最新の有価証券報告書を使用します。
-                items は key（eps / continuing_eps / discontinued_eps / diluted_eps / continuing_diluted_eps /
-                discontinued_diluted_eps / bps / issued_shares）・label（表示名）・value・unit
-                （currency_per_share / shares）の行で。1株当たり金額の通貨はトップの currency（ISO 4217）です。、開示の無い key は行ごと省きます（潜在株式が無い会社の
-                diluted_eps など）。continuing_* / discontinued_* は IFRS で継続事業・非継続事業別の EPS を
-                損益計算書に開示している会社だけにあります。
+                応答は {code, doc_id, currency, history[]}。1株当たり金額の通貨は currency（ISO 4217）です。
+                history は最新年度が先頭で、years_ago（0〜4）・eps・diluted_eps・bps・issued_shares を持ちます
+                （開示の無い値は null。潜在株式が無い会社の diluted_eps など）。
+                EPS・希薄化後 EPS・BPS は連結、issued_shares は提出会社の推移表の値です（千株単位のため最新年度以外は
+                千株未満が丸められる。最新年度は【株式の総数等】の正確な値）。
+                continuing_eps / discontinued_eps / continuing_diluted_eps / discontinued_diluted_eps は IFRS で
+                継続事業・非継続事業別の EPS を損益計算書に開示している会社だけにあり、損益計算書にある当期・前期
+                （years_ago 0・1）の2期分だけです。
+                値は取得した有報の推移表の値で、株式分割・併合の遡及修正は、その後に提出された有報から反映されます。
+                推移表を取り込む前の書類は、最新年度（years_ago 0）の1件だけです。
                 取得できない場合はエラー応答とともに reason が返ることがあります
                 （reason 無しは単に未取り込み。404）。
                 not_found（当該書類に開示・XBRLタグが見つからない＝正当な欠測）。

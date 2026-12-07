@@ -185,31 +185,36 @@ public struct SharesItem: Codable, Sendable, Equatable {
     }
 }
 
-/// `shares` API の公開レスポンス（{code, doc_id, items}）。値は財務諸表注記取り込みの2注記
+/// `shares` API の公開レスポンス（{code, doc_id, currency, history[]}）。値は財務諸表注記取り込みの2注記
 /// （`per_share_information` / `issued_shares_and_capital` の期末発行済株式数）を1書類に揃えたもの。
 public struct SharesResponse: Codable, Sendable, Equatable {
     public var code: String
     public var docId: String
     /// 1株当たり金額の通貨（ISO 4217）。同じ書類の損益計算書の通貨。
     public var currency: String
-    public var items: [SharesItem]
+    /// 直近5期の推移（最新年度が先頭）。値は最新の有報の主要な経営指標等の推移表（遡及修正後）。
+    public var history: [PerShareHistoryPoint]
 
     private enum CodingKeys: String, CodingKey {
         case code
         case docId = "doc_id"
         case currency
-        case items
+        case history
     }
 
-    public init(code: String, docId: String, currency: String = AmountUnit.jpy, items: [SharesItem]) {
+    public init(
+        code: String, docId: String, currency: String = AmountUnit.jpy, history: [PerShareHistoryPoint]
+    ) {
         self.code = code
         self.docId = docId
         self.currency = currency
-        self.items = items
+        self.history = history
     }
 
     public func jsonObject() -> [String: Any] {
-        ["code": code, "doc_id": docId, "currency": currency, "items": items.map { $0.jsonObject() }]
+        [
+            "code": code, "doc_id": docId, "currency": currency, "history": history.map { $0.jsonObject() },
+        ]
     }
 }
 
@@ -266,6 +271,8 @@ public struct StatementNotePayload: Codable, Sendable {
     /// 期末スナップショット（離散XBRLタグ）。`issued_shares_and_capital` note_type 専用。
     public var issuedSharesAsOf: IssuedSharesAsOfPayload?
     public var borrowingsComponents: [BorrowingsComponentPayload]?
+    /// 主要な経営指標等の推移（直近5期の EPS・潜在株式調整後EPS・発行済株式総数）。`per_share_information` 専用。
+    public var perShareHistory: [PerShareHistoryPoint]?
     public var needsReview: Bool
     public var warnings: [String]
 
@@ -274,6 +281,7 @@ public struct StatementNotePayload: Codable, Sendable {
         capexSegments: [CapexSegmentPayload]? = nil,
         issuedSharesAsOf: IssuedSharesAsOfPayload? = nil,
         borrowingsComponents: [BorrowingsComponentPayload]? = nil,
+        perShareHistory: [PerShareHistoryPoint]? = nil,
         needsReview: Bool = false, warnings: [String] = []
     ) {
         self.value = value
@@ -282,6 +290,7 @@ public struct StatementNotePayload: Codable, Sendable {
         self.capexSegments = capexSegments
         self.issuedSharesAsOf = issuedSharesAsOf
         self.borrowingsComponents = borrowingsComponents
+        self.perShareHistory = perShareHistory
         self.needsReview = needsReview
         self.warnings = warnings
     }
@@ -298,6 +307,7 @@ public struct StatementNotePayload: Codable, Sendable {
             "capex_segments": capexSegments.map { $0.map { $0.jsonObject() } } as Any? ?? NSNull(),
             "borrowings_components": borrowingsComponents.map { $0.map { $0.jsonObject() } } as Any? ?? NSNull(),
             "as_of_period_end": issuedSharesAsOf?.jsonObject() as Any? ?? NSNull(),
+            "per_share_history": perShareHistory.map { $0.map { $0.jsonObject() } } as Any? ?? NSNull(),
             "needs_review": needsReview,
             "warnings": warnings,
         ]
@@ -365,6 +375,53 @@ public struct CapexSegmentPayload: Codable, Sendable {
             "yoy_percent": yoyPercent as Any? ?? NSNull(),
             "description": description as Any? ?? NSNull(),
             "is_total": isTotal,
+        ]
+    }
+}
+
+/// 主要な経営指標等の推移（直近5期）の1期分。`yearsAgo` は最新年度（0）からの遡り年数（0〜4）。
+/// 値は最新の有報の推移表（XBRL の `PriorNYear*` 文脈）で、株式分割・併合の遡及修正が入っていればその後の値。
+/// 発行済株式総数は推移表が千株単位のため、最新年度以外は千株未満が丸められる。
+public struct PerShareHistoryPoint: Codable, Sendable, Equatable {
+    public var yearsAgo: Int
+    public var eps: Double?
+    public var dilutedEps: Double?
+    public var bps: Double?
+    public var issuedShares: Double?
+    /// IFRS の継続・非継続事業別 EPS。損益計算書の本表タグ（当期と前期の2期分のみ）から取るので、
+    /// `yearsAgo` が 0・1 の行にだけ入る（推移表のタグ ではない）。
+    public var continuingEps: Double?
+    public var discontinuedEps: Double?
+    public var continuingDilutedEps: Double?
+    public var discontinuedDilutedEps: Double?
+
+    public init(
+        yearsAgo: Int, eps: Double?, dilutedEps: Double?, bps: Double? = nil, issuedShares: Double?,
+        continuingEps: Double? = nil, discontinuedEps: Double? = nil,
+        continuingDilutedEps: Double? = nil, discontinuedDilutedEps: Double? = nil
+    ) {
+        self.yearsAgo = yearsAgo
+        self.eps = eps
+        self.dilutedEps = dilutedEps
+        self.bps = bps
+        self.issuedShares = issuedShares
+        self.continuingEps = continuingEps
+        self.discontinuedEps = discontinuedEps
+        self.continuingDilutedEps = continuingDilutedEps
+        self.discontinuedDilutedEps = discontinuedDilutedEps
+    }
+
+    public func jsonObject() -> [String: Any] {
+        [
+            "years_ago": yearsAgo,
+            "eps": eps as Any? ?? NSNull(),
+            "continuing_eps": continuingEps as Any? ?? NSNull(),
+            "discontinued_eps": discontinuedEps as Any? ?? NSNull(),
+            "diluted_eps": dilutedEps as Any? ?? NSNull(),
+            "continuing_diluted_eps": continuingDilutedEps as Any? ?? NSNull(),
+            "discontinued_diluted_eps": discontinuedDilutedEps as Any? ?? NSNull(),
+            "bps": bps as Any? ?? NSNull(),
+            "issued_shares": issuedShares as Any? ?? NSNull(),
         ]
     }
 }

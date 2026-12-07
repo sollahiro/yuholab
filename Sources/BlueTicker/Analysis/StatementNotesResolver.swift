@@ -515,10 +515,17 @@ enum StatementNotesResolver {
         guard !items.isEmpty else {
             return .notApplicable(reason: statementNoteNotApplicableNotFound)
         }
-        let hash = items.sorted { $0.tag < $1.tag }.map { "\($0.tag)=\($0.value)" }.joined(separator: ",")
+        let history = PerShareExtractor.history(
+            tagElements: allTagElements, ifrsBps: resolveEquityPerShareIFRSMislabeledSeries(xbrlDir: xbrlDir))
+        var hash = items.sorted { $0.tag < $1.tag }.map { "\($0.tag)=\($0.value)" }.joined(separator: ",")
+        if let history {
+            hash += ";h=" + history.map {
+                "\($0.yearsAgo):\($0.eps ?? -1):\($0.dilutedEps ?? -1):\($0.bps ?? -1):\($0.issuedShares ?? -1):\($0.continuingEps ?? -1):\($0.discontinuedEps ?? -1):\($0.continuingDilutedEps ?? -1):\($0.discontinuedDilutedEps ?? -1)"
+            }.joined(separator: ",")
+        }
         return .resolved(
-            payload: StatementNotePayload(items: items), source: statementNoteSourceXbrlFacts,
-            contentHash: hash)
+            payload: StatementNotePayload(items: items, perShareHistory: history),
+            source: statementNoteSourceXbrlFacts, contentHash: hash)
     }
 
     /// IFRS企業の「1株当たり親会社株主持分」相当値。EDINETタクソノミ上は
@@ -533,6 +540,17 @@ enum StatementNotesResolver {
               AmountUnit.isPerShare(unitRef: fact.unitRef)
         else { return nil }
         return fact.value
+    }
+
+    /// `resolveEquityPerShareIFRSMislabeled` の推移（最新年度 0〜4期前）。同じ単位判定（1株当たり金額のみ）。
+    private static func resolveEquityPerShareIFRSMislabeledSeries(xbrlDir: URL) -> [Int: Double] {
+        let facts = XBRLUtils.collectAllNumericFacts(in: xbrlDir)["EquityToAssetRatioIFRSSummaryOfBusinessResults"]
+        var out: [Int: Double] = [:]
+        for n in 0...4 {
+            let context = n == 0 ? "CurrentYearInstant" : "Prior\(n)YearInstant"
+            if let fact = facts?[context], AmountUnit.isPerShare(unitRef: fact.unitRef) { out[n] = fact.value }
+        }
+        return out
     }
 
     /// 設備投資等の概要（`capital_expenditures_overview` note_type）。

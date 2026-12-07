@@ -239,3 +239,38 @@ enum APIClientError: LocalizedError {
         }
     }
 }
+
+
+/// `GET /v1/companies/{code}/shares` の1期分（`history` の要素）。値の無い項目は null。
+struct SharesHistoryPoint: Decodable, Sendable, Equatable {
+    var yearsAgo: Int
+    var eps: Double?
+    var dilutedEps: Double?
+    var bps: Double?
+    var issuedShares: Double?
+    var continuingEps: Double?
+
+    private enum CodingKeys: String, CodingKey {
+        case yearsAgo = "years_ago"
+        case eps
+        case dilutedEps = "diluted_eps"
+        case bps
+        case issuedShares = "issued_shares"
+        case continuingEps = "continuing_eps"
+    }
+}
+
+/// `GET /v1/companies/{code}/shares`。直近5期（最新年度が先頭）。
+struct SharesResponse: Decodable, Sendable {
+    var code: String
+    var docId: String
+    var currency: String
+    var history: [SharesHistoryPoint]
+
+    private enum CodingKeys: String, CodingKey {
+        case code
+        case docId = "doc_id"
+        case currency
+        case history
+    }
+}
