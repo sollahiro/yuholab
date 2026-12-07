@@ -54,7 +54,7 @@ import Testing
         }
     }
 
-    /// get-shares は株式の4値だけ。旧 notes の note_type・資本金・推移の表をカタログに載せない。
+    /// get-shares は株式の指標（history）だけ。旧 notes の note_type・資本金・推移の表をカタログに載せない。
     @Test func sharesCatalogListsKeysAndOmitsRetiredNotes() throws {
         let skill = try #require(apiSkill(id: "get-shares"))
         #expect(skill.path == "/v1/companies/{code}/shares")
@@ -89,7 +89,7 @@ import Testing
         #expect(!skill.description.contains("axis=business"))
         #expect(skill.description.contains("needs_review"))
         #expect(skill.description.contains("interest_bearing_debt_lease_denominator_from_notes"))
-        #expect(apiSkillsSchemaVersion == 21)
+        #expect(apiSkillsSchemaVersion == 22)
         let waterfall = try #require(apiSkill(id: "get-segment-waterfall"))
         #expect(waterfall.path == "/v1/companies/{code}/waterfall/segment")
         #expect(waterfall.parameters.contains { $0.name == "years" })

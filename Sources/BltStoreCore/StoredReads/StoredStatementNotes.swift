@@ -178,9 +178,32 @@ package func composeShares(
         else { continue }
         items.insert(SharesItem(key: key, label: label, value: line.value, unit: "yen_per_share"), at: index + 1)
     }
-    if let code, let docID, !items.isEmpty {
-        return .found(SharesResponse(code: code, docId: docID, currency: currency, items: items, history: history)
-                .jsonObject())
+    // 公開面は `history` だけ。最新年度（years_ago 0）の欠けは、同じ書類の個別の値（items）で埋める。
+    // 推移を取り込む前の格納行（`per_share_history` なし）は、items から最新年度1件の history を作る。
+    let latest = Dictionary(items.map { ($0.key, $0.value) }, uniquingKeysWith: { first, _ in first })
+    if let index = history.firstIndex(where: { $0.yearsAgo == 0 }) {
+        history[index].eps = history[index].eps ?? latest["eps"]
+        history[index].dilutedEps = history[index].dilutedEps ?? latest["diluted_eps"]
+        history[index].bps = history[index].bps ?? latest["bps"]
+        history[index].issuedShares = history[index].issuedShares ?? latest[sharesIssuedSharesKey]
+        history[index].continuingEps = history[index].continuingEps ?? latest["continuing_eps"]
+        history[index].discontinuedEps = history[index].discontinuedEps ?? latest["discontinued_eps"]
+        history[index].continuingDilutedEps =
+            history[index].continuingDilutedEps ?? latest["continuing_diluted_eps"]
+        history[index].discontinuedDilutedEps =
+            history[index].discontinuedDilutedEps ?? latest["discontinued_diluted_eps"]
+    } else if !items.isEmpty {
+        history.insert(
+            PerShareHistoryPoint(
+                yearsAgo: 0, eps: latest["eps"], dilutedEps: latest["diluted_eps"], bps: latest["bps"],
+                issuedShares: latest[sharesIssuedSharesKey], continuingEps: latest["continuing_eps"],
+                discontinuedEps: latest["discontinued_eps"], continuingDilutedEps: latest["continuing_diluted_eps"],
+                discontinuedDilutedEps: latest["discontinued_diluted_eps"]),
+            at: 0)
+    }
+    history.sort { $0.yearsAgo < $1.yearsAgo }
+    if let code, let docID, !history.isEmpty {
+        return .found(SharesResponse(code: code, docId: docID, currency: currency, history: history).jsonObject())
     }
     if case .notApplicable(let reason) = perShare { return .notApplicable(reason: reason) }
     if case .notApplicable(let reason) = issuedShares { return .notApplicable(reason: reason) }

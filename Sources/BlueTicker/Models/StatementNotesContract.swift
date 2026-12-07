@@ -185,40 +185,35 @@ public struct SharesItem: Codable, Sendable, Equatable {
     }
 }
 
-/// `shares` API の公開レスポンス（{code, doc_id, items}）。値は財務諸表注記取り込みの2注記
+/// `shares` API の公開レスポンス（{code, doc_id, currency, history[]}）。値は財務諸表注記取り込みの2注記
 /// （`per_share_information` / `issued_shares_and_capital` の期末発行済株式数）を1書類に揃えたもの。
 public struct SharesResponse: Codable, Sendable, Equatable {
     public var code: String
     public var docId: String
     /// 1株当たり金額の通貨（ISO 4217）。同じ書類の損益計算書の通貨。
     public var currency: String
-    public var items: [SharesItem]
-    /// 直近5期の推移（最新年度が先頭）。推移表を取り込んでいない書類は空配列。
+    /// 直近5期の推移（最新年度が先頭）。値は最新の有報の主要な経営指標等の推移表（遡及修正後）。
     public var history: [PerShareHistoryPoint]
 
     private enum CodingKeys: String, CodingKey {
         case code
         case docId = "doc_id"
         case currency
-        case items
         case history
     }
 
     public init(
-        code: String, docId: String, currency: String = AmountUnit.jpy, items: [SharesItem],
-        history: [PerShareHistoryPoint] = []
+        code: String, docId: String, currency: String = AmountUnit.jpy, history: [PerShareHistoryPoint]
     ) {
         self.code = code
         self.docId = docId
         self.currency = currency
-        self.items = items
         self.history = history
     }
 
     public func jsonObject() -> [String: Any] {
         [
-            "code": code, "doc_id": docId, "currency": currency, "items": items.map { $0.jsonObject() },
-            "history": history.map { $0.jsonObject() },
+            "code": code, "doc_id": docId, "currency": currency, "history": history.map { $0.jsonObject() },
         ]
     }
 }

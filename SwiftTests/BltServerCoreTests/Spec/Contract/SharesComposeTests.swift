@@ -1,4 +1,4 @@
-// `shares` の公開契約 {code, doc_id, items}。格納済み2注記の読み取り結果からの組み立てを見る。
+// `shares` の公開契約 {code, doc_id, currency, history[]}（items は返さない）。格納済み2注記の読み取り結果からの組み立てを見る。
 // 注記の抽出そのものは `RealXbrlStatementNotesTests` 側。
 
 import Foundation
@@ -41,8 +41,10 @@ private func foundBody(_ result: StatementNoteLoadResult) -> [String: Any]? {
     return nil
 }
 
+/// 最新年度（history の先頭）で値のあるキー（並びは名前順）。
 private func keys(_ body: [String: Any]) -> [String] {
-    (body["items"] as? [[String: Any]] ?? []).compactMap { $0["key"] as? String }
+    let latest = (body["history"] as? [[String: Any]])?.first ?? [:]
+    return latest.filter { $0.key != "years_ago" && !($0.value is NSNull) }.keys.sorted()
 }
 
 @Suite struct SharesComposeTests {
@@ -52,11 +54,12 @@ private func keys(_ body: [String: Any]) -> [String] {
         let body = try #require(foundBody(result))
         #expect(body["code"] as? String == "6758")
         #expect(body["doc_id"] as? String == "S100YE2C")
-        #expect(keys(body) == ["eps", "diluted_eps", "bps", "issued_shares"])
-        let items = try #require(body["items"] as? [[String: Any]])
-        #expect(items[3]["value"] as? Double == 6_149_810_645)
-        #expect(items[3]["unit"] as? String == "shares")
-        // 資本金・推移の表・note_type は返さない
+        #expect(keys(body) == ["bps", "diluted_eps", "eps", "issued_shares"])
+        let latest = try #require((body["history"] as? [[String: Any]])?.first)
+        #expect(latest["years_ago"] as? Int == 0)
+        #expect(latest["issued_shares"] as? Double == 6_149_810_645)
+        // items・資本金・推移の表・note_type は返さない
+        #expect(body["items"] == nil)
         #expect(body["note"] == nil)
         #expect(body["note_type"] == nil)
     }
@@ -66,7 +69,7 @@ private func keys(_ body: [String: Any]) -> [String] {
             perShare: perShareFound(docID: "S100YE2C"), issuedShares: issuedFound(docID: "S100OLD1"))
         let body = try #require(foundBody(result))
         #expect(body["doc_id"] as? String == "S100YE2C")
-        #expect(keys(body) == ["eps", "diluted_eps", "bps"])
+        #expect(keys(body) == ["bps", "diluted_eps", "eps"])
     }
 
     @Test func issuedSharesAloneIsServed() throws {
@@ -123,14 +126,12 @@ private func keys(_ body: [String: Any]) -> [String] {
         let body = try #require(foundBody(result))
         #expect(
             keys(body) == [
-                "eps", "continuing_eps", "discontinued_eps", "diluted_eps", "continuing_diluted_eps",
-                "discontinued_diluted_eps", "bps", "issued_shares",
+                "bps", "continuing_diluted_eps", "continuing_eps", "diluted_eps", "discontinued_diluted_eps",
+                "discontinued_eps", "eps", "issued_shares",
             ])
-        let items = try #require(body["items"] as? [[String: Any]])
-        #expect(items[1]["value"] as? Double == 172.51)
-        #expect(items[1]["label"] as? String == "継続事業の基本的１株当たり当期利益")
-        #expect(items[5]["value"] as? Double == -225.8)
-        #expect(items[5]["unit"] as? String == "currency_per_share")
+        let latest = try #require((body["history"] as? [[String: Any]])?.first)
+        #expect(latest["continuing_eps"] as? Double == 172.51)
+        #expect(latest["discontinued_diluted_eps"] as? Double == -225.8)
         #expect(body["currency"] as? String == "JPY")
     }
 
@@ -145,7 +146,7 @@ private func keys(_ body: [String: Any]) -> [String] {
             incomeStatement: [
                 Self.incomeLine("ContinuingOperationsBasicEarningsLossPerShareIFRS", 1, unit: "USDPerShares")
             ])
-        #expect(keys(try #require(foundBody(usd))) == ["eps", "diluted_eps", "bps"])
+        #expect(keys(try #require(foundBody(usd))) == ["bps", "diluted_eps", "eps"])
     }
 
     /// 外貨建て開示の書類は損益計算書の通貨を currency に載せ、同じ通貨の1株当たり行だけ足す。
@@ -159,7 +160,7 @@ private func keys(_ body: [String: Any]) -> [String] {
             ])
         let body = try #require(foundBody(result))
         #expect(body["currency"] as? String == "USD")
-        #expect(keys(body) == ["eps", "continuing_eps", "diluted_eps", "bps"])
+        #expect(keys(body) == ["bps", "continuing_eps", "diluted_eps", "eps"])
     }
 
     @Test func historyIsPassedThroughAndLatestSharesAreExact() throws {
@@ -186,10 +187,15 @@ private func keys(_ body: [String: Any]) -> [String] {
         #expect(history[1]["issued_shares"] as? Double == 6_100_000_000)
     }
 
-    @Test func historyIsEmptyWhenNotIngested() throws {
+    /// 推移を取り込む前の格納行は、個別の値から最新年度1件の history を作る。
+    @Test func legacyRowWithoutHistoryGivesOnePointFromItems() throws {
         let result = composeShares(
             perShare: perShareFound(docID: "S100YE2C"), issuedShares: issuedFound(docID: "S100YE2C"))
         let body = try #require(foundBody(result))
-        #expect((body["history"] as? [[String: Any]])?.isEmpty == true)
+        let history = try #require(body["history"] as? [[String: Any]])
+        #expect(history.count == 1)
+        #expect(history[0]["years_ago"] as? Int == 0)
+        #expect(history[0]["eps"] as? Double == -54.7)
+        #expect(history[0]["bps"] as? Double == 1374.32)
     }
 }
