@@ -45,12 +45,13 @@ enum PerShareExtractor {
     /// `_OrdinaryShareMember` の文脈。優先株式など他クラスの文脈は使わない）。
     /// 5期とも値が無ければ nil。EPS は最新年度に値を持ったタグを全期で使う（期ごとにタグを混ぜない）。
     static func history(tagElements el: XbrlTagElements, ifrsBps: [Int: Double] = [:]) -> [PerShareHistoryPoint]? {
+        // 期ごとに、優先順位の高いタグで値のある最初のものを使う。IFRS の損益計算書の本表タグは当期・前期の
+        // 2期分しか文脈が無く、5期分は Summary タグ側にあるため、期をまたいでタグが変わる（同じ概念で値は同じ）。
         func series(_ tags: [String], durationSuffix: String = "Duration") -> [Int: Double] {
-            guard let tag = tags.first(where: { el[$0]?["CurrentYear\(durationSuffix)"] != nil }) else { return [:] }
             var out: [Int: Double] = [:]
             for n in 0...4 {
-                let prefix = n == 0 ? "CurrentYear\(durationSuffix)" : "Prior\(n)Year\(durationSuffix)"
-                if let v = el[tag]?[prefix] { out[n] = v }
+                let context = n == 0 ? "CurrentYear\(durationSuffix)" : "Prior\(n)Year\(durationSuffix)"
+                if let value = tags.lazy.compactMap({ el[$0]?[context] }).first { out[n] = value }
             }
             return out
         }

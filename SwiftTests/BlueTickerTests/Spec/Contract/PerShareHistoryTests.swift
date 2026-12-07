@@ -60,4 +60,23 @@ import Testing
     @Test func noSummaryTagsGivesNil() {
         #expect(PerShareExtractor.history(tagElements: [:]) == nil)
     }
+
+    /// IFRS は本表タグ（当期・前期の2期分）と Summary タグ（5期分）があり、期ごとに値のあるタグを使う。
+    /// ソニーグループ 6758（S100YE2C）の実 XBRL の値。
+    @Test func ifrsFallsBackToSummaryTagForOlderYears() throws {
+        let ifrs: XbrlTagElements = [
+            "BasicEarningsLossPerShareIFRS": ["CurrentYearDuration": -54.70, "Prior1YearDuration": 188.71],
+            "BasicEarningsLossPerShareIFRSSummaryOfBusinessResults": [
+                "CurrentYearDuration": -54.70, "Prior1YearDuration": 188.71, "Prior2YearDuration": 157.66,
+                "Prior3YearDuration": 162.71, "Prior4YearDuration": 142.37,
+            ],
+            "DilutedEarningsLossPerShareIFRSSummaryOfBusinessResults": [
+                "CurrentYearDuration": -54.36, "Prior1YearDuration": 187.92, "Prior2YearDuration": 157.14,
+                "Prior3YearDuration": 161.97, "Prior4YearDuration": 141.03,
+            ],
+        ]
+        let history = try #require(PerShareExtractor.history(tagElements: ifrs))
+        #expect(history.map(\.eps) == [-54.70, 188.71, 157.66, 162.71, 142.37])
+        #expect(history.map(\.dilutedEps) == [-54.36, 187.92, 157.14, 161.97, 141.03])
+    }
 }
