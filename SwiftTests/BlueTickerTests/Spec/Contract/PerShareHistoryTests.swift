@@ -54,7 +54,7 @@ import Testing
 
     @Test func ifrsBpsOverridesWhenGiven() throws {
         let history = try #require(PerShareExtractor.history(tagElements: el, ifrsBps: [0: 1.0, 1: 2.0]))
-        #expect(history.map(\.bps) == [1.0, 2.0, nil, nil, nil])
+        #expect(history.map(\.bps) == [1.0, 2.0, 10244.37, 9025.41, 8742.59])
     }
 
     @Test func noSummaryTagsGivesNil() {
@@ -78,5 +78,39 @@ import Testing
         let history = try #require(PerShareExtractor.history(tagElements: ifrs))
         #expect(history.map(\.eps) == [-54.70, 188.71, 157.66, 162.71, 142.37])
         #expect(history.map(\.dilutedEps) == [-54.36, 187.92, 157.14, 161.97, 141.03])
+    }
+
+    /// 連結を作らない会社は全期が提出会社の文脈。連結を作り始めた会社は古い期だけ提出会社の文脈。
+    /// 東邦レマック 7422（S100XRD8）・AZプランニング 3490（S100VU4O）の実 XBRL の値。
+    @Test func nonConsolidatedContextFillsPeriodsWithoutConsolidatedValue() throws {
+        let el: XbrlTagElements = [
+            "BasicEarningsLossPerShareSummaryOfBusinessResults": [
+                "CurrentYearDuration": 383.89, "Prior1YearDuration": 567.37,
+                "CurrentYearDuration_NonConsolidatedMember": 389.24, "Prior1YearDuration_NonConsolidatedMember": 542.25,
+                "Prior2YearDuration_NonConsolidatedMember": 515.35, "Prior3YearDuration_NonConsolidatedMember": -553.41,
+                "Prior4YearDuration_NonConsolidatedMember": 10.92,
+            ]
+        ]
+        let history = try #require(PerShareExtractor.history(tagElements: el))
+        // 連結があればそちらを優先し、無い期だけ提出会社の値
+        #expect(history.map(\.eps) == [383.89, 567.37, 515.35, -553.41, 10.92])
+        let single: XbrlTagElements = [
+            "BasicEarningsLossPerShareSummaryOfBusinessResults": [
+                "CurrentYearDuration_NonConsolidatedMember": 3.44, "Prior1YearDuration_NonConsolidatedMember": 24.44,
+            ]
+        ]
+        let singleHistory = try #require(PerShareExtractor.history(tagElements: single))
+        #expect(singleHistory.map(\.yearsAgo) == [0, 1])
+        #expect(singleHistory.map(\.eps) == [3.44, 24.44])
+    }
+
+    /// IFRS の誤称タグは新しい期だけ（IFRS 移行前の期は日本基準の純資産額）。スズキ 7269（S100W4MT）。
+    @Test func bpsFallsBackToJapaneseGaapForOlderPeriods() throws {
+        let el: XbrlTagElements = [
+            "NetAssetsPerShareSummaryOfBusinessResults": ["Prior3YearInstant": 1000.0, "Prior4YearInstant": 900.0],
+            "BasicEarningsLossPerShareSummaryOfBusinessResults": ["CurrentYearDuration": 1.0],
+        ]
+        let history = try #require(PerShareExtractor.history(tagElements: el, ifrsBps: [0: 1539.78, 1: 1409.83, 2: 1180.06]))
+        #expect(history.map(\.bps) == [1539.78, 1409.83, 1180.06, 1000.0, 900.0])
     }
 }
