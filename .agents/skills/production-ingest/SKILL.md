@@ -86,7 +86,7 @@ stage 系統ごとにプロセスを分け、1 プロセスに `--stages` を詰
 | `BLT_INGEST_WRITE` | `1` のときだけ `DATABASE_URL="$BLT_NEON_WRITE_DATABASE_URL"` を束縛。WRITE URL 未設定なら停止 |
 | `BLT_EDINET_API_KEY` | 必須。未設定なら停止 |
 | `OPENROUTER_OVERVIEW_API_KEY` | overviews を手動で回すなら必須（未設定なら失敗させる。CLI 単体は skip する） |
-| `OPENROUTER_DECISION_API_KEY` | Jev（内訳の分類、relations の区分不定表）。未設定なら `needs_review` で残す（job は止めない）。`OpenRouter decisions HTTP 403` がログに続くときは、鍵の失効・残高・上限を確認する |
+| `OPENROUTER_DECISION_API_KEY` | Jev（内訳の分類など）。未設定なら `needs_review` で残す（job は止めない）。`OpenRouter decisions HTTP 403` がログに続くときは、鍵の失効・残高・上限を確認する |
 | `BLT_R2_XBRL_BUCKET` / `BLT_R2_ACCOUNT_ID` / `BLT_R2_ACCESS_KEY_ID` / `BLT_R2_SECRET_ACCESS_KEY` | 生 XBRL の R2（正本）。4 つそろわないと R2 は無効（ローカル → EDINET の経路になる） |
 | `BLT_INGEST_FLUSH_MAX_ITEMS` / `BLT_INGEST_FLUSH_INTERVAL_SEC` | 取り込み結果をまとめて書く（バッファ flush）しきい値。件数（既定 200）または最初の 1 件を積んでからの経過秒（既定 1800）のどちらかで流す。小さくすると中断時の取りこぼしが減り、大きくすると Neon の起動回数が減る |
 | `BLT_INGEST_LOCK_FILE` / `BLT_INGEST_LOCK_WAIT_SEC` | 排他ロックのファイル（既定 `/tmp/blt-ingest-<uid>.lock`）と待ち秒数（既定 0 = すぐ失敗） |

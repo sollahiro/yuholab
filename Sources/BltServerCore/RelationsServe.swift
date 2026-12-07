@@ -1,5 +1,5 @@
 // 関係の公開 REST（`GET /v1/companies/{code}/relations`）の読み取り。company_relations の格納行だけを返す。
-// 自社の有報の行（顧客・関係会社・出資先・大株主）と、他社の有報からの逆引き（仕入先・親会社・大株主になっている会社）。
+// 自社の有報の行（顧客・大株主）と、他社の有報からの逆引き（仕入先・大株主になっている会社）。
 // 逆引きは上場企業どうしだけ（`related_code` が付いた行）。
 // 公開可否は `isPubliclyServableRelation`。`needs_review` は応答に載せない。住所も載せない。
 
@@ -23,9 +23,6 @@ struct RelationServeRow: Sendable, Equatable {
     var nameNorm: String
     var amountYen: Double?
     var segmentLabel: String?
-    var votingRatio: Double?
-    var votingRatioIndirect: Double?
-    var votingRatioCloseParties: Double?
     var relatedCode: String?
     var resolution: String?
     var needsReview: Bool
@@ -51,9 +48,6 @@ struct RelationServeRow: Sendable, Equatable {
         nameNorm = model.nameNorm
         amountYen = model.amountYen
         segmentLabel = model.segmentLabel
-        votingRatio = model.votingRatio
-        votingRatioIndirect = model.votingRatioIndirect
-        votingRatioCloseParties = model.votingRatioCloseParties
         relatedCode = model.relatedCode
         resolution = model.resolution
         needsReview = model.needsReview
@@ -72,7 +66,7 @@ struct RelationServeRow: Sendable, Equatable {
     var isServable: Bool {
         kind != relationKindNone
             && isPubliclyServableRelation(
-                kind: kind, decidedBy: decidedBy, needsReview: needsReview, resolution: resolution,
+                kind: kind, needsReview: needsReview, resolution: resolution,
                 warning: warning)
     }
 }
@@ -125,7 +119,7 @@ func serveStoredRelations(
     }
 }
 
-/// 自社の行と逆引きの行を読む。逆引きは他社の行のうち `related_code = code` の顧客・子会社・親会社・大株主。
+/// 自社の行と逆引きの行を読む。逆引きは他社の行のうち `related_code = code` の顧客・大株主。
 func loadRelationRows(code: String, db: Database) async throws -> (own: [RelationServeRow], reverse: [RelationServeRow]) {
     let own = try await CompanyRelation.query(on: db)
         .filter(\.$code == code)
@@ -145,7 +139,7 @@ func loadRelationRows(code: String, db: Database) async throws -> (own: [Relatio
 
 /// 逆引きに使う相手側の `kind`。
 let reverseRelationKinds = [
-    relationKindCustomer, relationKindSubsidiary, relationKindParent, relationKindMajorShareholder,
+    relationKindCustomer, relationKindMajorShareholder,
 ]
 
 /// 応答に出す上場企業コード → 社名（マスタ）。
@@ -176,10 +170,9 @@ func buildCompanyRelationsResponse(
     func evidence(_ row: RelationServeRow) -> CompanyRelationEvidence {
         CompanyRelationEvidence(docID: row.docID, section: row.section, fyEnd: row.fyEnd, fromCode: row.code)
     }
-    /// 自社の行: Jev が区分を決めたか＋名前解決の結果（`via_listed_parent` / `ambiguous` 等）。
+    /// 自社の行: 名前解決の結果（`name_exact` / `ambiguous` 等）。
     func ownReasons(_ row: RelationServeRow) -> [String] {
-        (row.decidedBy == relationDecidedByJev ? [relationReasonJevClassified] : [])
-            + (row.resolution.map { [$0] } ?? [])
+        row.resolution.map { [$0] } ?? []
     }
     /// 逆引きの行: 相手の有報に載っている＋相手側の行の名前解決の結果。
     func reverseReasons(_ row: RelationServeRow) -> [String] {
@@ -208,14 +201,6 @@ func buildCompanyRelationsResponse(
                     nameRaw: companyName(row.code) ?? row.code, reasons: reasons,
                     amountYen: row.amountYen, segmentLabel: row.segmentLabel, evidence: evidence(row))
             })
-    }
-    let groupKinds = requestedGroupKinds(types)
-    if !groupKinds.isEmpty {
-        items.append(
-            contentsOf: groupRelationItems(
-                own: servableOwn, reverse: servableReverse, kinds: groupKinds, ref: ref,
-                companyName: companyName, evidence: evidence, ownReasons: ownReasons,
-                reverseReasons: reverseReasons))
     }
     if types.contains(.majorShareholder) {
         let holders = servableOwn.filter { $0.kind == relationKindMajorShareholder }
@@ -296,77 +281,6 @@ func parseRelationsCursor(_ cursor: String, types: Set<CompanyRelationQueryType>
     return offset
 }
 
-/// 絞り込みに対応する関係会社の `kind`。`group` は親会社と子会社（関連会社は格納しない。`affiliate` 指定は空になる）。
-func requestedGroupKinds(_ types: Set<CompanyRelationQueryType>) -> Set<String> {
-    if types.contains(.group) {
-        return [relationKindParent, relationKindSubsidiary]
-    }
-    var kinds = Set<String>()
-    if types.contains(.parent) { kinds.insert(relationKindParent) }
-    if types.contains(.subsidiary) { kinds.insert(relationKindSubsidiary) }
-    return kinds
-}
-
-/// 関係会社（type = group）。自社の行と逆引き（相手の子会社表に載る → 親会社、相手の親会社欄に載る → 子会社）を
-/// 同じ相手（上場はコード、非上場は正規化名）でまとめ、reasons を合わせる。上場（company あり）を先に並べる。
-private func groupRelationItems(
-    own: [RelationServeRow], reverse: [RelationServeRow], kinds: Set<String>,
-    ref: (String?) -> CompanyRelationCompanyRef?, companyName: (String) -> String?,
-    evidence: (RelationServeRow) -> CompanyRelationEvidence,
-    ownReasons: (RelationServeRow) -> [String], reverseReasons: (RelationServeRow) -> [String]
-) -> [CompanyRelationItem] {
-    var order: [String] = []
-    var merged: [String: CompanyRelationItem] = [:]
-    func add(key: String, item: CompanyRelationItem) {
-        guard var existing = merged[key] else {
-            order.append(key)
-            merged[key] = item
-            return
-        }
-        for reason in item.reasons where !existing.reasons.contains(reason) {
-            existing.reasons.append(reason)
-        }
-        if existing.votingRatio == nil, existing.votingRatioIndirect == nil, existing.votingRatioCloseParties == nil {
-            existing.votingRatio = item.votingRatio
-            existing.votingRatioIndirect = item.votingRatioIndirect
-            existing.votingRatioCloseParties = item.votingRatioCloseParties
-        }
-        merged[key] = existing
-    }
-    let ownGroup = own.filter {
-        $0.section == relationSectionAffiliatedEntities || $0.section == relationSectionParentCompanyInfo
-    }
-    // 関係会社の状況を先に（議決権の割合を持つ）、親会社等の状況はその後に足す。
-    for row in ownGroup.sorted(by: { ($0.section, $0.position) < ($1.section, $1.position) })
-    where kinds.contains(row.kind) {
-        let key = "\(row.kind)|" + (row.relatedCode.map { "code:\($0)" } ?? "name:\(row.nameNorm)")
-        add(
-            key: key,
-            item: CompanyRelationItem(
-                type: relationTypeGroup, kind: row.kind, company: ref(row.relatedCode),
-                nameRaw: row.nameRaw, reasons: ownReasons(row), votingRatio: row.votingRatio,
-                votingRatioIndirect: row.votingRatioIndirect, votingRatioCloseParties: row.votingRatioCloseParties,
-                evidence: evidence(row)))
-    }
-    for row in reverse {
-        let kind: String
-        switch row.kind {
-        case relationKindSubsidiary: kind = relationKindParent
-        case relationKindParent: kind = relationKindSubsidiary
-        default: continue
-        }
-        guard kinds.contains(kind) else { continue }
-        add(
-            key: "\(kind)|code:\(row.code)",
-            item: CompanyRelationItem(
-                type: relationTypeGroup, kind: kind, company: ref(row.code),
-                nameRaw: companyName(row.code) ?? row.code,
-                reasons: reverseReasons(row), evidence: evidence(row)))
-    }
-    let items = order.compactMap { merged[$0] }
-    return items.filter { $0.company != nil } + items.filter { $0.company == nil }
-}
-
 /// 自社の有報が記載を省略した type（要求された type のうち）。overlay 回帰の書類は数えない。
 func omittedRelationTypes(own: [RelationServeRow], types: Set<CompanyRelationQueryType>) -> [String] {
     var omitted: [String] = []
@@ -377,8 +291,6 @@ func omittedRelationTypes(own: [RelationServeRow], types: Set<CompanyRelationQue
         let type: (String, Bool)?
         switch row.section {
         case relationSectionMainCustomers: type = (relationTypeCustomer, types.contains(.customer))
-        case relationSectionAffiliatedEntities:
-            type = (relationTypeGroup, !requestedGroupKinds(types).isEmpty)
         case relationSectionMajorShareholders:
             type = (relationTypeMajorShareholder, types.contains(.majorShareholder))
         default: type = nil

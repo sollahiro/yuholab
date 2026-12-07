@@ -26,7 +26,9 @@ import Foundation
 /// v16（2026-11-12）: 報告セグメント年次は `GET /waterfall/segment` 1 本。つなぎは years[] に載せ、
 /// `/waterfall/segment/transitions` は置かない。years（既定 5）と fiscal_year（単年）。
 /// v22（2026-12-07）: shares の応答を `history`（直近5期）だけにし、`items` を廃止した。
-public let apiSkillsSchemaVersion = 22
+/// v23（2026-12-08）: relations は親会社・子会社・政策保有株式（出資先・被保有）を廃止した（breaking。
+/// `type=group` / `parent` / `subsidiary` / `investee` / `investee_of` は 400、応答の `voting_ratio*` / `investee` を削除）。
+public let apiSkillsSchemaVersion = 23
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -149,8 +151,8 @@ public func apiSkillsCatalog() -> [ApiSkill] {
         ),
         ApiSkill(
             id: "get-relations",
-            name: "取引先・関係会社",
-            description: "有報に記載された主要な顧客・親会社・子会社・出資先・大株主と、他社の有報からの逆引き（仕入先・親会社・大株主になっている会社）を返します（格納済みのみ）。",
+            name: "取引先・大株主",
+            description: "有報に記載された主要な顧客・大株主と、他社の有報からの逆引き（仕入先・大株主になっている会社）を返します（格納済みのみ）。",
             method: "GET",
             path: "/v1/companies/{code}/relations",
             feature: "relations",
@@ -167,7 +169,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                     location: .query,
                     type: .string,
                     description:
-                        "カンマ区切り: customer,supplier,group,parent,subsidiary,major_shareholder,major_shareholder_of（省略時は全種類。group は親会社と子会社。関連会社は返さない）",
+                        "カンマ区切り: customer,supplier,major_shareholder,major_shareholder_of（省略時は全種類）",
                     required: false
                 ),
                 ApiSkillParameter(
@@ -190,7 +192,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 company は上場企業に名寄せできたときだけ付く（それ以外は null で name_raw のみ）。
                 supplier / major_shareholder_of は相手側の有報からの逆引きで、上場企業どうしだけ。
                 omitted は提出会社が記載を省略した type。未知の type・不正なコードは 400、未格納は 404、DB 非接続は 503。
-                例: GET /v1/companies/9409/relations?type=customer,group
+                例: GET /v1/companies/9409/relations?type=customer,major_shareholder
                 """
         ),
         ApiSkill(
