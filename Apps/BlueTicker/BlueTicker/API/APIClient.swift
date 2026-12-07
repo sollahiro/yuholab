@@ -91,6 +91,11 @@ actor APIClient {
         try await get(path("v1/companies/\(code)/waterfall"), cacheTTL: ttl(for: code))
     }
 
+    /// 直近5期の EPS・潜在株式調整後 EPS・BPS・発行済株式総数（`history`、最新年度が先頭）。未取り込みは 404。
+    func shares(code: String) async throws -> SharesResponse {
+        try await get(path("v1/companies/\(code)/shares"), cacheTTL: ttl(for: code))
+    }
+
     func overview(code: String) async throws -> CompanyOverviewResponse {
         try await get(path("v1/companies/\(code)/overview"), cacheTTL: ttl(for: code))
     }

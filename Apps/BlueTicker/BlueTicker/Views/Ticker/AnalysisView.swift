@@ -58,7 +58,7 @@ struct AnalysisView: View {
                     PerformanceSection(years: years, currency: currency)
                     BusinessProfitSection(years: years, currency: currency)
                     BreakdownSections(model: breakdown)
-                    ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
+                    ManagementEfficiencySection(code: code, years: years, currency: currency, ratioName: ratioName)
                     CashAllocationSection(years: years, currency: currency)
                     ProductivitySection(years: years, currency: currency)
                     RelationsCard(code: code)
@@ -74,7 +74,7 @@ struct AnalysisView: View {
                     }
                     VStack(spacing: Theme.cardContentInset) {
                         BusinessProfitSection(years: years, currency: currency)
-                        ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
+                        ManagementEfficiencySection(code: code, years: years, currency: currency, ratioName: ratioName)
                             CashAllocationSection(years: years, currency: currency)
                     }
                 }
@@ -102,7 +102,7 @@ struct AnalysisView: View {
                         ])
                     BreakdownSections(model: breakdown)
                     b.mergedCard(
-                        ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName),
+                        ManagementEfficiencySection(code: code, years: years, currency: currency, ratioName: ratioName),
                         rows: [
                             b.percentRow("ROE") { $0.roe },
                             b.percentRow(ratioName) { $0.roic },
@@ -1103,11 +1103,49 @@ private struct BusinessProfitSection: View {
 /// 経営効率カードに置く。EPS（棒・左軸）と ROE（折れ線・右軸）を重ね、その下に発行済株式数の推移を出す。
 /// EPS の伸びが、利益の増加（ROE の上昇）によるのか、株数の減少（自社株消却）によるのかを見比べる。
 /// 発行済株式数は期末の発行済株式総数（自己株式の控除前）。期中平均株式数ではない。
+private struct PerShareFigure: Identifiable {
+    var title: String
+    var value: Double
+    var id: String { title }
+}
+
 private struct PerShareCharts: View {
+    var code: String
     var years: [FinancialsYear]
     var currency: String?
+    /// shares の `history` の最新年度（years_ago 0）。潜在株式調整後 EPS と継続 EPS の最新値を凡例の下に文字で出す
+    /// （グラフにはしない）。取れなければ何も出さない。
+    @State private var latestShares: SharesHistoryPoint?
 
     private var labels: [String] { years.map { Format.fy($0.fyEnd) } }
+
+    /// 凡例の下の最新値（潜在株式調整後 EPS・継続 EPS）。開示のある値だけを並べる。
+    private var perShareFigureItems: [PerShareFigure] {
+        var items: [PerShareFigure] = []
+        if let value = latestShares?.dilutedEps { items.append(PerShareFigure(title: "潜在株式調整後EPS", value: value)) }
+        if let value = latestShares?.continuingEps { items.append(PerShareFigure(title: "継続EPS", value: value)) }
+        return items
+    }
+
+    @ViewBuilder private var perShareFigures: some View {
+        if !perShareFigureItems.isEmpty {
+            HStack(spacing: 14) {
+                ForEach(perShareFigureItems) { figure in
+                    HStack(spacing: 5) {
+                        Text(figure.title)
+                            .font(.caption)
+                            .foregroundStyle(Theme.textMuted)
+                        Text(Format.groupedNumber(figure.value, fractionDigits: 2) + Format.currencyName(currency))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(Theme.text)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -1124,12 +1162,16 @@ private struct PerShareCharts: View {
                         title: "ROE（右軸）", color: Theme.growthTint, shape: .line,
                         detail: years.last { $0.roe != nil }.map { Format.percent($0.roe, digits: 2) }),
                 ])
+                perShareFigures
             }
             if years.contains(where: { $0.issuedShares != nil }) {
                 AnalysisSubheading(text: "発行済株式数（期末）")
                 sharesChart
                 AnalysisNote(text: "自己株式を控除する前の発行済株式総数です。期中平均株式数ではないため、EPS の増減と株数の増減は完全には対応しません。")
             }
+        }
+        .task(id: code) {
+            latestShares = try? await APIClient.shared.shares(code: code).history.first { $0.yearsAgo == 0 }
         }
     }
 
@@ -1286,6 +1328,7 @@ private struct PerShareCharts: View {
 
 /// ROE と ROIC の推移を 1 枚の折れ線に重ね、その下に EPS・ROE・発行済株式数のグラフを置く。
 private struct ManagementEfficiencySection: View {
+    var code: String
     var years: [FinancialsYear]
     var currency: String?
     /// 銀行は「RORA」、それ以外は「ROIC」（API キーはどちらも `roic`）。
@@ -1306,7 +1349,7 @@ private struct ManagementEfficiencySection: View {
                     )
                 })
             }
-            PerShareCharts(years: years, currency: currency)
+            PerShareCharts(code: code, years: years, currency: currency)
         }
     }
 
