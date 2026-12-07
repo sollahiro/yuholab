@@ -40,7 +40,6 @@ enum CompanyRelationsExtractor {
         let group = extractAffiliatedEntities(xbrlDir: xbrlDir, rowOffset: rows.count)
         rows += group.rows
         rows += extractParentCompanyInfo(xbrlDir: xbrlDir)
-        rows += extractPolicyHoldings(xbrlDir: xbrlDir)
         rows += extractMajorShareholders(xbrlDir: xbrlDir)
         let warnings = readOverlayRegressions(in: xbrlDir).map(\.warningToken)
         return Result(
@@ -514,103 +513,11 @@ enum CompanyRelationsExtractor {
         return [.status(section: relationSectionParentCompanyInfo, omissionStatus(html))]
     }
 
-    // MARK: - 政策保有株式
-
-    private struct PolicyHoldingCategory {
-        let namePrefix: String
-        let sharesPrefix: String
-        let bookValuePrefix: String
-        /// 保有目的タグ判定用のキーワード（`isPolicyHoldingPurposeTag`）。
-        let purposeKeyword: String
-        let isDeemed: Bool
-    }
-
-    /// 特定投資株式を先、みなし保有株式を後（開示本文の表の並び）。
-    private static let policyHoldingCategories: [PolicyHoldingCategory] = [
-        PolicyHoldingCategory(
-            namePrefix: "NameOfSecuritiesDetailsOfSpecifiedInvestmentEquitySecuritiesHeldForPurposesOtherThanPureInvestment",
-            sharesPrefix: "NumberOfSharesHeldDetailsOfSpecifiedInvestmentEquitySecuritiesHeldForPurposesOtherThanPureInvestment",
-            bookValuePrefix: "BookValueDetailsOfSpecifiedInvestmentEquitySecuritiesHeldForPurposesOtherThanPureInvestment",
-            purposeKeyword: "DetailsOfSpecifiedInvestmentSharesHeldForPurposesOtherThanPureInvestment",
-            isDeemed: false),
-        PolicyHoldingCategory(
-            namePrefix: "NameOfSecuritiesDetailsOfDeemedHoldingsOfEquitySecuritiesHeldForPurposesOtherThanPureInvestment",
-            sharesPrefix: "NumberOfSharesHeldDetailsOfDeemedHoldingsOfEquitySecuritiesHeldForPurposesOtherThanPureInvestment",
-            bookValuePrefix: "BookValueDetailsOfDeemedHoldingsOfEquitySecuritiesHeldForPurposesOtherThanPureInvestment",
-            purposeKeyword: "DetailsOfDeemedHoldingsOfSharesHeldForPurposesOtherThanPureInvestment",
-            isDeemed: true),
-    ]
-
-    /// 保有主体（タグの末尾）。`LargestHoldingCompany` は `SecondLargestHoldingCompany` の末尾一致でもある。
-    private static let policyHoldingHolders: [(suffix: String, holder: String)] = [
-        ("ReportingCompany", relationHolderReportingCompany),
-        ("LargestHoldingCompany", relationHolderLargestHoldingCompany),
-        ("SecondLargestHoldingCompany", relationHolderSecondLargestHoldingCompany),
-    ]
-
-    /// 非上場株式以外（上場）の銘柄数（純投資目的以外）。銘柄名タグが無いときの「表だけ」の判定に使う。
-    private static let policyHoldingListedIssueCountPrefix =
-        "NumberOfIssuesSharesOtherThanThoseNotListedInvestmentSharesHeldForPurposesOtherThanPureInvestment"
-
-    private static func isPolicyHoldingPurposeTag(_ tag: String, purposeKeyword: String, suffix: String) -> Bool {
-        guard tag.hasPrefix("PurposeOfShareholding"), tag.contains(purposeKeyword), tag.hasSuffix(suffix)
-        else { return false }
-        if suffix == "LargestHoldingCompany" && tag.hasSuffix("SecondLargestHoldingCompany") { return false }
-        return true
-    }
-
     private static let currentYearRowPattern = try! NSRegularExpression(
         pattern: "^CurrentYearInstant_Row([0-9]+)Member$")
 
     static func currentYearRowNumber(_ contextRef: String) -> Int? {
         captureInt(currentYearRowPattern, contextRef)
-    }
-
-    /// 銘柄名タグから出資先の行を作る（当期の行だけ。前期は落とす）。
-    /// 株数・計上額は `nilAsZero: false`（当期に全数売却した銘柄の xsi:nil を 0 にしない）。
-    static func extractPolicyHoldings(xbrlDir: URL) -> [CompanyRelationDraft] {
-        let textFacts = textFactsByContext(in: xbrlDir) {
-            $0.hasPrefix("NameOfSecuritiesDetailsOfSpecifiedInvestment")
-                || $0.hasPrefix("NameOfSecuritiesDetailsOfDeemedHoldings")
-                || $0.hasPrefix("PurposeOfShareholding")
-        }
-        let numeric = XBRLUtils.collectAllNumericElements(in: xbrlDir, nilAsZero: false)
-        var rows: [CompanyRelationDraft] = []
-        for category in policyHoldingCategories {
-            for (suffix, holder) in policyHoldingHolders {
-                guard let names = textFacts[category.namePrefix + suffix], !names.isEmpty else { continue }
-                let shares = numeric[category.sharesPrefix + suffix] ?? [:]
-                let bookValues = numeric[category.bookValuePrefix + suffix] ?? [:]
-                let purposeTag = textFacts.keys.sorted().first {
-                    isPolicyHoldingPurposeTag($0, purposeKeyword: category.purposeKeyword, suffix: suffix)
-                }
-                let purposes = purposeTag.flatMap { textFacts[$0] } ?? [:]
-                let ordered = names.compactMap { ctx, name -> (Int, String, String)? in
-                    currentYearRowNumber(ctx).map { ($0, ctx, name) }
-                }.sorted { $0.0 < $1.0 }
-                for (_, ctx, name) in ordered {
-                    let issuer = name.replacingOccurrences(of: "\r\n", with: "")
-                        .replacingOccurrences(of: "\n", with: "")
-                        .trimmingCharacters(in: .whitespaces)
-                    guard !issuer.isEmpty else { continue }
-                    rows.append(
-                        CompanyRelationDraft(
-                            section: relationSectionPolicyHoldings, kind: relationKindInvestee,
-                            position: rows.count, nameRaw: issuer, shares: shares[ctx],
-                            bookValueYen: bookValues[ctx], purpose: purposes[ctx],
-                            isDeemed: category.isDeemed, holder: holder))
-                }
-            }
-        }
-        if !rows.isEmpty { return rows }
-        let listedCount = policyHoldingHolders.compactMap {
-            numeric[policyHoldingListedIssueCountPrefix + $0.suffix]?["CurrentYearInstant"]
-        }.reduce(0, +)
-        return [
-            .status(
-                section: relationSectionPolicyHoldings,
-                listedCount > 0 ? relationSectionStatusUntaggedTable : relationSectionStatusNoTags)
-        ]
     }
 
     // MARK: - 大株主の状況

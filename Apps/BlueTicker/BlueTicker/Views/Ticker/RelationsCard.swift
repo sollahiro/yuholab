@@ -103,15 +103,13 @@ enum RelationTag: String {
 }
 
 enum RelationKind: String, CaseIterable, Identifiable {
-    case trading, investee, heldBy, majorShareholder
+    case trading, majorShareholder
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .trading: "取引先"
-        case .investee: "出資先"
-        case .heldBy: "被保有"
         case .majorShareholder: "大株主"
         }
     }
@@ -120,8 +118,6 @@ enum RelationKind: String, CaseIterable, Identifiable {
     var apiTypes: [String] {
         switch self {
         case .trading: ["customer", "supplier"]
-        case .investee: ["investee"]
-        case .heldBy: ["investee_of"]
         case .majorShareholder: ["major_shareholder"]
         }
     }
@@ -132,8 +128,6 @@ enum RelationKind: String, CaseIterable, Identifiable {
     var emptyText: String {
         switch self {
         case .trading: "顧客・仕入先の記載はありません"
-        case .investee: "政策保有株式の記載はありません"
-        case .heldBy: "他社の有報の政策保有株式に、この会社の株式が載っている記載はありません"
         case .majorShareholder: "大株主の記載はありません"
         }
     }
@@ -141,8 +135,6 @@ enum RelationKind: String, CaseIterable, Identifiable {
     var note: String {
         switch self {
         case .trading: "顧客は、この会社の有報の「主要な顧客」。仕入先は、他社の有報の「主要な顧客」にこの会社が載っている相手。金額は売上のうち顧客向け・仕入先の売上のうちこの会社向け（開示があるときのみ）。"
-        case .investee: "政策保有株式（純投資以外）の銘柄。金額は貸借対照表計上額。"
-        case .heldBy: "他社の有報の政策保有株式に、この会社の株式が載っている上場会社。金額は相手が持つこの会社の株式の計上額。載るのは各社の開示の範囲（主に保有額の上位）のみ。"
         case .majorShareholder: "名義上の上位株主。割合は発行済株式に対する持株比率。"
         }
     }
@@ -169,7 +161,7 @@ struct RelationRow: Identifiable {
             }.map(\.element)
             : items
         for (index, item) in ordered.enumerated() {
-            // 同じ上場会社が複数行（例: みなし保有）のときは先頭だけ。取引先は区分ごとに数える。
+            // 同じ上場会社が複数行のときは先頭だけ。取引先は区分ごとに数える。
             if let code = item.company?.code,
                 !seen.insert("\(item.type)|\(code)").inserted
             { continue }
@@ -191,8 +183,6 @@ struct RelationRow: Identifiable {
         switch kind {
         case .trading:
             return item.amountYen.map { Format.okuYen($0) }
-        case .investee, .heldBy:
-            return item.investee?.bookValueYen.map { Format.okuYen($0) }
         case .majorShareholder:
             return item.majorShareholder?.ratio.map { Format.percent($0 * 100) }
         }

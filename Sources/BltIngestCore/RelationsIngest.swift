@@ -1,5 +1,5 @@
 // 関係取り込み（stage `relations`）: 上場企業の最新有報 1 件から、主要な顧客・関係会社・親会社等・
-// 政策保有株式・大株主を company_relations へ書く（会社ごとに行を差し替える）。
+// 顧客・関係会社・親会社・大株主を company_relations へ書く（会社ごとに行を差し替える）。
 // 抽出は Core（`BltServerContext.extractCompanyRelations`）。名前解決はすべて決定論（`RelationNameResolver`）で、
 // 書き込み時に解き、最後に解き直す。解き直すのは (a) 解いたときの名簿（`resolver_key`）が今の名簿とずれた行
 // （コードリストの更新・新規上場・上場廃止・社名変更・規則の版上げ）と、(b) この回で子会社索引の親が

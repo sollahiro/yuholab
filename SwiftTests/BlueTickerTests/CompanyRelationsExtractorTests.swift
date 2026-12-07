@@ -371,15 +371,11 @@ private func rows(_ result: CompanyRelationsExtractor.Result, section: String) -
         #expect(!group.contains { $0.nameRaw.contains("注") })
     }
 
-    @Test func toyotaPolicyHoldingsAndMajorShareholders() async {
+    @Test func toyotaMajorShareholdersAndNoPolicyHoldings() async {
         guard let dir = await realXbrlDir("S100Y8NY") else { return }
         let result = CompanyRelationsExtractor.extract(xbrlDir: dir)
-        let investees = rows(result, section: relationSectionPolicyHoldings)
-        #expect(investees.count > 10)
-        #expect(investees.first?.shares == 363_365_900)
-        #expect(investees.first?.bookValueYen == 989_627_000_000)
-        #expect(investees.allSatisfy { $0.kind == relationKindInvestee && $0.holder != nil })
-        #expect(investees.contains { $0.isDeemed == true })
+        // 政策保有株式は廃止（抽出しない）。
+        #expect(rows(result, section: relationSectionPolicyHoldings).isEmpty)
         let majors = rows(result, section: relationSectionMajorShareholders)
         #expect(majors.map(\.rank) == Array(1...10).map { Optional($0) })
         #expect(majors.first?.nameRaw == "日本マスタートラスト信託銀行㈱")
