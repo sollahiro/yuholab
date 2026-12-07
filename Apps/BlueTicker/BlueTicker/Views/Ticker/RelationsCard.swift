@@ -1,24 +1,17 @@
 import SwiftUI
 
-/// 銘柄ページ最下部の「関連企業」カード。有報の記載に基づく取引先（顧客・仕入先をバッジで区別）・出資先・被保有・大株主を、
-/// 種別ごとに上位 10 件まで出す。上場企業に名寄せできた相手はタップでその銘柄へ進む。
-/// 取得は選んだ種別だけ（`GET /v1/companies/{code}/relations?type=`）。
+/// 銘柄ページの「取引先」カード。有報の記載に基づく顧客・仕入先（バッジで区別）を上位 10 件まで出す。
+/// 上場企業に名寄せできた相手はタップでその銘柄へ進む。大株主は別カード（`MajorShareholdersCard`）。
+/// 取得は `GET /v1/companies/{code}/relations?type=customer|supplier`。
 struct RelationsCard: View {
     var code: String
 
-    @State private var kind: RelationKind = .trading
+    private let kind: RelationKind = .trading
     @State private var states: [RelationKind: RelationsLoadState] = [:]
 
     var body: some View {
-        AnalysisCard(title: "関連企業") {
+        AnalysisCard(title: "取引先") {
             VStack(alignment: .leading, spacing: 12) {
-                Picker("関係の種類", selection: $kind) {
-                    ForEach(RelationKind.allCases) { kind in
-                        Text(kind.title).tag(kind)
-                    }
-                }
-                .pickerStyle(.segmented)
-
                 switch states[kind] ?? .loading {
                 case .loading:
                     ProgressView()
@@ -103,14 +96,13 @@ enum RelationTag: String {
 }
 
 enum RelationKind: String, CaseIterable, Identifiable {
-    case trading, majorShareholder
+    case trading
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .trading: "取引先"
-        case .majorShareholder: "大株主"
         }
     }
 
@@ -118,7 +110,6 @@ enum RelationKind: String, CaseIterable, Identifiable {
     var apiTypes: [String] {
         switch self {
         case .trading: ["customer", "supplier"]
-        case .majorShareholder: ["major_shareholder"]
         }
     }
 
@@ -128,14 +119,12 @@ enum RelationKind: String, CaseIterable, Identifiable {
     var emptyText: String {
         switch self {
         case .trading: "顧客・仕入先の記載はありません"
-        case .majorShareholder: "大株主の記載はありません"
         }
     }
 
     var note: String {
         switch self {
         case .trading: "顧客は、この会社の有報の「主要な顧客」。仕入先は、他社の有報の「主要な顧客」にこの会社が載っている相手。金額は売上のうち顧客向け・仕入先の売上のうちこの会社向け（開示があるときのみ）。"
-        case .majorShareholder: "名義上の上位株主。割合は発行済株式に対する持株比率。"
         }
     }
 }
@@ -180,12 +169,7 @@ struct RelationRow: Identifiable {
     }
 
     private static func value(_ item: CompanyRelationItem, kind: RelationKind) -> String? {
-        switch kind {
-        case .trading:
-            return item.amountYen.map { Format.okuYen($0) }
-        case .majorShareholder:
-            return item.majorShareholder?.ratio.map { Format.percent($0 * 100) }
-        }
+        item.amountYen.map { Format.okuYen($0) }
     }
 }
 
