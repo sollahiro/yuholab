@@ -135,7 +135,11 @@ package func composeShares(
             history.append(
                 PerShareHistoryPoint(
                     yearsAgo: yearsAgo, eps: point["eps"] as? Double, dilutedEps: point["diluted_eps"] as? Double,
-                    issuedShares: point["issued_shares"] as? Double))
+                    bps: point["bps"] as? Double, issuedShares: point["issued_shares"] as? Double,
+                    continuingEps: point["continuing_eps"] as? Double,
+                    discontinuedEps: point["discontinued_eps"] as? Double,
+                    continuingDilutedEps: point["continuing_diluted_eps"] as? Double,
+                    discontinuedDilutedEps: point["discontinued_diluted_eps"] as? Double))
         }
     }
     if case .found(let body) = issuedShares {

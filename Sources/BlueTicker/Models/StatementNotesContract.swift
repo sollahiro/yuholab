@@ -391,20 +391,41 @@ public struct PerShareHistoryPoint: Codable, Sendable, Equatable {
     public var yearsAgo: Int
     public var eps: Double?
     public var dilutedEps: Double?
+    public var bps: Double?
     public var issuedShares: Double?
+    /// IFRS の継続・非継続事業別 EPS。損益計算書の本表タグ（当期と前期の2期分のみ）から取るので、
+    /// `yearsAgo` が 0・1 の行にだけ入る（推移表のタグ ではない）。
+    public var continuingEps: Double?
+    public var discontinuedEps: Double?
+    public var continuingDilutedEps: Double?
+    public var discontinuedDilutedEps: Double?
 
-    public init(yearsAgo: Int, eps: Double?, dilutedEps: Double?, issuedShares: Double?) {
+    public init(
+        yearsAgo: Int, eps: Double?, dilutedEps: Double?, bps: Double? = nil, issuedShares: Double?,
+        continuingEps: Double? = nil, discontinuedEps: Double? = nil,
+        continuingDilutedEps: Double? = nil, discontinuedDilutedEps: Double? = nil
+    ) {
         self.yearsAgo = yearsAgo
         self.eps = eps
         self.dilutedEps = dilutedEps
+        self.bps = bps
         self.issuedShares = issuedShares
+        self.continuingEps = continuingEps
+        self.discontinuedEps = discontinuedEps
+        self.continuingDilutedEps = continuingDilutedEps
+        self.discontinuedDilutedEps = discontinuedDilutedEps
     }
 
     public func jsonObject() -> [String: Any] {
         [
             "years_ago": yearsAgo,
             "eps": eps as Any? ?? NSNull(),
+            "continuing_eps": continuingEps as Any? ?? NSNull(),
+            "discontinued_eps": discontinuedEps as Any? ?? NSNull(),
             "diluted_eps": dilutedEps as Any? ?? NSNull(),
+            "continuing_diluted_eps": continuingDilutedEps as Any? ?? NSNull(),
+            "discontinued_diluted_eps": discontinuedDilutedEps as Any? ?? NSNull(),
+            "bps": bps as Any? ?? NSNull(),
             "issued_shares": issuedShares as Any? ?? NSNull(),
         ]
     }

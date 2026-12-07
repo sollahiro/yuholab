@@ -642,7 +642,8 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 （currency_per_share / shares）の行で。1株当たり金額の通貨はトップの currency（ISO 4217）です。、開示の無い key は行ごと省きます（潜在株式が無い会社の
                 diluted_eps など）。continuing_* / discontinued_* は IFRS で継続事業・非継続事業別の EPS を
                 損益計算書に開示している会社だけにあります。
-                history は主要な経営指標等の推移（直近5期。最新年度が先頭）の eps・diluted_eps・issued_shares
+                history は主要な経営指標等の推移（直近5期。最新年度が先頭）の eps・diluted_eps・bps・issued_shares
+                （IFRS の continuing_* / discontinued_* は損益計算書にある当期・前期の2期分だけ）
                 （years_ago 0〜4）。EPS・希薄化後 EPS は連結、issued_shares は提出会社の推移表（千株単位のため
                 最新年度以外は千株未満が丸められる）。株式分割・併合の遡及修正は、その後に提出された有報の推移表から反映される。
                 推移表を取り込んでいない書類は空配列。

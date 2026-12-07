@@ -317,7 +317,7 @@
       "path": "/v1/companies/{code}/shares",
       "operation_id": "get-shares",
       "summary": "Share metrics",
-      "description": "EPS, diluted EPS, BPS and issued shares as disclosed in the annual report (items keyed eps / diluted_eps / bps / issued_shares, among others), plus a five-year history of EPS, diluted EPS and issued shares taken from the report's 主要な経営指標等の推移 table (history[], newest first, years_ago 0-4; reflects any later restatement for stock splits). Replaces the retired statement/notes route.",
+      "description": "EPS, diluted EPS, BPS and issued shares as disclosed in the annual report (items keyed eps / diluted_eps / bps / issued_shares, among others), plus a five-year history of EPS, diluted EPS, BPS and issued shares (plus IFRS continuing/discontinued EPS for the latest two years) taken from the report's 主要な経営指標等の推移 table (history[], newest first, years_ago 0-4; reflects any later restatement for stock splits). Replaces the retired statement/notes route.",
       "parameters": [
         {
           "name": "code",

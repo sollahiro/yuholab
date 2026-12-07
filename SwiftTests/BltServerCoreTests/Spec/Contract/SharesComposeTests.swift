@@ -167,7 +167,8 @@ private func keys(_ body: [String: Any]) -> [String] {
         var note = perShare["note"] as? [String: Any] ?? [:]
         note["per_share_history"] = [
             ["years_ago": 0, "eps": -54.7, "diluted_eps": -54.36, "issued_shares": 6_149_811_000.0],
-            ["years_ago": 1, "eps": 10.0, "diluted_eps": NSNull(), "issued_shares": 6_100_000_000.0],
+            ["years_ago": 1, "eps": 10.0, "diluted_eps": NSNull(), "bps": 99.5, "continuing_eps": 11.0,
+             "issued_shares": 6_100_000_000.0],
         ] as [[String: Any]]
         perShare["note"] = note
         let result = composeShares(
@@ -180,6 +181,8 @@ private func keys(_ body: [String: Any]) -> [String] {
         #expect(history[0]["issued_shares"] as? Double == 6_149_810_645)
         #expect(history[1]["eps"] as? Double == 10.0)
         #expect(history[1]["diluted_eps"] is NSNull)
+        #expect(history[1]["bps"] as? Double == 99.5)
+        #expect(history[1]["continuing_eps"] as? Double == 11.0)
         #expect(history[1]["issued_shares"] as? Double == 6_100_000_000)
     }
 
