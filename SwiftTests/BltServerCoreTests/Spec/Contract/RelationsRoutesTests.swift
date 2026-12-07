@@ -295,28 +295,16 @@ private func relations(_ json: [String: Any]?) -> [[String: Any]] {
         }
     }
 
-    @Test func investeeCarriesHoldingDetails() async throws {
+    @Test func retiredInvesteeRowsAreNotServed() async throws {
         try await withRelationsApp { app in
+            // 政策保有株式は廃止。DB に残った行は公開しない（`type` も受け付けない）。
             try await seed(
-                app, code: "7203", section: relationSectionPolicyHoldings, kind: relationKindInvestee,
+                app, code: "7203", section: "policy_holdings", kind: relationKindInvestee,
                 name: "株式会社デンソー", relatedCode: "6902", shares: 100, bookValue: 5_000_000)
-            let (_, json) = try await send(app, "/v1/companies/7203/relations?type=investee")
-            let item = try #require(relations(json).first)
-            let investee = item["investee"] as? [String: Any]
-            #expect(investee?["shares"] as? Double == 100)
-            #expect(investee?["book_value_yen"] as? Double == 5_000_000)
-            #expect(investee?["is_deemed"] as? Bool == false)
-            #expect(investee?["holder"] as? String == relationHolderReportingCompany)
-            // 逆引き（被保有）。他社の政策保有株式に自社が載っている会社を `investee_of` で返す。
-            let (status, reverse) = try await send(app, "/v1/companies/6902/relations?type=investee_of")
-            #expect(status == .ok)
-            let held = try #require(relations(reverse).first)
-            #expect(held["type"] as? String == "investee_of")
-            #expect((held["company"] as? [String: Any])?["code"] as? String == "7203")
-            #expect((held["investee"] as? [String: Any])?["book_value_yen"] as? Double == 5_000_000)
-            // 出資先（自社が持つ側）の応答には混ざらない。
-            let (_, own) = try await send(app, "/v1/companies/6902/relations?type=investee")
-            #expect(relations(own).isEmpty)
+            let (_, own) = try await send(app, "/v1/companies/7203/relations")
+            #expect(!relations(own).contains { ($0["type"] as? String)?.hasPrefix("investee") == true })
+            let (_, reverse) = try await send(app, "/v1/companies/6902/relations")
+            #expect(!relations(reverse).contains { ($0["type"] as? String)?.hasPrefix("investee") == true })
         }
     }
 

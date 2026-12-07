@@ -35,10 +35,11 @@ public let relationKindUnclassified = "unclassified"
 public let relationKindNone = "none"
 
 /// 格納も公開もしない区分。関連会社・その他の関係会社は他社と結べず価値が低く（上場会社に紐づくのは一部だけ）、
-/// `unclassified` は公開しない行だった。抽出と区分判定（Jev）は従来どおり行い、格納の直前に外す
+/// `unclassified` は公開しない行だった。`investee`（政策保有株式）は 2026-12 に廃止（残っている行は公開しない）。
+/// 抽出と区分判定（Jev）は従来どおり行い、格納の直前に外す
 /// （子会社行は顧客名の親会社解決の索引に使うので残す）。
 public let retiredRelationKinds: Set<String> = [
-    relationKindAffiliate, relationKindOtherRelated, relationKindUnclassified,
+    relationKindAffiliate, relationKindOtherRelated, relationKindUnclassified, relationKindInvestee,
 ]
 
 /// 関係会社表の区分（Jev の選択肢と同じ並び）。
@@ -222,8 +223,7 @@ public struct EdinetFilerName: Sendable, Equatable {
 // MARK: - 公開 REST（GET /v1/companies/{code}/relations）
 
 /// `type` クエリの値。`group` は parent + subsidiary + affiliate + other_related のまとめ。
-/// `supplier` / `investee_of` / `major_shareholder_of` は他社の有報からの逆引き（上場企業どうしだけ）。
-/// `investee_of` は他社の政策保有株式（出資先）の欄に自社の株式が載っている会社（被保有）。
+/// `supplier` / `major_shareholder_of` は他社の有報からの逆引き（上場企業どうしだけ）。
 public enum CompanyRelationQueryType: String, CaseIterable, Sendable {
     case customer
     case supplier
@@ -231,8 +231,6 @@ public enum CompanyRelationQueryType: String, CaseIterable, Sendable {
     case parent
     case subsidiary
     case affiliate
-    case investee
-    case investeeOf = "investee_of"
     case majorShareholder = "major_shareholder"
     case majorShareholderOf = "major_shareholder_of"
 }
@@ -241,8 +239,6 @@ public enum CompanyRelationQueryType: String, CaseIterable, Sendable {
 public let relationTypeCustomer = "customer"
 public let relationTypeSupplier = "supplier"
 public let relationTypeGroup = "group"
-public let relationTypeInvestee = "investee"
-public let relationTypeInvesteeOf = "investee_of"
 public let relationTypeMajorShareholder = "major_shareholder"
 public let relationTypeMajorShareholderOf = "major_shareholder_of"
 
@@ -299,39 +295,6 @@ public struct CompanyRelationCompanyRef: Codable, Sendable, Equatable {
     public init(code: String, name: String) {
         self.code = code
         self.name = name
-    }
-}
-
-public struct CompanyRelationInvestee: Codable, Sendable, Equatable {
-    public var shares: Double?
-    public var bookValueYen: Double?
-    public var purpose: String?
-    public var isDeemed: Bool
-    public var holder: String?
-
-    public enum CodingKeys: String, CodingKey, CaseIterable {
-        case shares
-        case bookValueYen = "book_value_yen"
-        case purpose
-        case isDeemed = "is_deemed"
-        case holder
-    }
-
-    public init(shares: Double?, bookValueYen: Double?, purpose: String?, isDeemed: Bool, holder: String?) {
-        self.shares = shares
-        self.bookValueYen = bookValueYen
-        self.purpose = purpose
-        self.isDeemed = isDeemed
-        self.holder = holder
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(shares, forKey: .shares)
-        try c.encode(bookValueYen, forKey: .bookValueYen)
-        try c.encode(purpose, forKey: .purpose)
-        try c.encode(isDeemed, forKey: .isDeemed)
-        try c.encode(holder, forKey: .holder)
     }
 }
 
@@ -402,7 +365,6 @@ public struct CompanyRelationItem: Codable, Sendable, Equatable {
     public var votingRatio: Double?
     public var votingRatioIndirect: Double?
     public var votingRatioCloseParties: Double?
-    public var investee: CompanyRelationInvestee?
     public var majorShareholder: CompanyRelationMajorShareholder?
     public var evidence: CompanyRelationEvidence
 
@@ -426,7 +388,6 @@ public struct CompanyRelationItem: Codable, Sendable, Equatable {
         case votingRatioBasis = "voting_ratio_basis"
         case votingRatioIndirect = "voting_ratio_indirect"
         case votingRatioCloseParties = "voting_ratio_close_parties"
-        case investee
         case majorShareholder = "major_shareholder"
         case evidence
     }
@@ -435,7 +396,7 @@ public struct CompanyRelationItem: Codable, Sendable, Equatable {
         type: String, kind: String, company: CompanyRelationCompanyRef?, nameRaw: String,
         reasons: [String], amountYen: Double? = nil, segmentLabel: String? = nil,
         votingRatio: Double? = nil, votingRatioIndirect: Double? = nil, votingRatioCloseParties: Double? = nil,
-        investee: CompanyRelationInvestee? = nil, majorShareholder: CompanyRelationMajorShareholder? = nil, evidence: CompanyRelationEvidence
+        majorShareholder: CompanyRelationMajorShareholder? = nil, evidence: CompanyRelationEvidence
     ) {
         self.type = type
         self.kind = kind
@@ -448,7 +409,6 @@ public struct CompanyRelationItem: Codable, Sendable, Equatable {
         self.votingRatio = votingRatio
         self.votingRatioIndirect = votingRatioIndirect
         self.votingRatioCloseParties = votingRatioCloseParties
-        self.investee = investee
         self.majorShareholder = majorShareholder
         self.evidence = evidence
     }
@@ -467,7 +427,6 @@ public struct CompanyRelationItem: Codable, Sendable, Equatable {
         votingRatio = try c.decodeIfPresent(Double.self, forKey: .votingRatio)
         votingRatioIndirect = try c.decodeIfPresent(Double.self, forKey: .votingRatioIndirect)
         votingRatioCloseParties = try c.decodeIfPresent(Double.self, forKey: .votingRatioCloseParties)
-        investee = try c.decodeIfPresent(CompanyRelationInvestee.self, forKey: .investee)
         majorShareholder = try c.decodeIfPresent(CompanyRelationMajorShareholder.self, forKey: .majorShareholder)
         evidence = try c.decode(CompanyRelationEvidence.self, forKey: .evidence)
     }
@@ -486,7 +445,6 @@ public struct CompanyRelationItem: Codable, Sendable, Equatable {
         try c.encode(votingRatioBasis, forKey: .votingRatioBasis)
         try c.encode(votingRatioIndirect, forKey: .votingRatioIndirect)
         try c.encode(votingRatioCloseParties, forKey: .votingRatioCloseParties)
-        try c.encode(investee, forKey: .investee)
         try c.encode(majorShareholder, forKey: .majorShareholder)
         try c.encode(evidence, forKey: .evidence)
     }
