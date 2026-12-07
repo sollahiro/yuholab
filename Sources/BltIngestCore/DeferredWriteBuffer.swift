@@ -93,7 +93,7 @@ public final class DeferredWriteBuffer: @unchecked Sendable {
         let batch = pending
         pending = []
         oldestEnqueuedAt = nil
-        logger?.notice("\(label): 取り込み結果 \(batch.count) 件をまとめて書き込みます。")
+        logger?.debug("\(label): 取り込み結果 \(batch.count) 件をまとめて書き込みます。")
         for (index, item) in batch.enumerated() {
             do {
                 var retried = 0
