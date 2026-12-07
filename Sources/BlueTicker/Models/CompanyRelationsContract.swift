@@ -1,6 +1,6 @@
-// 関係（顧客・仕入先・グループ会社・出資先・大株主）の格納契約。
-// 材料は最新の有報（120）1 件の「主要な顧客ごとの情報」「関係会社の状況」「提出会社の親会社等の情報」
-// 「株式の保有状況（特定投資株式・みなし保有株式）」「大株主の状況」。
+// 関係（顧客・仕入先・大株主）の格納契約。
+// 材料は最新の有報（120）1 件の「主要な顧客ごとの情報」「大株主の状況」。
+// 関係会社（親会社・子会社）と政策保有株式は 2026-12 に廃止した。
 // 格納は `company_relations`（1 行 = 書類 1 件の相手 1 件）。ingest stage は `relations`。
 // 公開 REST は `GET /v1/companies/{code}/relations`（公開コネクタにも出す。`hapis/catalog.json` の `get-relations`）。
 
@@ -34,17 +34,11 @@ public let relationKindUnclassified = "unclassified"
 /// 節の状態だけを持つ行（`section_status`。相手は無い）。「省略」と「未抽出」を区別する。
 public let relationKindNone = "none"
 
-/// 格納も公開もしない区分。関連会社・その他の関係会社は他社と結べず価値が低く（上場会社に紐づくのは一部だけ）、
-/// `unclassified` は公開しない行だった。`investee`（政策保有株式）は 2026-12 に廃止（残っている行は公開しない）。
-/// 抽出と区分判定（Jev）は従来どおり行い、格納の直前に外す
-/// （子会社行は顧客名の親会社解決の索引に使うので残す）。
+/// 格納も公開もしない区分。関係会社（親会社・子会社・関連会社・その他の関係会社）と政策保有株式（`investee`）は
+/// 2026-12 に廃止した（DB に残った行は公開しない）。
 public let retiredRelationKinds: Set<String> = [
-    relationKindAffiliate, relationKindOtherRelated, relationKindUnclassified, relationKindInvestee,
-]
-
-/// 関係会社表の区分（Jev の選択肢と同じ並び）。
-public let relationGroupKinds = [
     relationKindParent, relationKindSubsidiary, relationKindAffiliate, relationKindOtherRelated,
+    relationKindUnclassified, relationKindInvestee,
 ]
 
 // MARK: - section_status（kind = none の行）
@@ -77,8 +71,6 @@ public let relationHolderSecondLargestHoldingCompany = "second_largest_holding_c
 public let relationResolutionNameExact = "name_exact"
 /// EDINET 提出者名（英字）の完全一致で上場企業に一意。
 public let relationResolutionNameEnExact = "name_en_exact"
-/// 上場会社の (連結子会社) 行と一致し、親が 1 社に決まる。`related_code` は親。
-public let relationResolutionViaListedParent = "via_listed_parent"
 /// 上場していない EDINET 提出者に一致（`related_code` は null）。
 public let relationResolutionEdinetUnlisted = "edinet_unlisted"
 /// 候補が 2 社以上（黙って選ばない。`needs_review`）。
@@ -184,19 +176,14 @@ public enum CompanyRelationsResolveResult: Sendable {
 // MARK: - 公開可否（serve 時の純関数）
 
 /// 公開 REST が格納行を出してよいか。格納行・`cache_version` は触らない（breakdown と同じ形）。
-/// - Jev 由来（`decided_by = jev`）の `needs_review` は出さない（fail closed）。ただし `needs_review` が
-///   名前解決の `ambiguous` だけによるとき（Jev が区分を採用した行）は出す。
 /// - 決定論の `needs_review`（名前解決の `ambiguous`）は出す（呼び出し側が `company: null`）。
 /// - 訂正 overlay 回帰の warning が付いた書類の行は出さない。
-/// - 格納しない区分（`retiredRelationKinds`。関連会社・その他の関係会社・`unclassified`）の行は出さない（取込を回し直す前の残りも隠す）。
+/// - 格納しない区分（`retiredRelationKinds`）の行は出さない（取込を回し直す前の残りも隠す）。
 public func isPubliclyServableRelation(
-    kind: String, decidedBy: String, needsReview: Bool, resolution: String?, warning: String?
+    kind: String, needsReview: Bool, resolution: String?, warning: String?
 ) -> Bool {
     if let warning, hasOverlayRegressionWarning([warning]) { return false }
     if retiredRelationKinds.contains(kind) { return false }
-    if decidedBy == relationDecidedByJev, needsReview, resolution != relationResolutionAmbiguous {
-        return false
-    }
     return true
 }
 
@@ -222,37 +209,25 @@ public struct EdinetFilerName: Sendable, Equatable {
 
 // MARK: - 公開 REST（GET /v1/companies/{code}/relations）
 
-/// `type` クエリの値。`group` は parent + subsidiary + affiliate + other_related のまとめ。
+/// `type` クエリの値。
 /// `supplier` / `major_shareholder_of` は他社の有報からの逆引き（上場企業どうしだけ）。
 public enum CompanyRelationQueryType: String, CaseIterable, Sendable {
     case customer
     case supplier
-    case group
-    case parent
-    case subsidiary
-    case affiliate
     case majorShareholder = "major_shareholder"
     case majorShareholderOf = "major_shareholder_of"
 }
 
-/// 応答要素の `type`（関係の向き・まとまり）。`parent` / `subsidiary` / `affiliate` の絞り込みも `group`。
+/// 応答要素の `type`（関係の向き）。
 public let relationTypeCustomer = "customer"
 public let relationTypeSupplier = "supplier"
-public let relationTypeGroup = "group"
 public let relationTypeMajorShareholder = "major_shareholder"
 public let relationTypeMajorShareholderOf = "major_shareholder_of"
 
 /// 応答の `basis`。この API では常に有報の記載（推定は入れない）。
 public let relationBasisDisclosed = "disclosed"
-/// `reasons`: Jev が関係会社表の区分を決めた行。
-public let relationReasonJevClassified = "jev_classified"
-/// `reasons`: 相手側の有報に載っている行（仕入先・親会社の逆引き・大株主になっている会社）。
+/// `reasons`: 相手側の有報に載っている行（仕入先の逆引き・大株主になっている会社）。
 public let relationReasonDisclosedByCounterparty = "disclosed_by_counterparty"
-
-/// `voting_ratio_basis`: 提出会社が相手の議決権を持つ割合（子会社・関連会社の行）。
-public let relationVotingRatioBasisOwned = "owned"
-/// `voting_ratio_basis`: 相手が提出会社の議決権を持つ割合（被所有。親会社・その他の関係会社の行）。
-public let relationVotingRatioBasisOwnedBy = "owned_by"
 
 /// `limit` の既定と上限。
 public let companyRelationsDefaultLimit = 200
@@ -362,21 +337,8 @@ public struct CompanyRelationItem: Codable, Sendable, Equatable {
     public var reasons: [String]
     public var amountYen: Double?
     public var segmentLabel: String?
-    public var votingRatio: Double?
-    public var votingRatioIndirect: Double?
-    public var votingRatioCloseParties: Double?
     public var majorShareholder: CompanyRelationMajorShareholder?
     public var evidence: CompanyRelationEvidence
-
-    /// `voting_ratio` の向き。関係会社表の議決権欄は区分で向きが決まる（親会社・その他の関係会社の行は被所有）。
-    public var votingRatioBasis: String? {
-        guard votingRatio != nil || votingRatioIndirect != nil || votingRatioCloseParties != nil else { return nil }
-        switch kind {
-        case relationKindParent, relationKindOtherRelated: return relationVotingRatioBasisOwnedBy
-        case relationKindSubsidiary, relationKindAffiliate: return relationVotingRatioBasisOwned
-        default: return nil
-        }
-    }
 
     public enum CodingKeys: String, CodingKey, CaseIterable {
         case type, kind, basis, company
@@ -384,10 +346,6 @@ public struct CompanyRelationItem: Codable, Sendable, Equatable {
         case reasons
         case amountYen = "amount_yen"
         case segmentLabel = "segment_label"
-        case votingRatio = "voting_ratio"
-        case votingRatioBasis = "voting_ratio_basis"
-        case votingRatioIndirect = "voting_ratio_indirect"
-        case votingRatioCloseParties = "voting_ratio_close_parties"
         case majorShareholder = "major_shareholder"
         case evidence
     }
@@ -395,7 +353,6 @@ public struct CompanyRelationItem: Codable, Sendable, Equatable {
     public init(
         type: String, kind: String, company: CompanyRelationCompanyRef?, nameRaw: String,
         reasons: [String], amountYen: Double? = nil, segmentLabel: String? = nil,
-        votingRatio: Double? = nil, votingRatioIndirect: Double? = nil, votingRatioCloseParties: Double? = nil,
         majorShareholder: CompanyRelationMajorShareholder? = nil, evidence: CompanyRelationEvidence
     ) {
         self.type = type
@@ -406,14 +363,10 @@ public struct CompanyRelationItem: Codable, Sendable, Equatable {
         self.reasons = reasons
         self.amountYen = amountYen
         self.segmentLabel = segmentLabel
-        self.votingRatio = votingRatio
-        self.votingRatioIndirect = votingRatioIndirect
-        self.votingRatioCloseParties = votingRatioCloseParties
         self.majorShareholder = majorShareholder
         self.evidence = evidence
     }
 
-    /// `voting_ratio_basis` は `kind` と `voting_ratio` から決まるので読まない。
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         type = try c.decode(String.self, forKey: .type)
@@ -424,9 +377,6 @@ public struct CompanyRelationItem: Codable, Sendable, Equatable {
         reasons = try c.decode([String].self, forKey: .reasons)
         amountYen = try c.decodeIfPresent(Double.self, forKey: .amountYen)
         segmentLabel = try c.decodeIfPresent(String.self, forKey: .segmentLabel)
-        votingRatio = try c.decodeIfPresent(Double.self, forKey: .votingRatio)
-        votingRatioIndirect = try c.decodeIfPresent(Double.self, forKey: .votingRatioIndirect)
-        votingRatioCloseParties = try c.decodeIfPresent(Double.self, forKey: .votingRatioCloseParties)
         majorShareholder = try c.decodeIfPresent(CompanyRelationMajorShareholder.self, forKey: .majorShareholder)
         evidence = try c.decode(CompanyRelationEvidence.self, forKey: .evidence)
     }
@@ -441,10 +391,6 @@ public struct CompanyRelationItem: Codable, Sendable, Equatable {
         try c.encode(reasons, forKey: .reasons)
         try c.encode(amountYen, forKey: .amountYen)
         try c.encode(segmentLabel, forKey: .segmentLabel)
-        try c.encode(votingRatio, forKey: .votingRatio)
-        try c.encode(votingRatioBasis, forKey: .votingRatioBasis)
-        try c.encode(votingRatioIndirect, forKey: .votingRatioIndirect)
-        try c.encode(votingRatioCloseParties, forKey: .votingRatioCloseParties)
         try c.encode(majorShareholder, forKey: .majorShareholder)
         try c.encode(evidence, forKey: .evidence)
     }

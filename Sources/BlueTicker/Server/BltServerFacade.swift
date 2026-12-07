@@ -62,7 +62,6 @@ public struct BltServerContext: Sendable {
     /// 設備投資等の概要で未タグ行の種別（reconciling / segment）の判定。同じキーが無いときは nil（行を足さない）。
     let capexOverviewRowDecider: (any CapexOverviewRowDeciding)?
     /// 関係会社表の区分（目印の無い表だけ）。同じキーが無いときは nil（区分は unclassified のまま）。
-    let relationKindDecider: (any RelationKindDeciding)?
     let segmentReorgDecider: (any SegmentReorgDeciding)?
     /// employees / rd / goodwill / 報告セグメント指標軸が同一 doc を軸ループで再パースしないためのメモ。
     let businessSegmentDimensionCache: BusinessSegmentDimensionCache
@@ -84,7 +83,6 @@ public struct BltServerContext: Sendable {
         revenueRecognitionRowRoleDecider: (any RevenueRecognitionRowRoleDeciding)? = nil,
         employeesTableDecider: (any EmployeesTableDeciding)? = nil,
         capexOverviewRowDecider: (any CapexOverviewRowDeciding)? = nil,
-        relationKindDecider: (any RelationKindDeciding)? = nil,
         segmentReorgDecider: (any SegmentReorgDeciding)? = nil
     ) {
         self.cacheDir = cacheDir
@@ -109,7 +107,6 @@ public struct BltServerContext: Sendable {
         self.revenueRecognitionRowRoleDecider = revenueRecognitionRowRoleDecider
         self.employeesTableDecider = employeesTableDecider
         self.capexOverviewRowDecider = capexOverviewRowDecider
-        self.relationKindDecider = relationKindDecider
         self.segmentReorgDecider = segmentReorgDecider
         self.businessSegmentDimensionCache = BusinessSegmentDimensionCache()
     }
@@ -247,9 +244,6 @@ public func makeBltServerContext() async -> BltServerContext? {
     let segmentReorgDecider: (any SegmentReorgDeciding)? = decisionsClient.map {
         OpenRouterSegmentReorgDecider(client: $0)
     }
-    let relationKindDecider: (any RelationKindDeciding)? = decisionsClient.map {
-        OpenRouterRelationKindDecider(client: $0)
-    }
     return BltServerContext(
         apiKey: key, cacheDir: cacheDir, overviewChatClient: overviewChatClient,
         overviewModel: overviewEndpoint?.model ?? companyOverviewDefaultModel,
@@ -266,7 +260,6 @@ public func makeBltServerContext() async -> BltServerContext? {
         revenueRecognitionRowRoleDecider: revenueRecognitionRowRoleDecider,
         employeesTableDecider: employeesTableDecider,
         capexOverviewRowDecider: capexOverviewRowDecider,
-        relationKindDecider: relationKindDecider,
         segmentReorgDecider: segmentReorgDecider)
 }
 
@@ -489,21 +482,15 @@ public enum BreakdownResolveResult: Sendable {
 }
 
 public extension BltServerContext {
-    /// 関係（顧客・グループ会社・出資先・大株主）の抽出（ingest 用。stage は `relations`）。
-    /// 区分の目印が無い関係会社表だけ Jev（`RelationKindJev`）。キーが無ければ `unclassified` のまま。
+    /// 関係（顧客・大株主）の抽出（ingest 用。stage は `relations`）。
     func extractCompanyRelations(
         docID: String, correctionDocIDs: [String] = []
     ) async -> CompanyRelationsResolveResult {
         guard let xbrlDir = await downloadAnnualFilingXbrl(
             docID: docID, correctionDocIDs: correctionDocIDs
         ) else { return .failed }
-        let result = CompanyRelationsExtractor.extract(xbrlDir: xbrlDir)
-        return .extracted(
-            await RelationKindJev.apply(result, decider: relationKindDecider, docID: docID))
+        return .extracted(CompanyRelationsExtractor.extract(xbrlDir: xbrlDir).extraction)
     }
-
-    /// 関係会社表の Jev が使えるか（キー未設定なら Jev 保留の書類を再試行しない）。
-    var canDecideRelationKinds: Bool { relationKindDecider != nil }
 
     /// 名前解決の EDINET 提出者索引（`assets/EdinetcodeDlInfo.csv` の全行）。
     func relationNameDirectory() async -> RelationNameDirectory {

@@ -137,27 +137,6 @@ private func rows(_ code: String, _ db: Database) async throws -> [CompanyRelati
         }
     }
 
-    @Test func subsidiaryIndexLinksCustomerViaListedParentAndReresolves() async throws {
-        try await withMigratedApp { app in
-            // 先に顧客側（9409）だけを取り込む → ㈱電通は unresolved。
-            try await seedDoc("S9409", secCode: "94090", db: app.db)
-            _ = try await runRelationsIngest(
-                db: app.db, listedCodes: ["9409"], limit: nil, directory: directory
-            ) { _, _ in extraction([customer("㈱電通")]) }
-            #expect(try await rows("9409", app.db).first?.resolution == relationResolutionUnresolved)
-
-            // 親（4324）の関係会社表に ㈱電通 が載ると、9409 の行が解き直される。
-            try await seedDoc("S4324", secCode: "43240", db: app.db)
-            let summary = try await runRelationsIngest(
-                db: app.db, listedCodes: ["9409", "4324"], limit: nil, directory: directory
-            ) { _, code in code == "4324" ? extraction([subsidiary("株式会社電通")]) : extraction([customer("呼ばれない")]) }
-            #expect(summary.reresolved == 1)
-            let customerRow = try #require(try await rows("9409", app.db).first)
-            #expect(customerRow.relatedCode == "4324")
-            #expect(customerRow.resolution == relationResolutionViaListedParent)
-        }
-    }
-
     @Test func directoryChangeReresolvesStoredRows() async throws {
         try await withMigratedApp { app in
             try await seedDoc("S6384", secCode: "63840", db: app.db)
@@ -187,27 +166,12 @@ private func rows(_ code: String, _ db: Database) async throws -> [CompanyRelati
         }
     }
 
-    @Test func overlayRegressionSubsidiaryRowsAreNotIndexed() async throws {
-        try await withMigratedApp { app in
-            try await seedDoc("S9409", secCode: "94090", db: app.db)
-            try await seedDoc("S4324", secCode: "43240", db: app.db)
-            _ = try await runRelationsIngest(
-                db: app.db, listedCodes: ["9409", "4324"], limit: nil, directory: directory
-            ) { _, code in
-                code == "4324"
-                    ? extraction([subsidiary("株式会社電通")], warnings: ["overlay_regression:x:S2:orig=S4324"])
-                    : extraction([customer("㈱電通")])
-            }
-            #expect(try await rows("9409", app.db).first?.relatedCode == nil)
-        }
-    }
-
     @Test func retiredKindsAreNotStored() async throws {
         try await withMigratedApp { app in
             try await seedDoc("S1", secCode: "11110", db: app.db)
             let pending = CompanyRelationDraft(
                 section: relationSectionAffiliatedEntities, kind: relationKindUnclassified, position: 0,
-                nameRaw: "株式会社保留", decidedBy: relationDecidedByJev, needsReview: true)
+                nameRaw: "株式会社保留", needsReview: true)
             let affiliate = CompanyRelationDraft(
                 section: relationSectionAffiliatedEntities, kind: relationKindAffiliate, position: 1,
                 nameRaw: "株式会社関連")
@@ -223,7 +187,8 @@ private func rows(_ code: String, _ db: Database) async throws -> [CompanyRelati
                 ])
             }
             let stored = try await rows("1111", app.db)
-            #expect(stored.map(\.kind).sorted() == [relationKindNone, relationKindSubsidiary])
+            // 親会社・子会社も含め、廃止した区分は格納しない。
+            #expect(stored.map(\.kind) == [relationKindNone])
         }
     }
 
