@@ -51,7 +51,6 @@ private func withApp(
             app.migrations.add(CreateCompanySegmentTransitions())
             app.migrations.add(CreateCompanyIcons())
             app.migrations.add(CreateCompanyOverviews())
-            app.migrations.add(CreateIndustryKpiFacts())
             try await app.autoMigrate()
         }
         try await registerRoutes(

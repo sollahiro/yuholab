@@ -1,4 +1,4 @@
-// `--stages` CSV のパース仕様を検証する。未指定＝relations と industry-kpis 以外、部分選択、不正入力＝nil。
+// `--stages` CSV のパース仕様を検証する。未指定＝relations と overviews 以外、部分選択、不正入力＝nil。
 
 import BlueTickerCore
 import Testing
@@ -13,9 +13,8 @@ struct IngestTargetTests {
     func nilSelectsAll() {
         #expect(
             parseIngestTargets(nil)
-                == Set(IngestTarget.allCases).subtracting([.relations, .industryKpis, .overviews]))
+                == Set(IngestTarget.allCases).subtracting([.relations, .overviews]))
         #expect(parseIngestTargets(nil)?.contains(.relations) == false)
-        #expect(parseIngestTargets(nil)?.contains(.industryKpis) == false)
         #expect(parseIngestTargets(nil)?.contains(.overviews) == false)
         #expect(parseIngestTargets("overviews") == [.overviews])
     }
@@ -29,7 +28,7 @@ struct IngestTargetTests {
         #expect(parseIngestTargets("statement-notes") == [.notes])
         #expect(parseIngestTargets("overviews") == [.overviews])
         #expect(parseIngestTargets("relations") == [.relations])
-        #expect(parseIngestTargets("industry-kpis") == [.industryKpis])
+        #expect(parseIngestTargets("industry-kpis") == nil)  // 廃止済み
     }
 
     @Test("複数対象をカンマ区切りで選択")
@@ -37,7 +36,7 @@ struct IngestTargetTests {
         #expect(parseIngestTargets("financials,filing-sections") == nil)
         #expect(
             parseIngestTargets(
-                "financials,breakdowns,statements,statement-notes,overviews,relations,industry-kpis")
+                "financials,breakdowns,statements,statement-notes,overviews,relations")
                 == Set(IngestTarget.allCases))
     }
 
