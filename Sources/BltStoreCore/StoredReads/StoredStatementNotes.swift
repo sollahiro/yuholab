@@ -120,6 +120,7 @@ package func composeShares(
     var code: String?
     var docID: String?
     var items: [SharesItem] = []
+    var history: [PerShareHistoryPoint] = []
     if case .found(let body) = perShare {
         code = body["code"] as? String
         docID = body["doc_id"] as? String
@@ -128,6 +129,13 @@ package func composeShares(
             guard let key = item["tag"] as? String, let value = item["value"] as? Double else { continue }
             items.append(
                 SharesItem(key: key, label: item["label"] as? String, value: value, unit: item["unit"] as? String))
+        }
+        for point in note?["per_share_history"] as? [[String: Any]] ?? [] {
+            guard let yearsAgo = point["years_ago"] as? Int else { continue }
+            history.append(
+                PerShareHistoryPoint(
+                    yearsAgo: yearsAgo, eps: point["eps"] as? Double, dilutedEps: point["diluted_eps"] as? Double,
+                    issuedShares: point["issued_shares"] as? Double))
         }
     }
     if case .found(let body) = issuedShares {
@@ -145,6 +153,12 @@ package func composeShares(
             }
         }
     }
+    // 推移表の発行済株式総数は千株単位に丸められている。最新年度は【株式の総数等】の正確な値で置き換える。
+    if let exact = items.first(where: { $0.key == sharesIssuedSharesKey })?.value,
+        let index = history.firstIndex(where: { $0.yearsAgo == 0 })
+    {
+        history[index].issuedShares = exact
+    }
     let currency = incomeStatement.lazy
         .filter { !AmountUnit.isPerShare(unitRef: $0.unit) }
         .compactMap { AmountUnit.currency(unitRef: $0.unit) }
@@ -161,7 +175,8 @@ package func composeShares(
         items.insert(SharesItem(key: key, label: label, value: line.value, unit: "yen_per_share"), at: index + 1)
     }
     if let code, let docID, !items.isEmpty {
-        return .found(SharesResponse(code: code, docId: docID, currency: currency, items: items).jsonObject())
+        return .found(SharesResponse(code: code, docId: docID, currency: currency, items: items, history: history)
+                .jsonObject())
     }
     if case .notApplicable(let reason) = perShare { return .notApplicable(reason: reason) }
     if case .notApplicable(let reason) = issuedShares { return .notApplicable(reason: reason) }

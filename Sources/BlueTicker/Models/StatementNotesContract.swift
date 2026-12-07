@@ -193,23 +193,33 @@ public struct SharesResponse: Codable, Sendable, Equatable {
     /// 1株当たり金額の通貨（ISO 4217）。同じ書類の損益計算書の通貨。
     public var currency: String
     public var items: [SharesItem]
+    /// 直近5期の推移（最新年度が先頭）。推移表を取り込んでいない書類は空配列。
+    public var history: [PerShareHistoryPoint]
 
     private enum CodingKeys: String, CodingKey {
         case code
         case docId = "doc_id"
         case currency
         case items
+        case history
     }
 
-    public init(code: String, docId: String, currency: String = AmountUnit.jpy, items: [SharesItem]) {
+    public init(
+        code: String, docId: String, currency: String = AmountUnit.jpy, items: [SharesItem],
+        history: [PerShareHistoryPoint] = []
+    ) {
         self.code = code
         self.docId = docId
         self.currency = currency
         self.items = items
+        self.history = history
     }
 
     public func jsonObject() -> [String: Any] {
-        ["code": code, "doc_id": docId, "currency": currency, "items": items.map { $0.jsonObject() }]
+        [
+            "code": code, "doc_id": docId, "currency": currency, "items": items.map { $0.jsonObject() },
+            "history": history.map { $0.jsonObject() },
+        ]
     }
 }
 
@@ -266,6 +276,8 @@ public struct StatementNotePayload: Codable, Sendable {
     /// 期末スナップショット（離散XBRLタグ）。`issued_shares_and_capital` note_type 専用。
     public var issuedSharesAsOf: IssuedSharesAsOfPayload?
     public var borrowingsComponents: [BorrowingsComponentPayload]?
+    /// 主要な経営指標等の推移（直近5期の EPS・潜在株式調整後EPS・発行済株式総数）。`per_share_information` 専用。
+    public var perShareHistory: [PerShareHistoryPoint]?
     public var needsReview: Bool
     public var warnings: [String]
 
@@ -274,6 +286,7 @@ public struct StatementNotePayload: Codable, Sendable {
         capexSegments: [CapexSegmentPayload]? = nil,
         issuedSharesAsOf: IssuedSharesAsOfPayload? = nil,
         borrowingsComponents: [BorrowingsComponentPayload]? = nil,
+        perShareHistory: [PerShareHistoryPoint]? = nil,
         needsReview: Bool = false, warnings: [String] = []
     ) {
         self.value = value
@@ -282,6 +295,7 @@ public struct StatementNotePayload: Codable, Sendable {
         self.capexSegments = capexSegments
         self.issuedSharesAsOf = issuedSharesAsOf
         self.borrowingsComponents = borrowingsComponents
+        self.perShareHistory = perShareHistory
         self.needsReview = needsReview
         self.warnings = warnings
     }
@@ -298,6 +312,7 @@ public struct StatementNotePayload: Codable, Sendable {
             "capex_segments": capexSegments.map { $0.map { $0.jsonObject() } } as Any? ?? NSNull(),
             "borrowings_components": borrowingsComponents.map { $0.map { $0.jsonObject() } } as Any? ?? NSNull(),
             "as_of_period_end": issuedSharesAsOf?.jsonObject() as Any? ?? NSNull(),
+            "per_share_history": perShareHistory.map { $0.map { $0.jsonObject() } } as Any? ?? NSNull(),
             "needs_review": needsReview,
             "warnings": warnings,
         ]
@@ -365,6 +380,32 @@ public struct CapexSegmentPayload: Codable, Sendable {
             "yoy_percent": yoyPercent as Any? ?? NSNull(),
             "description": description as Any? ?? NSNull(),
             "is_total": isTotal,
+        ]
+    }
+}
+
+/// 主要な経営指標等の推移（直近5期）の1期分。`yearsAgo` は最新年度（0）からの遡り年数（0〜4）。
+/// 値は最新の有報の推移表（XBRL の `PriorNYear*` 文脈）で、株式分割・併合の遡及修正が入っていればその後の値。
+/// 発行済株式総数は推移表が千株単位のため、最新年度以外は千株未満が丸められる。
+public struct PerShareHistoryPoint: Codable, Sendable, Equatable {
+    public var yearsAgo: Int
+    public var eps: Double?
+    public var dilutedEps: Double?
+    public var issuedShares: Double?
+
+    public init(yearsAgo: Int, eps: Double?, dilutedEps: Double?, issuedShares: Double?) {
+        self.yearsAgo = yearsAgo
+        self.eps = eps
+        self.dilutedEps = dilutedEps
+        self.issuedShares = issuedShares
+    }
+
+    public func jsonObject() -> [String: Any] {
+        [
+            "years_ago": yearsAgo,
+            "eps": eps as Any? ?? NSNull(),
+            "diluted_eps": dilutedEps as Any? ?? NSNull(),
+            "issued_shares": issuedShares as Any? ?? NSNull(),
         ]
     }
 }

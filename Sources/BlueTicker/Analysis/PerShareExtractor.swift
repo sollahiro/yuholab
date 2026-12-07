@@ -38,4 +38,36 @@ enum PerShareExtractor {
         }
         return nil
     }
+
+    /// 主要な経営指標等の推移（直近5期。最新年度が先頭）。XBRL の Summary タグの `PriorNYear*` 文脈を読む。
+    /// EPS・潜在株式調整後EPS は連結（接尾辞なしの文脈）、発行済株式総数は提出会社の推移表
+    /// （`TotalNumberOfIssuedSharesSummaryOfBusinessResults`。`_NonConsolidatedMember`、無ければ
+    /// `_OrdinaryShareMember` の文脈。優先株式など他クラスの文脈は使わない）。
+    /// 5期とも値が無ければ nil。EPS は最新年度に値を持ったタグを全期で使う（期ごとにタグを混ぜない）。
+    static func history(tagElements el: XbrlTagElements) -> [PerShareHistoryPoint]? {
+        func series(_ tags: [String], durationSuffix: String = "Duration") -> [Int: Double] {
+            guard let tag = tags.first(where: { el[$0]?["CurrentYear\(durationSuffix)"] != nil }) else { return [:] }
+            var out: [Int: Double] = [:]
+            for n in 0...4 {
+                let prefix = n == 0 ? "CurrentYear\(durationSuffix)" : "Prior\(n)Year\(durationSuffix)"
+                if let v = el[tag]?[prefix] { out[n] = v }
+            }
+            return out
+        }
+        let eps = series(Xbrl.basicEpsTags)
+        let diluted = series(Xbrl.dilutedEpsTags)
+        var shares: [Int: Double] = [:]
+        if let ctxs = el[Xbrl.issuedSharesSummaryTag] {
+            for n in 0...4 {
+                let base = n == 0 ? "CurrentYearInstant" : "Prior\(n)YearInstant"
+                for suffix in ["_NonConsolidatedMember", "", Xbrl.ordinaryShareMemberSuffix] {
+                    if let v = ctxs[base + suffix] { shares[n] = v; break }
+                }
+            }
+        }
+        let points = (0...4).map {
+            PerShareHistoryPoint(yearsAgo: $0, eps: eps[$0], dilutedEps: diluted[$0], issuedShares: shares[$0])
+        }.filter { $0.eps != nil || $0.dilutedEps != nil || $0.issuedShares != nil }
+        return points.isEmpty ? nil : points
+    }
 }

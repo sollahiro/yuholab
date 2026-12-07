@@ -161,4 +161,32 @@ private func keys(_ body: [String: Any]) -> [String] {
         #expect(body["currency"] as? String == "USD")
         #expect(keys(body) == ["eps", "continuing_eps", "diluted_eps", "bps"])
     }
+
+    @Test func historyIsPassedThroughAndLatestSharesAreExact() throws {
+        var perShare = foundBody(perShareFound(docID: "S100YE2C")) ?? [:]
+        var note = perShare["note"] as? [String: Any] ?? [:]
+        note["per_share_history"] = [
+            ["years_ago": 0, "eps": -54.7, "diluted_eps": -54.36, "issued_shares": 6_149_811_000.0],
+            ["years_ago": 1, "eps": 10.0, "diluted_eps": NSNull(), "issued_shares": 6_100_000_000.0],
+        ] as [[String: Any]]
+        perShare["note"] = note
+        let result = composeShares(
+            perShare: .found(perShare), issuedShares: issuedFound(docID: "S100YE2C"))
+        let body = try #require(foundBody(result))
+        let history = try #require(body["history"] as? [[String: Any]])
+        #expect(history.count == 2)
+        #expect(history[0]["years_ago"] as? Int == 0)
+        // 最新年度は【株式の総数等】の正確な値（千株丸めの推移表の値ではない）
+        #expect(history[0]["issued_shares"] as? Double == 6_149_810_645)
+        #expect(history[1]["eps"] as? Double == 10.0)
+        #expect(history[1]["diluted_eps"] is NSNull)
+        #expect(history[1]["issued_shares"] as? Double == 6_100_000_000)
+    }
+
+    @Test func historyIsEmptyWhenNotIngested() throws {
+        let result = composeShares(
+            perShare: perShareFound(docID: "S100YE2C"), issuedShares: issuedFound(docID: "S100YE2C"))
+        let body = try #require(foundBody(result))
+        #expect((body["history"] as? [[String: Any]])?.isEmpty == true)
+    }
 }

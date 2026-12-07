@@ -515,10 +515,16 @@ enum StatementNotesResolver {
         guard !items.isEmpty else {
             return .notApplicable(reason: statementNoteNotApplicableNotFound)
         }
-        let hash = items.sorted { $0.tag < $1.tag }.map { "\($0.tag)=\($0.value)" }.joined(separator: ",")
+        let history = PerShareExtractor.history(tagElements: allTagElements)
+        var hash = items.sorted { $0.tag < $1.tag }.map { "\($0.tag)=\($0.value)" }.joined(separator: ",")
+        if let history {
+            hash += ";h=" + history.map {
+                "\($0.yearsAgo):\($0.eps ?? -1):\($0.dilutedEps ?? -1):\($0.issuedShares ?? -1)"
+            }.joined(separator: ",")
+        }
         return .resolved(
-            payload: StatementNotePayload(items: items), source: statementNoteSourceXbrlFacts,
-            contentHash: hash)
+            payload: StatementNotePayload(items: items, perShareHistory: history),
+            source: statementNoteSourceXbrlFacts, contentHash: hash)
     }
 
     /// IFRS企業の「1株当たり親会社株主持分」相当値。EDINETタクソノミ上は
