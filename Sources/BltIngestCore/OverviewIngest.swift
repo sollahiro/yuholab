@@ -43,9 +43,7 @@ func runOverviewIngest(
         db: db, listedCodes: listedCodes, explicitCodes: explicitCodes, logger: logger)
 
     var attempted = 0
-    var stored = 0
     var failed = 0
-    var notApplicable = 0
     var skipped = 0
     var unhealthyRetries = 0
     var missing: [(docID: String, code: String, submitDateTime: String)] = []
@@ -86,64 +84,54 @@ func runOverviewIngest(
         docIDOf: \.docID, codeOf: \.code, cachedDocIDs: cachedDocIDs, priorityCodes: priorityCodes)
     unhealthyRetries = 0
 
-    for cand in candidates {
-        if unhealthyRetries >= Api.ingestDbUnhealthyRetryThreshold {
-            logger?.error(
-                "DB接続が不安定なため 銘柄 Overview 取り込み を中断します(リトライ\(unhealthyRetries)回・残り\(candidates.count - attempted)件は次回スケジュールで再試行)"
-            )
-            break
-        }
-        let existing = try await withDbRetry(
-            logger: logger, context: "code=\(cand.code)", onRetry: { unhealthyRetries += 1 }
-        ) {
-            try await CompanyOverview.find(cand.code, on: db)
-        }
-        if !forceDocIDs.contains(cand.docID), let row = existing, row.docID == cand.docID,
-            !row.needsReview
-        {
-            let staleNotApplicable =
-                row.source == companyOverviewSourceNotApplicable
-                && row.cacheVersion != companyOverviewCacheVersion
-            if !staleNotApplicable {
-                skipped += 1
-                continue
+    // 生成（LLM）は DB を触らずに進め、既存行の読み取りと書き込みは DeferredWriteBuffer に積んで
+    // まとめて流す（Neon の compute を起こし続けない）。
+    let stored = IngestCounter()
+    let notApplicable = IngestCounter()
+    let flushFailed = IngestCounter()
+    try await DeferredWriteBuffer.run(db: db, label: "銘柄 Overview 取り込み", logger: logger) { buffer in
+        for cand in candidates {
+            if unhealthyRetries + buffer.retryCount >= Api.ingestDbUnhealthyRetryThreshold {
+                logger?.error(
+                    "DB接続が不安定なため 銘柄 Overview 取り込み を中断します(リトライ\(unhealthyRetries + buffer.retryCount)回・残り\(candidates.count - attempted)件は次回スケジュールで再試行)"
+                )
+                break
             }
-        }
-        if let lim = limit, attempted >= lim { break }
-        attempted += 1
-        switch await generate(cand.docID, cand.code) {
-        case .failed:
-            failed += 1
-            logger?.warning(
-                "銘柄 Overview 取り込み失敗: docID=\(cand.docID) code=\(cand.code)")
-            continue
-        case .generated(let draft, let sourceText):
-            // 生成失敗（モデル廃止・API 障害など）の行で、すでにある正常な概要を上書きしない。
-            if !draft.ok, let row = existing, row.payload.ok, row.payload.applicable {
+            if let lim = limit, attempted >= lim { break }
+            attempted += 1
+            switch await generate(cand.docID, cand.code) {
+            case .failed:
                 failed += 1
                 logger?.warning(
-                    "銘柄 Overview 生成失敗のため既存を残す: docID=\(cand.docID) code=\(cand.code)")
+                    "銘柄 Overview 取り込み失敗: docID=\(cand.docID) code=\(cand.code)")
                 continue
-            }
-            try await withDbRetry(
-                logger: logger, context: "code=\(cand.code)", onRetry: { unhealthyRetries += 1 }
-            ) {
-                try await storeCompanyOverview(
-                    existing: try await CompanyOverview.find(cand.code, on: db),
-                    code: cand.code, docID: cand.docID, submitDateTime: cand.submitDateTime,
-                    draft: draft, sourceText: sourceText, db: db)
-            }
-            if !draft.applicable, draft.ok {
-                notApplicable += 1
-            } else {
-                stored += 1
+            case .generated(let draft, let sourceText):
+                try await buffer.add(context: "code=\(cand.code)") { db in
+                    let existing = try await CompanyOverview.find(cand.code, on: db)
+                    // 生成失敗（モデル廃止・API 障害など）の行で、すでにある正常な概要を上書きしない。
+                    if !draft.ok, let row = existing, row.payload.ok, row.payload.applicable {
+                        flushFailed.increment()
+                        logger?.warning(
+                            "銘柄 Overview 生成失敗のため既存を残す: docID=\(cand.docID) code=\(cand.code)")
+                        return
+                    }
+                    try await storeCompanyOverview(
+                        existing: existing,
+                        code: cand.code, docID: cand.docID, submitDateTime: cand.submitDateTime,
+                        draft: draft, sourceText: sourceText, db: db)
+                    if !draft.applicable, draft.ok {
+                        notApplicable.increment()
+                    } else {
+                        stored.increment()
+                    }
+                }
             }
         }
     }
 
     return OverviewIngestSummary(
-        attempted: attempted, stored: stored, failed: failed, notApplicable: notApplicable,
-        skipped: skipped)
+        attempted: attempted, stored: stored.value, failed: failed + flushFailed.value,
+        notApplicable: notApplicable.value, skipped: skipped)
 }
 
 /// 生成済み Overview を company_overviews へ書き込む（既存行があれば更新、無ければ作成）。

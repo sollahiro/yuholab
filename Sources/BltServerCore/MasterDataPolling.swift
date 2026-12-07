@@ -59,15 +59,56 @@ actor MasterDataRefresher {
     }
 }
 
-/// サーバー起動時にポーリングループを開始する（DATABASE_URL 設定時のみ呼び出し側が呼ぶ）。
+/// ポーリングの間引き。前回の開始から `interval` 経つまで次を許可しない。
+actor MasterDataPollGate {
+    private var lastStarted: Date?
+
+    /// 許可するとき true を返し、開始時刻を記録する。
+    func tryAcquire(now: Date = Date(), interval: TimeInterval) -> Bool {
+        if let lastStarted, now.timeIntervalSince(lastStarted) < interval { return false }
+        lastStarted = now
+        return true
+    }
+}
+
+/// マスタデータの鮮度チェックを、DB を使うリクエストに相乗りさせる共有状態。
+///
+/// 以前は 30 分ごとの無条件ポーリングで Neon を起こしていた。Neon は最後のクエリから 5 分で suspend
+/// するため、アクセスが無くても 1 日約 4.4 時間 compute が稼働していた（無料枠の CU-hours を消費する）。
+/// 今はサーバー起動時に 1 回と、`masterDataPollIntervalSeconds` 以上経った後の最初のリクエスト（`/healthz`
+/// を除く）でだけ確認する。リクエストが無ければ DB へは一切触れない。リクエストで DB が既に起きて
+/// いるときの 1 クエリなので、追加の稼働時間はほぼ無い。
+final class MasterDataPollCoordinator: Sendable {
+    static let shared = MasterDataPollCoordinator()
+
+    private let refresher = MasterDataRefresher()
+    private let gate = MasterDataPollGate()
+
+    /// 間隔を過ぎていれば、バックグラウンドで 1 回確認する（リクエストは待たせない）。
+    func pollIfDue(db: Database, logger: Logger?) async {
+        guard await gate.tryAcquire(interval: TimeInterval(Api.masterDataPollIntervalSeconds)) else { return }
+        let refresher = refresher
+        Task.detached { await refresher.pollOnce(db: db, logger: logger) }
+    }
+}
+
+/// `/healthz` 以外のリクエストで、間隔が過ぎていればマスタデータの鮮度確認を起動する。
+struct MasterDataPollMiddleware: AsyncMiddleware {
+    func respond(to request: Request, chainingTo next: AsyncResponder) async throws -> Response {
+        if request.url.path != "/healthz" {
+            await MasterDataPollCoordinator.shared.pollIfDue(
+                db: request.application.db, logger: request.application.logger)
+        }
+        return try await next.respond(to: request)
+    }
+}
+
+/// サーバー起動時に 1 回だけ確認する（DATABASE_URL 設定時のみ呼び出し側が呼ぶ）。以降はリクエスト起点
+/// （`MasterDataPollMiddleware`）。定期タイマーは持たない。
 func startMasterDataPolling(app: Application) {
-    let refresher = MasterDataRefresher()
     let db = app.db
     let logger = app.logger
     Task.detached {
-        while !Task.isCancelled {
-            await refresher.pollOnce(db: db, logger: logger)
-            try? await Task.sleep(nanoseconds: Api.masterDataPollIntervalSeconds * 1_000_000_000)
-        }
+        await MasterDataPollCoordinator.shared.pollIfDue(db: db, logger: logger)
     }
 }

@@ -34,39 +34,48 @@ func runSegmentTransitionIngest(
     db: Database, listedCodes: Set<String>, logger: Logger? = nil,
     judge: SegmentReorgJudge? = nil
 ) async throws {
+    // 1 周目: 決定論のつなぎを会社ごとに書く（DB の読み書きだけ。LLM を挟まないので短時間に終わる）。
+    var pendingByCode: [(code: String, items: [PendingReorg])] = []
     for code in listedCodes.sorted() {
         let pending = try await withDbRetry(
             logger: logger, context: "company_segment_transitions code=\(code)"
         ) {
             try await writeSegmentTransitions(code: code, db: db, logger: logger)
         }
-        guard let judge else { continue }
-        // 書類の取得と Jev の呼び出しは長いので、DB の再試行・タイムアウトの外で行う。
-        for item in pending {
-            let judgement = await judge(item.question, item.previousDocID, item.docID)
-            guard !judgement.isEmpty else { continue }
-            if let basis = judgement.basis {
-                logger?.info(
-                    "segment reorg basis",
-                    metadata: [
-                        "code": .string(code), "fy_end": .string(item.question.fyEnd),
-                        "decision": .string(basis), "samples": .string(judgement.basisDetail),
-                    ])
-            }
-            for verdict in judgement.verdicts {
-                logger?.info(
-                    "segment reorg verdict",
-                    metadata: [
-                        "code": .string(code), "fy_end": .string(item.question.fyEnd),
-                        "old": .string(verdict.oldKey), "new": .string(verdict.newKey ?? "-"),
-                        "split": .string(verdict.splitKeys.joined(separator: ",")),
-                        "decision": .string(verdict.decision), "samples": .string(verdict.detail),
-                    ])
-            }
-            try await withDbRetry(
-                logger: logger, context: "company_segment_transitions successor code=\(code)"
-            ) {
-                try await writeJudgement(judgement, code: code, fyEnd: item.question.fyEnd, db: db)
+        if !pending.isEmpty { pendingByCode.append((code, pending)) }
+    }
+    guard let judge, !pendingByCode.isEmpty else { return }
+    // 2 周目: 書類の取得と Jev の呼び出しは長い。DB を触らずに判定し、書き込みは
+    // DeferredWriteBuffer に積んでまとめて流す（Neon の compute を起こし続けない）。
+    try await DeferredWriteBuffer.run(
+        db: db, label: "company_segment_transitions 判定", logger: logger
+    ) { buffer in
+        for (code, pending) in pendingByCode {
+            for item in pending {
+                let judgement = await judge(item.question, item.previousDocID, item.docID)
+                guard !judgement.isEmpty else { continue }
+                if let basis = judgement.basis {
+                    logger?.info(
+                        "segment reorg basis",
+                        metadata: [
+                            "code": .string(code), "fy_end": .string(item.question.fyEnd),
+                            "decision": .string(basis), "samples": .string(judgement.basisDetail),
+                        ])
+                }
+                for verdict in judgement.verdicts {
+                    logger?.info(
+                        "segment reorg verdict",
+                        metadata: [
+                            "code": .string(code), "fy_end": .string(item.question.fyEnd),
+                            "old": .string(verdict.oldKey), "new": .string(verdict.newKey ?? "-"),
+                            "split": .string(verdict.splitKeys.joined(separator: ",")),
+                            "decision": .string(verdict.decision), "samples": .string(verdict.detail),
+                        ])
+                }
+                let fyEnd = item.question.fyEnd
+                try await buffer.add(context: "company_segment_transitions successor code=\(code)") { db in
+                    try await writeJudgement(judgement, code: code, fyEnd: fyEnd, db: db)
+                }
             }
         }
     }

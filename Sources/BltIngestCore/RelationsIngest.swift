@@ -102,33 +102,35 @@ func runRelationsIngest(
     var attempted = 0
     var stored = 0
     var failed = 0
-    for cand in candidates {
-        if unhealthyRetries >= Api.ingestDbUnhealthyRetryThreshold {
-            logger?.error(
-                "DB接続が不安定なため 関係取り込み を中断します(リトライ\(unhealthyRetries)回・残り\(candidates.count - attempted)件は次回スケジュールで再試行)"
-            )
-            break
+    // 抽出・名前解決はメモリ内。書き込みは DeferredWriteBuffer に積んでまとめて流す
+    // （Neon の compute を起こし続けない）。
+    try await DeferredWriteBuffer.run(db: db, label: "関係取り込み", logger: logger) { buffer in
+        for cand in candidates {
+            if unhealthyRetries + buffer.retryCount >= Api.ingestDbUnhealthyRetryThreshold {
+                logger?.error(
+                    "DB接続が不安定なため 関係取り込み を中断します(リトライ\(unhealthyRetries + buffer.retryCount)回・残り\(candidates.count - attempted)件は次回スケジュールで再試行)"
+                )
+                break
+            }
+            if let lim = limit, attempted >= lim { break }
+            attempted += 1
+            guard case .extracted(let extraction) = await extract(cand.docID, cand.code) else {
+                failed += 1
+                logger?.warning("関係取り込み失敗: docID=\(cand.docID) code=\(cand.code)")
+                continue
+            }
+            let models = relationModels(
+                code: cand.code, docID: cand.docID, submitDateTime: cand.submitDateTime,
+                extraction: extraction)
+            changedNames.formUnion(subsidiaryIndex.replace(code: cand.code, with: models))
+            for model in models {
+                applyResolution(to: model, directory: directory, subsidiaryIndex: subsidiaryIndex)
+            }
+            try await buffer.add(context: "code=\(cand.code)") { db in
+                try await replaceCompanyRelations(code: cand.code, with: models, db: db)
+            }
+            stored += 1
         }
-        if let lim = limit, attempted >= lim { break }
-        attempted += 1
-        guard case .extracted(let extraction) = await extract(cand.docID, cand.code) else {
-            failed += 1
-            logger?.warning("関係取り込み失敗: docID=\(cand.docID) code=\(cand.code)")
-            continue
-        }
-        let models = relationModels(
-            code: cand.code, docID: cand.docID, submitDateTime: cand.submitDateTime,
-            extraction: extraction)
-        changedNames.formUnion(subsidiaryIndex.replace(code: cand.code, with: models))
-        for model in models {
-            applyResolution(to: model, directory: directory, subsidiaryIndex: subsidiaryIndex)
-        }
-        try await withDbRetry(
-            logger: logger, context: "code=\(cand.code)", onRetry: { unhealthyRetries += 1 }
-        ) {
-            try await replaceCompanyRelations(code: cand.code, with: models, db: db)
-        }
-        stored += 1
     }
 
     let finalIndex = subsidiaryIndex

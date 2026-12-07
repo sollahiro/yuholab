@@ -88,6 +88,7 @@ stage 系統ごとにプロセスを分け、1 プロセスに `--stages` を詰
 | `OPENROUTER_OVERVIEW_API_KEY` | overviews を手動で回すなら必須（未設定なら失敗させる。CLI 単体は skip する） |
 | `OPENROUTER_DECISION_API_KEY` | Jev（内訳の分類、relations の区分不定表）。未設定なら `needs_review` で残す（job は止めない）。`OpenRouter decisions HTTP 403` がログに続くときは、鍵の失効・残高・上限を確認する |
 | `BLT_R2_XBRL_BUCKET` / `BLT_R2_ACCOUNT_ID` / `BLT_R2_ACCESS_KEY_ID` / `BLT_R2_SECRET_ACCESS_KEY` | 生 XBRL の R2（正本）。4 つそろわないと R2 は無効（ローカル → EDINET の経路になる） |
+| `BLT_INGEST_FLUSH_MAX_ITEMS` / `BLT_INGEST_FLUSH_INTERVAL_SEC` | 取り込み結果をまとめて書く（バッファ flush）しきい値。件数（既定 200）または最初の 1 件を積んでからの経過秒（既定 1800）のどちらかで流す。小さくすると中断時の取りこぼしが減り、大きくすると Neon の起動回数が減る |
 | `BLT_INGEST_LOCK_FILE` / `BLT_INGEST_LOCK_WAIT_SEC` | 排他ロックのファイル（既定 `/tmp/blt-ingest-<uid>.lock`）と待ち秒数（既定 0 = すぐ失敗） |
 | `BLUE_TICKER_ASSETS_PATH` | 未設定なら `$REPO/assets` |
 
@@ -113,6 +114,14 @@ stage 系統ごとにプロセスを分け、1 プロセスに `--stages` を詰
 - 必要なら release ビルドしてから、上の順序・依存に従って `blt-ingest` を呼ぶ
 - 失敗したら残ジョブを続けない（途中再開は DB 側の skip）
 - ログは Git 外
+
+## Neon の稼働時間（compute）を抑える書き込み
+
+Neon 無料枠は CU-hours 制で、最後のクエリから 5 分で suspend する。各 stage は抽出（XBRL 取得・解析・LLM）を DB に触れずに進め、書き込みは `DeferredWriteBuffer`（`Sources/BltIngestCore/DeferredWriteBuffer.swift`）に積んでまとめて流す。ループの途中で DB を読む設計にしない（upsert の find・縮小ガード・既存行の保護判定は flush 内か、分類時の索引で行う）。
+
+- 書き込みは 1 件ずつ `withDbRetry`（60 秒・5 回）。バッファの中身が失われても（プロセス死亡）、skip 条件は DB の行なので次回に再抽出される。
+- stage の終了時、または途中で例外になったときも best effort で flush する。
+- 配信側（blt-server）のマスタデータ確認は定期タイマーではなく、起動時と間隔経過後の最初のリクエストで行う（アクセスが無い間は Neon を起こさない）。
 
 ## 再実行・途中再開・排他
 

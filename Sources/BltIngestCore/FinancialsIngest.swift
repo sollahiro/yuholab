@@ -52,10 +52,7 @@ func runFinancialsIngest(
     let codes = explicitCodes.map { explicit in listedFiltered.filter { explicit.contains($0) } } ?? listedFiltered
 
     var attempted = 0
-    var stored = 0
     var failed = 0
-    var refused = 0
-    var notApplicable = 0
     var skipped = 0
     var unhealthyRetries = 0
     var missing: [(code: String, highWater: String?)] = []
@@ -92,7 +89,6 @@ func runFinancialsIngest(
             skipped += 1
         }
     }
-    let missingCodes = Set(missing.map(\.code))
     let candidates = prioritized(
         interleaved([missing, staleHighWater, staleYears, staleVersion]), codeOf: \.code,
         priorityCodes: priorityCodes)
@@ -100,100 +96,93 @@ func runFinancialsIngest(
     // 分類中の一過性リトライで処理フェーズが即中断しないようにする。
     unhealthyRetries = 0
 
-    for cand in candidates {
-        let code = cand.code
-        let highWater = cand.highWater
-        // continue（skip/failed）で下の判定を素通りされないよう、各項目の先頭で判定する。
-        if unhealthyRetries >= Api.ingestDbUnhealthyRetryThreshold {
-            logger?.error(
-                "DB接続が不安定なため 財務取り込み を中断します(リトライ\(unhealthyRetries)回・残り\(candidates.count - attempted)社は次回スケジュールで再試行)"
-            )
-            break
-        }
-        let existing: CompanyFinancials?
-        // force 指定は行があっても missing に入るため、縮小ガード用に既存行を読む（--codes 等の少数のみ）。
-        if missingCodes.contains(code) && !forceCodes.contains(code) {
-            existing = nil
-        } else {
-            existing = try await withDbRetry(
-                logger: logger, context: "code=\(code)", onRetry: { unhealthyRetries += 1 }
-            ) {
-                try await CompanyFinancials.find(code, on: db)
+    // 計算（XBRL 取得・LLM）は DB を触らずに進める。縮小ガード用の既存行の読み取りと書き込みは
+    // DeferredWriteBuffer に積み、まとめて流す（Neon の compute を起こし続けない）。
+    let tally = FinancialsIngestTally()
+    try await DeferredWriteBuffer.run(db: db, label: "財務取り込み", logger: logger) { buffer in
+        for cand in candidates {
+            let code = cand.code
+            let highWater = cand.highWater
+            if unhealthyRetries + buffer.retryCount >= Api.ingestDbUnhealthyRetryThreshold {
+                logger?.error(
+                    "DB接続が不安定なため 財務取り込み を中断します(リトライ\(unhealthyRetries + buffer.retryCount)回・残り\(candidates.count - attempted)社は次回スケジュールで再試行)"
+                )
+                break
             }
-        }
-        // force 指定（--doc-ids 由来の codes・override 対象）は行が現行（cache_version・high_water・
-        // assembly_fingerprint 一致）でも skip せず必ず再計算・格納する。指定したのに黙って skip されると
-        // 再取り込みの意図が反映されない（--doc-ids 100 件で 14 社が skip された）。縮小ガードは下で通常どおり効く。
-        if !forceCodes.contains(code), let row = existing,
-            row.cacheVersion == companyFinancialsCacheVersion,
-            row.requestedYears >= years, row.highWater == highWater,
-            isCurrentFinancialsAssemblyFingerprint(row.assemblyFingerprint)
-        {
-            skipped += 1
-            continue
-        }
-        if let lim = limit, attempted >= lim { break }
-        attempted += 1
-        let computed = await compute(code)
-        // 計算結果の最新 fy_end が格納済み行や DB の最新有報より古い（＝ローカル EDINET 年次インデックスが
-        // 最新有報を欠く）なら書かない。行全体を上書きし high_water まで進めると、欠落した FY が
-        // 以後 skip され続ける（2026-09-18 提出分の FY2026 が 12 社で消えた）。refused として数え、
-        // 行と high_water を据え置くので次回 ingest で再試行される。
-        // notApplicable は、years を持つ格納行があり DB に格納最新 FY 以上の有報があるときだけ保留する
-        // （603A 型: 遅れたインデックスで years 行を空プレースホルダへ置き換えない）。格納 years が無い
-        // 正当な対象外社は従来どおりプレースホルダを書く（毎回再計算するループにしない）。
-        let refusal: FinancialsStoreRefusal?
-        switch computed {
-        case .success(let response):
-            refusal = financialsStoreRefusal(
-                computedYears: response, stored: existing?.response, newestAnnual: newestAnnualMap[code])
-        case .notApplicable:
-            refusal = financialsStoreRefusal(
-                computedYears: nil, stored: existing?.response, newestAnnual: newestAnnualMap[code])
-        case .failed:
-            refusal = nil
-        }
-        if let refusal {
-            refused += 1
-            logger?.warning(
-                "財務取り込み保留: code=\(code) local EDINET index lacks \(refusal.lacking)",
-                metadata: refusal.logMetadata(code: code))
-            continue
-        }
-        switch computed {
-        case .success(let response):
-            try await withDbRetry(
-                logger: logger, context: "code=\(code)", onRetry: { unhealthyRetries += 1 }
-            ) {
-                try await storeCompanyFinancials(
-                    existing: try await CompanyFinancials.find(code, on: db),
-                    code: code, years: years, response: response,
-                    highWater: highWater, db: db)
+            if let lim = limit, attempted >= lim { break }
+            attempted += 1
+            let computed = await compute(code)
+            let newestAnnual = newestAnnualMap[code]
+            switch computed {
+            case .success(let response):
+                try await buffer.add(context: "code=\(code)") { db in
+                    let existing = try await CompanyFinancials.find(code, on: db)
+                    // 計算結果の最新 fy_end が格納済み行や DB の最新有報より古い（＝ローカル EDINET 年次インデックスが
+                    // 最新有報を欠く）なら書かない。行全体を上書きし high_water まで進めると、欠落した FY が
+                    // 以後 skip され続ける（2026-09-18 提出分の FY2026 が 12 社で消えた）。refused として数え、
+                    // 行と high_water を据え置くので次回 ingest で再試行される。
+                    if let refusal = financialsStoreRefusal(
+                        computedYears: response, stored: existing?.response, newestAnnual: newestAnnual)
+                    {
+                        tally.refused(code: code, refusal: refusal, logger: logger)
+                        return
+                    }
+                    try await storeCompanyFinancials(
+                        existing: existing, code: code, years: years, response: response,
+                        highWater: highWater, db: db)
+                    tally.addStored()
+                }
+            case .notApplicable:
+                try await buffer.add(context: "code=\(code)") { db in
+                    let existing = try await CompanyFinancials.find(code, on: db)
+                    // notApplicable は、years を持つ格納行があり DB に格納最新 FY 以上の有報があるときだけ保留する
+                    // （603A 型: 遅れたインデックスで years 行を空プレースホルダへ置き換えない）。格納 years が無い
+                    // 正当な対象外社は従来どおりプレースホルダを書く（毎回再計算するループにしない）。
+                    if let refusal = financialsStoreRefusal(
+                        computedYears: nil, stored: existing?.response, newestAnnual: newestAnnual)
+                    {
+                        tally.refused(code: code, refusal: refusal, logger: logger)
+                        return
+                    }
+                    // 有価証券報告書未提出等、設計通りの対象外。プレースホルダ行（years 空）を保存し、
+                    // 次回 ingest で highWater 一致のまま無駄な再試行を繰り返さないようにする
+                    // （読み取り経路 loadStoredFinancials/loadStoredAnalysis は years 空を検出し 404 を維持する）。
+                    // ノイズになるため warning ログは出さない。
+                    try await storeCompanyFinancials(
+                        existing: existing, code: code, years: years,
+                        response: .notApplicablePlaceholder(code: code), highWater: highWater, db: db)
+                    tally.addNotApplicable()
+                }
+            case .failed:
+                failed += 1
+                logger?.warning("財務取り込み失敗: code=\(code)")
             }
-            stored += 1
-        case .notApplicable:
-            // 有価証券報告書未提出等、設計通りの対象外。プレースホルダ行（years 空）を保存し、
-            // 次回 ingest で highWater 一致のまま無駄な再試行を繰り返さないようにする
-            // （読み取り経路 loadStoredFinancials/loadStoredAnalysis は years 空を検出し 404 を維持する）。
-            // ノイズになるため warning ログは出さない。
-            try await withDbRetry(
-                logger: logger, context: "code=\(code)", onRetry: { unhealthyRetries += 1 }
-            ) {
-                try await storeCompanyFinancials(
-                    existing: try await CompanyFinancials.find(code, on: db),
-                    code: code, years: years,
-                    response: .notApplicablePlaceholder(code: code), highWater: highWater, db: db)
-            }
-            notApplicable += 1
-        case .failed:
-            failed += 1
-            logger?.warning("財務取り込み失敗: code=\(code)")
         }
     }
 
     return FinancialsIngestSummary(
-        attempted: attempted, stored: stored, failed: failed, refused: refused,
-        notApplicable: notApplicable, skipped: skipped)
+        attempted: attempted, stored: tally.stored, failed: failed, refused: tally.refusedCount,
+        notApplicable: tally.notApplicable, skipped: skipped)
+}
+
+/// バッファ flush 内（@Sendable）で更新する件数。flush は 1 本の async ループから逐次実行される。
+final class FinancialsIngestTally: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _stored = 0
+    private var _refused = 0
+    private var _notApplicable = 0
+
+    var stored: Int { lock.withLock { _stored } }
+    var refusedCount: Int { lock.withLock { _refused } }
+    var notApplicable: Int { lock.withLock { _notApplicable } }
+    func addStored() { lock.withLock { _stored += 1 } }
+    func addNotApplicable() { lock.withLock { _notApplicable += 1 } }
+    func refused(code: String, refusal: FinancialsStoreRefusal, logger: Logger?) {
+        lock.withLock { _refused += 1 }
+        logger?.warning(
+            "財務取り込み保留: code=\(code) local EDINET index lacks \(refusal.lacking)",
+            metadata: refusal.logMetadata(code: code))
+    }
 }
 
 /// 発行体の最新有報（会社開示府令の 120・period_end あり）。財務取り込みの縮小ガード用。
