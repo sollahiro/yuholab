@@ -62,6 +62,7 @@ struct AnalysisView: View {
                     CashAllocationSection(years: years, currency: currency)
                     ProductivitySection(years: years, currency: currency)
                     RelationsCard(code: code)
+                    MajorShareholdersCard(code: code)
                 }
                 .padding(Theme.cardContentInset)
             case .twoColumn:
@@ -71,6 +72,7 @@ struct AnalysisView: View {
                         BreakdownSections(model: breakdown)
                         ProductivitySection(years: years, currency: currency)
                         RelationsCard(code: code)
+                        MajorShareholdersCard(code: code)
                     }
                     VStack(spacing: Theme.cardContentInset) {
                         BusinessProfitSection(years: years, currency: currency)
@@ -132,6 +134,7 @@ struct AnalysisView: View {
                             },
                         ])
                     RelationsCard(code: code)
+                    MajorShareholdersCard(code: code)
                 }
                 .padding(Theme.cardContentInset)
             }
