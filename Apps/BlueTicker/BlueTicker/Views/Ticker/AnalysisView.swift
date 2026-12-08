@@ -1103,9 +1103,8 @@ private struct BusinessProfitSection: View {
 
 // MARK: - 1株あたり利益と株数
 
-/// 経営効率カードに置く。EPS（棒・左軸）と ROE（折れ線・右軸）を重ね、その下に発行済株式数の推移を出す。
+/// 経営効率カードに置く。EPS（棒・左軸）と ROE（折れ線・右軸）を重ねる。
 /// EPS の伸びが、利益の増加（ROE の上昇）によるのか、株数の減少（自社株消却）によるのかを見比べる。
-/// 発行済株式数は期末の発行済株式総数（自己株式の控除前）。期中平均株式数ではない。
 private struct PerShareFigure: Identifiable {
     var title: String
     var value: Double
@@ -1166,11 +1165,6 @@ private struct PerShareCharts: View {
                         detail: years.last { $0.roe != nil }.map { Format.percent($0.roe, digits: 2) }),
                 ])
                 perShareFigures
-            }
-            if years.contains(where: { $0.issuedShares != nil }) {
-                AnalysisSubheading(text: "発行済株式数（期末）")
-                sharesChart
-                AnalysisNote(text: "自己株式を控除する前の発行済株式総数です。期中平均株式数ではないため、EPS の増減と株数の増減は完全には対応しません。")
             }
         }
         .task(id: code) {
@@ -1274,62 +1268,11 @@ private struct PerShareCharts: View {
         .chartLegend(.hidden)
         .frame(height: ChartStyle.height)
     }
-
-    // MARK: 発行済株式数
-
-    private var sharesChart: some View {
-        let values = years.compactMap(\.issuedShares)
-        let lower = values.min() ?? 0
-        let upper = values.max() ?? 0
-        // 株数は 0 から始めると変化が見えないため、最小〜最大に余白を足した範囲で描く。
-        let pad = max((upper - lower) * 0.25, upper * 0.01)
-        let domain = max(lower - pad, 0)...(upper + pad)
-        return Chart {
-            ForEach(ChartMath.linePoints(years) { $0.issuedShares }) { point in
-                LineMark(
-                    x: .value("年度", point.label),
-                    y: .value("株数", point.value),
-                    series: .value("線", "shares-\(point.run)")
-                )
-                .foregroundStyle(ChartStyle.line)
-                .lineStyle(StrokeStyle(lineWidth: 2.5))
-                PointMark(x: .value("年度", point.label), y: .value("株数", point.value))
-                    .foregroundStyle(ChartStyle.line)
-                    .symbolSize(40)
-                    .accessibilityLabel("\(point.label) 発行済株式数")
-                    .accessibilityValue(Format.sharesCount(point.value))
-            }
-        }
-        .chartXScale(domain: labels)
-        .chartYScale(domain: domain)
-        .chartXAxis {
-            AxisMarks { _ in
-                AxisValueLabel()
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textMuted)
-            }
-        }
-        .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine(stroke: ChartStyle.grid)
-                    .foregroundStyle(ChartStyle.gridColor)
-                AxisValueLabel {
-                    if let number = value.as(Double.self) {
-                        Text(Format.sharesCount(number))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-            }
-        }
-        .chartLegend(.hidden)
-        .frame(height: ChartStyle.height * 0.7)
-    }
 }
 
 // MARK: - 経営効率
 
-/// ROE と ROIC の推移を 1 枚の折れ線に重ね、その下に EPS・ROE・発行済株式数のグラフを置く。
+/// ROE と ROIC の推移を 1 枚の折れ線に重ね、その下に EPS・ROE のグラフを置く。
 private struct ManagementEfficiencySection: View {
     var code: String
     var years: [FinancialsYear]
