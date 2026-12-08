@@ -166,13 +166,13 @@ private struct MajorShareholdersContent: View {
             HStack(spacing: 8) {
                 SummaryTile(
                     value: Format.percent(model.totalPercent),
-                    label: "開示された上位\(model.holders.count)名の合計")
+                    label: "開示株主\(model.holders.count)名の合計")
                 SummaryTile(value: Format.percent(model.top3Percent), label: "上位3名の合計")
             }
             ShareholderBar(holders: model.holders)
                 .frame(height: 22)
             HStack {
-                Text("開示された上位\(model.holders.count)名")
+                Text("開示株主\(model.holders.count)名")
                 Spacer(minLength: 8)
                 Text("その他の株主 \(Format.percent(model.restPercent))")
             }
@@ -205,7 +205,7 @@ private struct MajorShareholdersContent: View {
                 }
             }
             AnalysisNote(
-                text: "名義上の株主です。信託口・カストディは機関投資家の持分で、実質的な株主は分かりません。区分は名称と住所から自動で付けており、誤りがあります。開示は上位10名程度までです。")
+                text: "名義上の株主です。信託口・カストディは機関投資家の持分で、実質的な株主は分かりません。区分は名称と住所から自動で付けており、誤りがあります。開示株主は有報に記載された分で、記載のない株主は「その他の株主」にまとめています。")
         }
     }
 }
