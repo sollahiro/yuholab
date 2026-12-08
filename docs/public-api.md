@@ -25,12 +25,12 @@
 
 - `type`（カンマ区切り。省略時は全種類）: `customer`（主要な顧客）· `supplier`（他社の主要な顧客欄に自社が載っている＝逆引き）· `major_shareholder`（大株主）· `major_shareholder_of`（他社の大株主欄に自社が載っている＝逆引き）
 - 逆引きは上場企業どうしだけ。相手側の有報の行で、`reasons` に `disclosed_by_counterparty`、`evidence.from_code` は相手のコード（`code` と違う。記載の主語は相手の会社）
-- 応答: `{code, relations[], omitted[], next_cursor}`。要素は `type, kind, basis, company{code,name}|null, name_raw, reasons[], amount_yen, segment_label, major_shareholder{rank,shares,ratio}|null, evidence{doc_id,section,fy_end,from_code}`。nullable のキーも必ず出す
+- 応答: `{code, relations[], omitted[], next_cursor}`。要素は `type, kind, basis, company{code,name}|null, name_raw, reasons[], amount_yen, segment_label, major_shareholder{rank,shares,ratio,category}|null, evidence{doc_id,section,fy_end,from_code}`。nullable のキーも必ず出す
 - `company` は上場企業に名寄せできたときだけ（決定論。候補が複数なら null で `name_raw` のみ）
 - `reasons` には名前解決の結果も入る: `name_exact`（EDINET 提出者名の一致）· `name_en_exact`（英字名の一致）· `edinet_unlisted`（非上場の EDINET 提出者）· `ambiguous`（候補が複数。`company: null`）· `unresolved`
 - 何が載るか（有報の記載の範囲そのもの）:
   - `customer`: 売上高の 10% 以上を占める相手先だけ（それ未満の取引先は載らない）
-  - `major_shareholder`: 名義株主の上位（信託口・外国名義・証券金融会社などを含む）。実質株主ではない。個人名も記載どおり返す
+  - `major_shareholder`: 名義株主の上位（信託口・外国名義・証券金融会社などを含む）。実質株主ではない。個人名も記載どおり返す。`category` は株主の区分（`trust` 信託・カストディ / `foreign` 外国名義 / `insurer` 保険 / `securities` 証券 / `bank` 銀行 / `employee_stock` 持株会 / `corporation` 事業会社などの法人 / `person` 個人 / `other` 財団・組合など）で、名称と住所（応答には載せない）の規則で決める。決まらないときと `major_shareholder_of` では null
 - 各行は各社の最新有報 1 件の記載で、時点（`evidence.fy_end`）は会社ごとに揃わない。逆引きは相手側の有報の時点
 - 単位: `amount_yen` は円。`major_shareholder.ratio` は割合（XBRL の値。0.128 = 12.8%）
 - `omitted`: 提出会社が記載を省略した type（例: 売上高の 10% 以上の相手先がない → `customer`）。「省略」と「未抽出」を区別する

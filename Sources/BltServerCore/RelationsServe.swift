@@ -34,6 +34,8 @@ struct RelationServeRow: Sendable, Equatable {
     var holder: String?
     var ratio: Double?
     var rank: Int?
+    /// 大株主の住所。区分の判定にだけ使い、応答には載せない。
+    var address: String?
     var sectionStatus: String?
     var warning: String?
 
@@ -59,6 +61,7 @@ struct RelationServeRow: Sendable, Equatable {
         holder = model.holder
         ratio = model.ratio
         rank = model.rank
+        address = model.address
         sectionStatus = model.sectionStatus
         warning = model.warning
     }
@@ -211,7 +214,9 @@ func buildCompanyRelationsResponse(
                     type: relationTypeMajorShareholder, kind: row.kind, company: ref(row.relatedCode),
                     nameRaw: row.nameRaw, reasons: ownReasons(row),
                     majorShareholder: CompanyRelationMajorShareholder(
-                        rank: row.rank, shares: row.shares, ratio: row.ratio),
+                        rank: row.rank, shares: row.shares, ratio: row.ratio,
+                        category: ShareholderCategoryRules.classify(
+                            name: row.nameRaw, address: row.address, isListed: row.relatedCode != nil)),
                     evidence: evidence(row)))
         }
     }
