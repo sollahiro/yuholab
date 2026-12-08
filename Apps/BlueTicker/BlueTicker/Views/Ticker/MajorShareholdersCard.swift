@@ -7,11 +7,32 @@ struct MajorShareholdersCard: View {
     var code: String
 
     @State private var state: MajorShareholdersLoadState = .loading
+    @State private var mode: ShareholdersMode = .holders
+    @State private var held: HeldCompaniesState = .loading
 
     var body: some View {
         AnalysisCard(title: "株主構成") {
             VStack(alignment: .leading, spacing: 12) {
-                switch state {
+                Picker("表示", selection: $mode) {
+                    ForEach(ShareholdersMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                switch mode {
+                case .holders: holdersBody
+                case .held: HeldCompaniesContent(state: held)
+                }
+            }
+        }
+        .task(id: code) { await load() }
+        .task(id: "\(code)|\(mode.rawValue)") { if mode == .held { await loadHeld() } }
+    }
+
+    @ViewBuilder private var holdersBody: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            switch state {
                 case .loading:
                     ProgressView()
                         .tint(Theme.accent)
@@ -25,9 +46,32 @@ struct MajorShareholdersCard: View {
                 case .loaded(let model):
                     MajorShareholdersContent(model: model)
                 }
-            }
         }
-        .task(id: code) { await load() }
+    }
+
+    /// この会社が大株主になっている先（`major_shareholder_of`。上場企業どうしの逆引き）。
+    private func loadHeld() async {
+        held = .loading
+        do {
+            let response = try await APIClient.shared.relations(
+                code: code, type: "major_shareholder_of", limit: 100)
+            let rows = response.relations
+                .filter { $0.type == "major_shareholder_of" }
+                .compactMap { item -> HeldCompany? in
+                    guard let company = item.company, let ratio = item.majorShareholder?.ratio else { return nil }
+                    return HeldCompany(
+                        company: CompanyRef(code: company.code, name: company.name, sector: ""),
+                        percent: ratio * 100)
+                }
+                .sorted { $0.percent > $1.percent }
+            held = rows.isEmpty ? .empty : .loaded(rows)
+        } catch APIClientError.http(let status, _) where status == 404 {
+            held = .empty
+        } catch is CancellationError {
+            return
+        } catch {
+            held = .failed(error.localizedDescription)
+        }
     }
 
     private func load() async {
@@ -43,6 +87,81 @@ struct MajorShareholdersCard: View {
             return
         } catch {
             state = .failed(error.localizedDescription)
+        }
+    }
+}
+
+// MARK: - 保有先（この会社が大株主になっている先）
+
+enum ShareholdersMode: String, CaseIterable, Identifiable {
+    case holders, held
+
+    var id: String { rawValue }
+    var title: String { self == .holders ? "株主" : "大株主になっている先" }
+}
+
+struct HeldCompany: Identifiable {
+    var company: CompanyRef
+    /// この会社の持株比率（%）。
+    var percent: Double
+    var id: String { company.code }
+}
+
+enum HeldCompaniesState {
+    case loading
+    case empty
+    case failed(String)
+    case loaded([HeldCompany])
+}
+
+private struct HeldCompaniesContent: View {
+    var state: HeldCompaniesState
+
+    var body: some View {
+        switch state {
+        case .loading:
+            ProgressView()
+                .tint(Theme.accent)
+                .frame(maxWidth: .infinity, minHeight: 120)
+        case .empty:
+            AnalysisNote(text: "この会社が大株主になっている上場企業は、開示にありません")
+                .frame(minHeight: 60, alignment: .center)
+        case .failed(let message):
+            AnalysisNote(text: message)
+                .frame(minHeight: 60, alignment: .center)
+        case .loaded(let rows):
+            VStack(spacing: 0) {
+                ForEach(rows) { row in
+                    NavigationLink(value: row.company) {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(Format.displayName(row.company.name, fallback: row.company.name))
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Theme.text)
+                                    .lineLimit(2)
+                                Text(row.company.code)
+                                    .font(.caption2)
+                                    .foregroundStyle(Theme.textMuted)
+                            }
+                            Spacer(minLength: 8)
+                            Text(Format.percent(row.percent, digits: 2))
+                                .font(.subheadline.weight(.bold).monospacedDigit())
+                                .foregroundStyle(Theme.text)
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Theme.textMuted.opacity(0.7))
+                        }
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if row.id != rows.last?.id {
+                        Divider().overlay(Theme.textMuted.opacity(0.25))
+                    }
+                }
+                AnalysisNote(text: "他の上場企業の有報で、この会社が大株主に載っている先です。割合はその会社に対するこの会社の持株比率です。")
+                    .padding(.top, 8)
+            }
         }
     }
 }
