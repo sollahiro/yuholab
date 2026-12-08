@@ -768,20 +768,6 @@ enum BreakdownNormalizer {
             allowDerivedSumAsDenominator: false)
     }
 
-    /// セグメント資産。
-    static func normalizeSegmentAssets(
-        facts: [BreakdownFact], axis: String = breakdownAxisSegmentAssets,
-        labelsByTag: [String: String] = [:], memberParents: [String: String] = [:]
-    ) -> BreakdownSnapshot? {
-        guard let snapshot = normalizeSegmentMetric(
-            facts: facts, amountTags: SegmentMetricDiscovery.segmentAssetTags(in: facts), axis: axis,
-            warningPrefix: "segment_assets", labelsByTag: labelsByTag, memberParents: memberParents,
-            allowNonConsolidatedEntityTotal: false,
-            useConsolidatedEntityTotalAsDenominatorWhenPresent: true)
-        else { return nil }
-        return finalizeSegmentAssetsSnapshot(snapshot)
-    }
-
     /// のれんの償却額。
     static func normalizeGoodwillAmortization(
         facts: [BreakdownFact], axis: String = breakdownAxisGoodwillAmortization,
@@ -812,17 +798,6 @@ enum BreakdownNormalizer {
             useConsolidatedEntityTotalAsDenominatorWhenPresent: true,
             allowDerivedSumAsDenominator: false,
             fallbackDenominatorToReportableSegmentsMember: true)
-    }
-
-    /// 持分法会計処理される投資。
-    static func normalizeEquityMethodInvestments(
-        facts: [BreakdownFact], axis: String = breakdownAxisEquityMethodInvestments,
-        labelsByTag: [String: String] = [:], memberParents: [String: String] = [:]
-    ) -> BreakdownSnapshot? {
-        normalizeSegmentMetric(
-            facts: facts, amountTags: Xbrl.segmentEquityMethodInvestmentTags, axis: axis,
-            warningPrefix: "equity_method_investments", labelsByTag: labelsByTag,
-            memberParents: memberParents)
     }
 
     /// 資本的支出。capex `flow` 用。分母は連結の無 dimension EntityTotal（総額タグ）。
@@ -1327,62 +1302,6 @@ enum BreakdownNormalizer {
         let reconciledKinds: Set<String> = ["segment", "reconciling"]
         return amounts.keys.filter { reconciledKinds.contains(kinds[$0] ?? "") }
             .reduce(0.0) { $0 + amounts[$1]! }
-    }
-
-    /// 差額表（HTML）の非分類行が既存 segment 行と同額のとき二重計上を避ける（ラベルは見ない）。
-    /// XBRL タグ付き reconciling member（`ReconcilingItemsMember` 等）には適用しない——真正の
-    /// 調整額が偶然 segment と同額でも削除しない（Devin review, PR #424）。呼び出しは
-    /// `enrichSegmentAssetsWithDifferenceTable` の `parsedNoSegmentDupes` のみ（挿入前フィルタ）。
-    static func segmentAssetsAmountsEqual(_ a: Double, _ b: Double) -> Bool {
-        let scale = max(1.0, abs(a), abs(b))
-        return abs(a - b) / scale <= 1e-9
-    }
-
-    /// `segment_assets` の分母（連結 EntityTotal 優先）・share を揃える。
-    static func finalizeSegmentAssetsSnapshot(_ snapshot: BreakdownSnapshot) -> BreakdownSnapshot {
-        guard snapshot.axis == breakdownAxisSegmentAssets else { return snapshot }
-
-        let reconciledKinds: Set<String> = ["segment", "reconciling"]
-        let rows = snapshot.rows
-        let entityAmount = rows.first(where: { $0.labelRaw == Xbrl.entityTotalMemberName })?.amount
-        let reconciledSum = rows.filter { reconciledKinds.contains($0.rowKind) }.map(\.amount).reduce(0, +)
-
-        var warnings = snapshot.warnings.filter {
-            $0 != "segment_assets_entity_total_differs_from_table_total"
-                && $0 != "segment_assets_segment_sum_far_from_total"
-        }
-
-        let denominator: Double
-        if let entity = entityAmount, entity > 0 {
-            denominator = entity
-            let scale = max(1.0, abs(entity), abs(reconciledSum))
-            if reconciledSum > 0, abs(reconciledSum - entity) / scale > 0.05 {
-                warnings.append("segment_assets_segment_sum_far_from_total")
-            }
-        } else if reconciledSum > 0 {
-            denominator = reconciledSum
-            if let entity = entityAmount, entity > 0 {
-                let scale = max(1.0, abs(entity), abs(denominator))
-                if abs(entity - denominator) / scale > 0.05 {
-                    warnings.append("segment_assets_entity_total_differs_from_table_total")
-                }
-            }
-        } else {
-            return snapshot
-        }
-
-        let resolvedRows = rows.map { row -> BreakdownRow in
-            var copy = row
-            if reconciledKinds.contains(row.rowKind) || row.labelRaw == Xbrl.entityTotalMemberName {
-                copy.share = row.amount / denominator
-            }
-            return copy
-        }
-
-        return BreakdownSnapshot(
-            axis: snapshot.axis, denominator: denominator, denominatorTag: snapshot.denominatorTag,
-            rows: resolvedRows.sorted { $0.labelRaw < $1.labelRaw }, sourceKind: snapshot.sourceKind,
-            needsReview: !warnings.isEmpty, warnings: warnings)
     }
 
     // MARK: - 内部ロジック

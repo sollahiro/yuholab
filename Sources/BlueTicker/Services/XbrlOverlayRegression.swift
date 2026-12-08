@@ -221,7 +221,6 @@ func overlayRegressionAffectsBreakdown(
     switch payload.axis {
     case breakdownAxisCapex:
         let tags = [
-            payload.segmentAssets?.denominatorTag,
             payload.flow?.denominatorTag,
             payload.capitalExpendituresOverview?.denominatorTag,
         ].compactMap { $0 }
@@ -240,7 +239,7 @@ func overlayRegressionAffectsBreakdown(
 }
 
 private let capexOverlayRegressionTags: Set<String> = Set(
-    Xbrl.segmentAssetsTags + Xbrl.segmentCapitalExpenditureTags
+    Xbrl.segmentCapitalExpenditureTags
         + Xbrl.segmentNoncurrentAssetAdditionTags + Xbrl.capexOverviewTags)
 
 func isCapitalExpenditureOverlayTag(_ tag: String) -> Bool {

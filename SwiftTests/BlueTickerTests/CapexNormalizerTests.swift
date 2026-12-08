@@ -44,8 +44,6 @@ import Testing
             fact(tag: "CapitalExpendituresIFRS", member: "SegAMember", value: 10),
             fact(tag: "AdditionsToNoncurrentAssetsIFRS", member: "SegAMember", value: 999),
             fact(tag: "CapitalExpendituresIFRS", member: nil, value: 10),
-            fact(tag: "AssetsIFRS", member: "SegAMember", value: 100, instant: true),
-            fact(tag: "AssetsIFRS", member: nil, value: 100, instant: true),
         ]
         let snapshot = try #require(
             CapexNormalizer.normalize(
@@ -58,7 +56,6 @@ import Testing
         let segment = try #require(snapshot.rows.first { $0.rowKind == "segment" })
         #expect(segment.flow == 10)
         #expect(segment.flow != 999)
-        #expect(segment.segmentAssets == 100)
         let json = snapshot.jsonObject()
         #expect(json["amount"] == nil)
         #expect(json["denominator"] == nil)
@@ -79,36 +76,12 @@ import Testing
                 noncurrentAssetAdditionsPresent: true))
         #expect(snapshot.flowMetric == capexFlowMetricNoncurrentAssetAdditions)
         #expect(snapshot.flow?.denominator == 20)
-        #expect(snapshot.segmentAssets == nil)
-        let json = snapshot.jsonObject()
-        #expect(json[capexCellSegmentAssets] is NSNull)
-    }
-
-    @Test func remapsEntityTotalRowKindAndLeavesOtherSubtotals() throws {
-        let facts = [
-            fact(tag: "AssetsIFRS", member: "SegAMember", value: 80, instant: true),
-            fact(
-                tag: "AssetsIFRS", member: "ReportableSegmentsMember", value: 80, instant: true),
-            fact(tag: "AssetsIFRS", member: "ReconcilingItemsMember", value: 20, instant: true),
-            fact(tag: "AssetsIFRS", member: nil, value: 100, instant: true),
-        ]
-        let snapshot = try #require(
-            CapexNormalizer.normalize(
-                facts: facts, capitalExpendituresPresent: false,
-                noncurrentAssetAdditionsPresent: false))
-        let entity = try #require(
-            snapshot.rows.first { $0.labelRaw == Xbrl.entityTotalMemberName })
-        #expect(entity.rowKind == breakdownRowKindEntityTotal)
-        #expect(entity.segmentAssets == 100)
-        let reconciling = try #require(snapshot.rows.first { $0.rowKind == "reconciling" })
-        #expect(reconciling.segmentAssets == 20)
-        #expect(snapshot.rows.contains { $0.rowKind == "subtotal" })
     }
 
     @Test func keepsHtmlOverviewRowsUnjoinedFromXbrlMembers() throws {
         let facts = [
-            fact(tag: "AssetsIFRS", member: "HealthcareReportableSegmentsMember", value: 10, instant: true),
-            fact(tag: "AssetsIFRS", member: nil, value: 10, instant: true),
+            fact(tag: "CapitalExpendituresIFRS", member: "HealthcareReportableSegmentsMember", value: 10),
+            fact(tag: "CapitalExpendituresIFRS", member: nil, value: 10),
         ]
         let html = try #require(
             BreakdownNormalizer.normalizeCapitalExpendituresOverview(
@@ -119,15 +92,15 @@ import Testing
                 ]))
         let snapshot = try #require(
             CapexNormalizer.normalize(
-                facts: facts, capitalExpendituresPresent: false,
+                facts: facts, capitalExpendituresPresent: true,
                 noncurrentAssetAdditionsPresent: false, overviewHTML: html))
         let assetRow = try #require(
             snapshot.rows.first { $0.labelRaw == "HealthcareReportableSegmentsMember" })
-        #expect(assetRow.segmentAssets == 10)
+        #expect(assetRow.flow == 10)
         #expect(assetRow.capitalExpendituresOverview == nil)
         let htmlRow = try #require(snapshot.rows.first { $0.labelRaw == "ヘルスケア" })
         #expect(htmlRow.capitalExpendituresOverview == 5)
-        #expect(htmlRow.segmentAssets == nil)
+        #expect(htmlRow.flow == nil)
         #expect(htmlRow.description == "工場")
         #expect(snapshot.capitalExpendituresOverview == nil)
     }

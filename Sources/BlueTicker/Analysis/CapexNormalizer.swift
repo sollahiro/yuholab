@@ -1,5 +1,5 @@
 // 設備投資マトリクス（axis=`capex`）。行は既存 row_kind（セグメント / 調整額 /
-// 財務諸表計上額=EntityTotal）。セルは segment_assets / flow / Overview。
+// 財務諸表計上額=EntityTotal）。セルは flow / Overview（セグメント資産は 2026-12 に廃止）。
 // フローは書類単位で capital_expenditures があればそれ、無ければ
 // noncurrent_asset_additions。混ぜず足さない。各セルの分母は連結の無 dimension
 // 総額タグ（EntityTotal）。加算した segment+reconciling は分母にしない。
@@ -17,11 +17,8 @@ enum CapexNormalizer {
         overviewHTML: BreakdownSnapshot? = nil,
         overviewCompanyTotal: (value: Double, tag: String)? = nil,
         flowCompanyTotal: (value: Double, tag: String)? = nil,
-        prebuiltAssets: BreakdownSnapshot? = nil,
         prebuiltOverviewFacts: BreakdownSnapshot? = nil
     ) -> BreakdownSnapshotPayload? {
-        let assets = prebuiltAssets ?? BreakdownNormalizer.normalizeSegmentAssets(
-            facts: facts, labelsByTag: labelsByTag, memberParents: memberParents)
         let flowMetric: String?
         let flowSnapshot: BreakdownSnapshot?
         if capitalExpendituresPresent {
@@ -66,8 +63,7 @@ enum CapexNormalizer {
             overview = nil
         }
 
-        return assemble(
-            assets: assets, flow: flowSnapshot, flowMetric: flowMetric, overview: overview)
+        return assemble(flow: flowSnapshot, flowMetric: flowMetric, overview: overview)
     }
 
     /// 書類の当期 fact に当該タグがあるか（セグメント dimension の有無は問わない）。
@@ -93,10 +89,9 @@ enum CapexNormalizer {
     }
 
     static func assemble(
-        assets: BreakdownSnapshot?, flow: BreakdownSnapshot?, flowMetric: String?,
-        overview: BreakdownSnapshot?
+        flow: BreakdownSnapshot?, flowMetric: String?, overview: BreakdownSnapshot?
     ) -> BreakdownSnapshotPayload? {
-        guard assets != nil || flow != nil || overview != nil else { return nil }
+        guard flow != nil || overview != nil else { return nil }
 
         var rows: [BreakdownRowPayload] = []
         var index: [String: Int] = [:]
@@ -124,34 +119,31 @@ enum CapexNormalizer {
             }
         }
 
-        append(from: assets, cell: .segmentAssets)
         append(from: flow, cell: .flow)
         append(from: overview, cell: .overview)
 
         var warnings: [String] = []
-        for snapshot in [assets, flow, overview].compactMap({ $0 }) {
+        for snapshot in [flow, overview].compactMap({ $0 }) {
             for warning in snapshot.warnings where !warnings.contains(warning) {
                 warnings.append(warning)
             }
         }
-        let needsReview = [assets, flow, overview].compactMap { $0 }.contains { $0.needsReview }
-        let sourceKind = combinedSourceKind(assets: assets, flow: flow, overview: overview)
+        let needsReview = [flow, overview].compactMap { $0 }.contains { $0.needsReview }
+        let sourceKind = combinedSourceKind(flow: flow, overview: overview)
         return BreakdownSnapshotPayload(
             axis: breakdownAxisCapex, denominator: 0, denominatorTag: flowMetric ?? "",
             rows: rows, sourceKind: sourceKind, needsReview: needsReview, warnings: warnings,
             flowMetric: flowMetric,
-            segmentAssets: metricTotals(assets),
             flow: metricTotals(flow),
             capitalExpendituresOverview: metricTotals(overview))
     }
 
     private enum CapexCell {
-        case segmentAssets, flow, overview
+        case flow, overview
     }
 
     private static func write(_ cell: CapexCell, amount: Double, into row: inout BreakdownRowPayload) {
         switch cell {
-        case .segmentAssets: row.segmentAssets = amount
         case .flow: row.flow = amount
         case .overview: row.capitalExpendituresOverview = amount
         }
@@ -169,9 +161,9 @@ enum CapexNormalizer {
     }
 
     private static func combinedSourceKind(
-        assets: BreakdownSnapshot?, flow: BreakdownSnapshot?, overview: BreakdownSnapshot?
+        flow: BreakdownSnapshot?, overview: BreakdownSnapshot?
     ) -> String {
-        let kinds = [assets, flow, overview].compactMap { $0?.sourceKind }
+        let kinds = [flow, overview].compactMap { $0?.sourceKind }
         if kinds.contains(breakdownSourceXbrlFacts) { return breakdownSourceXbrlFacts }
         if kinds.contains("html_table") { return "html_table" }
         if kinds.contains(breakdownSourceCapexProse) { return breakdownSourceCapexProse }

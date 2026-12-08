@@ -386,7 +386,7 @@ import Testing
                 payload: BreakdownSnapshotPayload(
                     axis: breakdownAxisCapex, denominator: 0,
                     denominatorTag: "", rows: [], sourceKind: breakdownSourceXbrlFacts,
-                    needsReview: false, warnings: [], flowMetric: nil, segmentAssets: nil,
+                    needsReview: false, warnings: [], flowMetric: nil,
                     flow: nil,
                     capitalExpendituresOverview: CapexMetricTotalsPayload(
                         denominator: 1,
@@ -489,7 +489,7 @@ import Testing
     }
 
     @Test func tagsCapexReadsStillAffectCapex() {
-        for tag in Xbrl.segmentAssetsTags + Xbrl.segmentCapitalExpenditureTags
+        for tag in Xbrl.segmentCapitalExpenditureTags
             + Xbrl.segmentNoncurrentAssetAdditionTags + Xbrl.capexOverviewTags
         {
             #expect(overlayRegressionAffectsBreakdown(regression(tag), payload: capexPayload), "\(tag)")

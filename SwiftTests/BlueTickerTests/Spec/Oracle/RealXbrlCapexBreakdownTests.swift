@@ -34,10 +34,6 @@ import Foundation
             contextMap: contextMap)
         let labels = XBRLUtils.breakdownMemberLabels(in: dir)
         let members = XBRLUtils.operatingSegmentMemberParents(in: dir)
-        var assets = BreakdownNormalizer.normalizeSegmentAssets(
-            facts: facts, labelsByTag: labels, memberParents: members)
-        assets = BreakdownNormalizer.enrichSegmentAssetsWithDifferenceTable(
-            snapshot: assets, xbrlDir: dir)
         var overviewHTML: BreakdownSnapshot?
         if case .resolved(let note, _, _) =
             StatementNotesResolver.resolveCapitalExpendituresOverview(xbrlDir: dir),
@@ -70,7 +66,7 @@ import Foundation
                 guard let tag = overviewTotal.tag, value > 0 else { return nil }
                 return (value, tag)
             },
-            flowCompanyTotal: flowTotal, prebuiltAssets: assets,
+            flowCompanyTotal: flowTotal,
             prebuiltOverviewFacts: overviewFacts)
     }
 
@@ -154,7 +150,7 @@ import Foundation
         let row = try #require(withRoles.rows.first { $0.labelRaw == "CorporateExpensesAndEliminationMember" })
         #expect(row.rowKind == "reconciling")
         #expect(row.flow == 29_452_000_000)
-        #expect(row.segmentAssets == 14_532_118_000_000)
+        // source: code=7203 fy_end=2026-03-31 doc_id=S100Y8NY page=146 field=segment_assets（期待値を削除。2026-12 にセグメント資産を廃止したため。flow の期待値は不変）
         let without = try #require(Self.snapshot("S100Y8NY"))
         #expect(without.rows.first { $0.labelRaw == "CorporateExpensesAndEliminationMember" }?.rowKind == "segment")
     }
@@ -173,8 +169,7 @@ import Foundation
                 #expect(tag == "AdditionsOfFixedAssets" || tag.contains("Addition"))
             }
         }
-        #expect(snapshot.segmentAssets != nil || snapshot.flow != nil
-            || snapshot.capitalExpendituresOverview != nil)
+        #expect(snapshot.flow != nil || snapshot.capitalExpendituresOverview != nil)
     }
 
     /// パナソニックHD: 設備投資等の概要（億円）で「その他・全社」だけ ix:nonFraction が無い。報告セグメント・

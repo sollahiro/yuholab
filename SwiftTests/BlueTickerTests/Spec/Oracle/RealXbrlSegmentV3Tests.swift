@@ -55,16 +55,12 @@ import Testing
         else { return nil }
         let segment = BreakdownNormalizer.publishingAsSegment(normalized)
         let facts = reportable.facts
-        let assets = BreakdownNormalizer.normalizeSegmentAssets(
-            facts: facts, labelsByTag: labels, memberParents: memberParents)
         let capitalExpenditures = BreakdownNormalizer.normalizeCapitalExpenditures(
             facts: facts, labelsByTag: labels, memberParents: memberParents)
         let noncurrent = BreakdownNormalizer.normalizeNoncurrentAssetAdditions(
             facts: facts, labelsByTag: labels, memberParents: memberParents)
         let overview = BreakdownNormalizer.normalizeCapitalExpendituresOverview(
             facts: facts, labelsByTag: labels, memberParents: memberParents)
-        let equityMethod = BreakdownNormalizer.normalizeEquityMethodInvestments(
-            facts: facts, labelsByTag: labels)
         let externalResolution = SegmentExternalSales.resolve(
             facts: facts,
             consolidatedSales: BreakdownFinancialsResolver.financialsCanonicalSales(xbrlDir: dir),
@@ -81,9 +77,9 @@ import Testing
             in: dir, textblockTag: Xbrl.edinetCodeDEITag)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return SegmentV3.assemble(
-            segment: payload(from: segment), assets: assets,
+            segment: payload(from: segment),
             capitalExpenditures: capitalExpenditures, noncurrentAssetAdditions: noncurrent,
-            overview: overview, overviewTotal: nil, equityMethod: equityMethod,
+            overview: overview, overviewTotal: nil,
             external: external, externalSalesBasis: externalResolution?.salesBasis,
             edinetCode: edinetCode, memberPrefixes: memberPrefixes,
             labelsByTag: labels)
@@ -138,7 +134,7 @@ import Testing
         #expect(Self.externalSales(assembled, member: Xbrl.entityTotalMemberName) == 13_655_000_000)
     }
 
-    /// トヨタ: 自動車の設備投資・資産は tagged 円。丸め幅の差額は差額行に出さない。
+    /// トヨタ: 自動車の設備投資は tagged 円。丸め幅の差額は差額行に出さない。
     // source: code=7203 fy_end=2026-03-31 doc_id=S100Y8NY page=146 field=segment.capital_expenditures
     @Test func toyotaKeepsRawYenAndOmitsRoundingDifference() async throws {
         guard await Self.ensureAvailable("S100Y8NY") else { return }
@@ -146,7 +142,7 @@ import Testing
         let automotive = try #require(
             assembled.rows.first { $0.labelRaw == "AutomotiveReportableSegmentMember" })
         #expect(automotive.capitalExpenditures?.value == 2_453_641_000_000)
-        #expect(automotive.segmentAssetsCell?.value == 33_182_372_000_000)
+        // source: code=7203 fy_end=2026-03-31 doc_id=S100Y8NY page=146 field=segment_assets（期待値を削除。2026-12 にセグメント資産を廃止したため。設備投資の期待値は不変）
         #expect(automotive.segmentKey?.contains(":ext:AutomotiveReportableSegmentMember") == true
             || automotive.segmentKey?.contains(":std:AutomotiveReportableSegmentMember") == true)
         #expect(automotive.externalSales?.decimals != nil || automotive.capitalExpenditures?.decimals != nil)
@@ -155,7 +151,6 @@ import Testing
             for (key, cell) in [
                 (segmentCellExternalSales, difference.externalSales),
                 (segmentCellCapitalExpenditures, difference.capitalExpenditures),
-                (capexCellSegmentAssets, difference.segmentAssetsCell),
             ] {
                 guard let cell else { continue }
                 let additive = assembled.rows
@@ -167,7 +162,7 @@ import Testing
                         case segmentCellCapitalExpenditures:
                             return row.capitalExpenditures.map { ($0.value, $0.decimals) }
                         default:
-                            return row.segmentAssetsCell.map { ($0.value, $0.decimals) }
+                            return nil
                         }
                     }
                 #expect(
@@ -187,8 +182,6 @@ import Testing
                             return row.externalSales.map { ($0.value, $0.decimals) }
                         case segmentCellCapitalExpenditures:
                             return row.capitalExpenditures.map { ($0.value, $0.decimals) }
-                        case capexCellSegmentAssets:
-                            return row.segmentAssetsCell.map { ($0.value, $0.decimals) }
                         default:
                             return nil
                         }

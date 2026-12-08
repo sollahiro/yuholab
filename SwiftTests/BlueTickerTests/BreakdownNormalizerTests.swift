@@ -1550,12 +1550,6 @@ import Foundation
 
         let ajinomoto = try facts("S100VXJA")
         try expectTag(
-            BreakdownNormalizer.normalizeSegmentAssets(facts: ajinomoto),
-            Xbrl.segmentAssetsTags)
-        try expectTag(
-            BreakdownNormalizer.normalizeEquityMethodInvestments(facts: ajinomoto),
-            Xbrl.segmentEquityMethodInvestmentTags)
-        try expectTag(
             BreakdownNormalizer.normalizeCapitalExpenditures(facts: ajinomoto),
             Xbrl.segmentCapitalExpenditureTags)
 
@@ -1568,57 +1562,6 @@ import Foundation
         try expectTag(
             BreakdownNormalizer.normalizeNoncurrentAssetAdditions(facts: azPlanning),
             Xbrl.segmentNoncurrentAssetAdditionTags)
-    }
-
-    @Test func segmentMetricKeepsEntityTotalFactAsConsolidatedRow() throws {
-        let facts = [
-            BreakdownFact(
-                tag: "AssetsIFRS", contextRef: "CurrentYearInstant_SegmentAMember",
-                dimensions: ["OperatingSegmentsAxis": "SegmentAMember"],
-                value: 80, label: nil, unitRef: "JPY", decimals: "0"),
-            BreakdownFact(
-                tag: "AssetsIFRS", contextRef: "CurrentYearInstant",
-                dimensions: [:], value: 100, label: nil, unitRef: "JPY", decimals: "0"),
-        ]
-        let snapshot = try #require(BreakdownNormalizer.normalizeSegmentAssets(facts: facts))
-        let entityTotal = try #require(snapshot.rows.first { $0.labelRaw == Xbrl.entityTotalMemberName })
-        #expect(entityTotal.amount == 100)
-        #expect(entityTotal.rowKind == "subtotal")
-    }
-
-    @Test func mufgFixedAssetRowsUseBankSpecificTagsAndTotals() throws {
-        let golden = try Self.loadGolden()
-        let entry = try #require(golden["S100W4FB"])
-        let segments = try #require(entry["segments"] as? [String: Any])
-        let facts = ExtractedBreakdown(dictionary: segments).facts
-
-        let assets = try #require(BreakdownNormalizer.normalizeSegmentAssets(facts: facts))
-        #expect(assets.denominatorTag == "NoncurrentAssets")
-        let assetsTotal = try #require(assets.rows.first { $0.labelRaw == "TotalMember" })
-        #expect(assetsTotal.amount == 1_383_167_000_000)
-
-        let additions = try #require(
-            BreakdownNormalizer.normalizeNoncurrentAssetAdditions(facts: facts))
-        #expect(additions.denominatorTag == "AdditionsOfFixedAssets")
-        let additionsTotal = try #require(
-            additions.rows.first { $0.labelRaw == "TotalMember" })
-        #expect(additionsTotal.amount == 232_361_000_000)
-    }
-
-    @Test func nichireiUsesJgaapEquityMethodInvestmentTag() throws {
-        let golden = try Self.loadGolden()
-        let entry = try #require(golden["S100VYA0"])
-        let segments = try #require(entry["segments"] as? [String: Any])
-        let facts = ExtractedBreakdown(dictionary: segments).facts
-        let snapshot = try #require(
-            BreakdownNormalizer.normalizeEquityMethodInvestments(facts: facts))
-        #expect(snapshot.denominatorTag == "InvestmentsInEntitiesAccountedForUsingEquityMethod")
-        let logistics = try #require(
-            snapshot.rows.first { $0.labelRaw == "LogisticsReportableSegmentsMember" })
-        #expect(logistics.amount == 3_888_000_000)
-        let subtotal = try #require(
-            snapshot.rows.first { $0.labelRaw == "TotalOfReportableSegmentsAndOthersMember" })
-        #expect(subtotal.amount == 5_615_000_000)
     }
 
     @Test func suzukiUsesSegmentCapexTagBeforeNotesOverviewTag() throws {
@@ -1638,107 +1581,6 @@ import Foundation
         let overviewAutomobile = try #require(
             overview.rows.first { $0.labelRaw == "AutomobileBusinessReportableSegmentMember" })
         #expect(overviewAutomobile.amount == 343_238_000_000)
-    }
-
-    @Test func metricTagSelectionSkipsPriorOnlyPreferredCandidate() throws {
-        let facts = [
-            BreakdownFact(
-                tag: "Assets", contextRef: "Prior1YearInstant_SegmentAMember",
-                dimensions: ["OperatingSegmentsAxis": "SegmentAMember"],
-                value: 10, label: nil, unitRef: "JPY", decimals: "0"),
-            BreakdownFact(
-                tag: "AssetsIFRS", contextRef: "CurrentYearInstant_SegmentAMember",
-                dimensions: ["OperatingSegmentsAxis": "SegmentAMember"],
-                value: 20, label: nil, unitRef: "JPY", decimals: "0"),
-        ]
-        let snapshot = try #require(BreakdownNormalizer.normalizeSegmentAssets(facts: facts))
-        #expect(snapshot.denominatorTag == "AssetsIFRS")
-        #expect(snapshot.rows.first?.amount == 20)
-    }
-
-    @Test func metricDenominatorUsesTableSubtotalAndReconcilingRows() throws {
-        let facts = [
-            BreakdownFact(
-                tag: "AssetsIFRS", contextRef: "CurrentYearInstant_SegmentAMember",
-                dimensions: ["OperatingSegmentsAxis": "SegmentAMember"],
-                value: 80, label: nil, unitRef: "JPY", decimals: "0"),
-            BreakdownFact(
-                tag: "AssetsIFRS", contextRef: "CurrentYearInstant_ReportableSegmentsMember",
-                dimensions: ["OperatingSegmentsAxis": "ReportableSegmentsMember"],
-                value: 80, label: nil, unitRef: "JPY", decimals: "0"),
-            BreakdownFact(
-                tag: "AssetsIFRS", contextRef: "CurrentYearInstant_ReconcilingItemsMember",
-                dimensions: ["OperatingSegmentsAxis": "ReconcilingItemsMember"],
-                value: 20, label: nil, unitRef: "JPY", decimals: "0"),
-            BreakdownFact(
-                tag: "AssetsIFRS", contextRef: "CurrentYearInstant",
-                dimensions: [:], value: 999, label: nil, unitRef: "JPY", decimals: "0"),
-        ]
-        let snapshot = try #require(BreakdownNormalizer.normalizeSegmentAssets(facts: facts))
-        // 連結 EntityTotal があるとき分母は BS 計上額。segment+reconciling との差は NR。
-        #expect(snapshot.denominator == 999)
-        #expect(snapshot.needsReview == true)
-        #expect(snapshot.warnings.contains("segment_assets_segment_sum_far_from_total"))
-        let entity = try #require(snapshot.rows.first { $0.labelRaw == Xbrl.entityTotalMemberName })
-        #expect(entity.amount == 999)
-    }
-
-    /// SPEC_ORACLE: 銀行 8306/8411/8309。連結の無 dimension `NoncurrentAssets` が無く、
-    /// 個別（NonConsolidatedMember）固定資産が EntityTotal に載ると表合計は分母一致なのに NR。
-    /// 分母は v2 どおり segment+reconciling。個別 EntityTotal は比較にも行にも使わない。
-    @Test func metricDoesNotCompareNonConsolidatedEntityTotalWhenTableTotalMatches() throws {
-        let facts = [
-            BreakdownFact(
-                tag: "NoncurrentAssets",
-                contextRef: "CurrentYearInstant_RetailAndDigitalBusinessGroupMember",
-                dimensions: ["OperatingSegmentsAxis": "RetailAndDigitalBusinessGroupMember"],
-                value: 333_050_000_000, label: nil, unitRef: "JPY", decimals: "-6"),
-            BreakdownFact(
-                tag: "NoncurrentAssets",
-                contextRef: "CurrentYearInstant_OtherMember",
-                dimensions: ["OperatingSegmentsAxis": "OtherMember"],
-                value: 488_297_000_000, label: nil, unitRef: "JPY", decimals: "-6"),
-            BreakdownFact(
-                tag: "NoncurrentAssets",
-                contextRef: "CurrentYearInstant_TotalMember",
-                dimensions: ["OperatingSegmentsAxis": "TotalMember"],
-                value: 821_347_000_000, label: nil, unitRef: "JPY", decimals: "-6"),
-            BreakdownFact(
-                tag: "NoncurrentAssets",
-                contextRef: "CurrentYearInstant_NonConsolidatedMember",
-                dimensions: ["ConsolidatedOrNonConsolidatedAxis": "NonConsolidatedMember"],
-                value: 22_785_517_000_000, label: nil, unitRef: "JPY", decimals: "-6"),
-        ]
-        let snapshot = try #require(BreakdownNormalizer.normalizeSegmentAssets(facts: facts))
-        #expect(snapshot.denominator == 821_347_000_000)
-        #expect(snapshot.needsReview == false)
-        #expect(!snapshot.warnings.contains("segment_assets_entity_total_differs_from_table_total"))
-        #expect(!snapshot.rows.contains { $0.labelRaw == Xbrl.entityTotalMemberName })
-        let tableTotal = try #require(snapshot.rows.first { $0.labelRaw == "TotalMember" })
-        #expect(tableTotal.rowKind == "subtotal")
-        #expect(tableTotal.amount == 821_347_000_000)
-    }
-
-    /// SPEC_ORACLE: contextRef に NonConsolidatedMember があり dimensions が空でも個別扱いにする。
-    @Test func metricDoesNotCompareNonConsolidatedEntityTotalFromContextRefOnly() throws {
-        let facts = [
-            BreakdownFact(
-                tag: "NoncurrentAssets", contextRef: "CurrentYearInstant_SegmentAMember",
-                dimensions: ["OperatingSegmentsAxis": "SegmentAMember"],
-                value: 100, label: nil, unitRef: "JPY", decimals: "0"),
-            BreakdownFact(
-                tag: "NoncurrentAssets", contextRef: "CurrentYearInstant_ReportableSegmentsMember",
-                dimensions: ["OperatingSegmentsAxis": "ReportableSegmentsMember"],
-                value: 100, label: nil, unitRef: "JPY", decimals: "0"),
-            BreakdownFact(
-                tag: "NoncurrentAssets",
-                contextRef: "CurrentYearInstant_NonConsolidatedMember",
-                dimensions: [:], value: 9_999, label: nil, unitRef: "JPY", decimals: "0"),
-        ]
-        let snapshot = try #require(BreakdownNormalizer.normalizeSegmentAssets(facts: facts))
-        #expect(snapshot.denominator == 100)
-        #expect(snapshot.needsReview == false)
-        #expect(!snapshot.rows.contains { $0.labelRaw == Xbrl.entityTotalMemberName })
     }
 
     /// SPEC_ORACLE: capex flow / Overview は個別 EntityTotal を分母にも行にも使わない。
@@ -1769,94 +1611,6 @@ import Foundation
             "capital_expenditures_entity_total_differs_from_table_total"))
         #expect(!snapshot.rows.contains { $0.labelRaw == Xbrl.entityTotalMemberName })
         #expect(snapshot.rows.contains { $0.labelRaw == "SegmentAMember" && $0.amount == 100 })
-    }
-
-    /// SPEC_ORACLE: ミニストップ 9946 型。差額表の非分類（全社資産）を reconciling に足すと EntityTotal と一致。
-    @Test func metricEnrichesDifferenceTableReconcilingToMatchEntityTotal() throws {
-        let docID = "S100Y4UH"
-        let xbrlRoot = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/blue-ticker/analysis_cache/external/edinet/xbrl")
-        let dir = xbrlRoot.appendingPathComponent("\(docID)_xbrl")
-        guard FileManager.default.fileExists(atPath: dir.path) else { return }
-        let contextMap = BreakdownExtractor.loadDimensionContextMap(xbrlDir: dir)
-        let facts = BreakdownExtractor.extractFactsByDimension(
-            xbrlDir: dir, dimensionKeywords: Xbrl.businessSegmentDimensionKeywords,
-            contextMap: contextMap)
-        let base = try #require(
-            BreakdownNormalizer.normalizeSegmentAssets(
-                facts: facts, labelsByTag: XBRLUtils.breakdownMemberLabels(in: dir)))
-        let snapshot = try #require(
-            BreakdownNormalizer.enrichSegmentAssetsWithDifferenceTable(snapshot: base, xbrlDir: dir))
-        #expect(snapshot.rows.contains { $0.rowKind == "reconciling" && ($0.label ?? "").contains("全社資産") })
-        #expect(snapshot.needsReview == false)
-        let entity = try #require(snapshot.rows.first { $0.labelRaw == Xbrl.entityTotalMemberName })
-        #expect(abs(snapshot.denominator - entity.amount) / entity.amount <= 0.0001)
-    }
-
-    /// SPEC_ORACLE: NTN 6472 S100Y8YZ。ReconcilingItems は消去として引き、分母=連結 BS 資産合計。
-    @Test func metricFlipsReconcilingItemsSignToMatchConsolidatedEntityTotal() throws {
-        let facts = [
-            BreakdownFact(
-                tag: "Assets", contextRef: "CurrentYearInstant_JapanMember",
-                dimensions: ["OperatingSegmentsAxis": "JapanReportableSegmentMember"],
-                value: 705_865_000_000, label: nil, unitRef: "JPY", decimals: "-6"),
-            BreakdownFact(
-                tag: "Assets", contextRef: "CurrentYearInstant_AmericasMember",
-                dimensions: ["OperatingSegmentsAxis": "AmericasReportableSegmentMember"],
-                value: 177_257_000_000, label: nil, unitRef: "JPY", decimals: "-6"),
-            BreakdownFact(
-                tag: "Assets", contextRef: "CurrentYearInstant_EuropeMember",
-                dimensions: ["OperatingSegmentsAxis": "EuropeReportableSegmentMember"],
-                value: 173_068_000_000, label: nil, unitRef: "JPY", decimals: "-6"),
-            BreakdownFact(
-                tag: "Assets", contextRef: "CurrentYearInstant_AsiaMember",
-                dimensions: ["OperatingSegmentsAxis": "AsiaReportableSegmentMember"],
-                value: 232_354_000_000, label: nil, unitRef: "JPY", decimals: "-6"),
-            BreakdownFact(
-                tag: "Assets", contextRef: "CurrentYearInstant_ReportableSegmentsMember",
-                dimensions: ["OperatingSegmentsAxis": "ReportableSegmentsMember"],
-                value: 1_288_546_000_000, label: nil, unitRef: "JPY", decimals: "-6"),
-            BreakdownFact(
-                tag: "Assets", contextRef: "CurrentYearInstant_ReconcilingItemsMember",
-                dimensions: ["OperatingSegmentsAxis": "ReconcilingItemsMember"],
-                value: 409_870_000_000, label: nil, unitRef: "JPY", decimals: "-6"),
-            BreakdownFact(
-                tag: "Assets", contextRef: "CurrentYearInstant",
-                dimensions: [:], value: 878_676_000_000, label: nil, unitRef: "JPY", decimals: "-6"),
-        ]
-        let snapshot = try #require(BreakdownNormalizer.normalizeSegmentAssets(facts: facts))
-        #expect(abs(snapshot.denominator - 878_676_000_000) <= 2_000_000)
-        #expect(snapshot.needsReview == false)
-        #expect(!snapshot.warnings.contains("segment_assets_entity_total_differs_from_table_total"))
-        let reconciling = try #require(
-            snapshot.rows.first { $0.labelRaw == "ReconcilingItemsMember" })
-        #expect(reconciling.amount == -409_870_000_000)
-        let entity = try #require(snapshot.rows.first { $0.labelRaw == Xbrl.entityTotalMemberName })
-        #expect(entity.amount == 878_676_000_000)
-    }
-
-    @Test func metricDenominatorKeepsSmallReconcilingInShareBase() throws {
-        // 調整が総額の5%未満でも、報告セグメント小計へ分母を落とさない。
-        let facts = [
-            BreakdownFact(
-                tag: "Assets", contextRef: "CurrentYearInstant_SegmentAMember",
-                dimensions: ["OperatingSegmentsAxis": "SegmentAMember"],
-                value: 95, label: nil, unitRef: "JPY", decimals: "0"),
-            BreakdownFact(
-                tag: "Assets", contextRef: "CurrentYearInstant_ReportableSegmentsMember",
-                dimensions: ["OperatingSegmentsAxis": "ReportableSegmentsMember"],
-                value: 95, label: nil, unitRef: "JPY", decimals: "0"),
-            BreakdownFact(
-                tag: "Assets", contextRef: "CurrentYearInstant_ReconcilingItemsMember",
-                dimensions: ["OperatingSegmentsAxis": "ReconcilingItemsMember"],
-                value: 3, label: nil, unitRef: "JPY", decimals: "0"),
-        ]
-        let snapshot = try #require(BreakdownNormalizer.normalizeSegmentAssets(facts: facts))
-        #expect(snapshot.denominator == 98)
-        #expect(snapshot.needsReview == false)
-        let reconciling = try #require(
-            snapshot.rows.first { $0.labelRaw == "ReconcilingItemsMember" })
-        #expect(abs((reconciling.share ?? 0) - 3.0 / 98.0) < 1e-9)
     }
 
     @Test func capexOverviewSupportsTotalOnlyDisclosure() throws {
@@ -2080,25 +1834,6 @@ import Foundation
         #expect(snap.denominator == 2_414_083_000)
         #expect(!snap.warnings.contains("sales_denominator_aligned_to_segment_total"))
         #expect(snap.needsReview == false)
-    }
-
-    /// 単体のみの提出会社は個別の資産合計（財務諸表計上額）を segment_assets の分母にする。
-    /// 行の和 7,145,285 ではなく貸借対照表の 7,145,287。
-    // source: code=2477 fy_end=2026-06-30 doc_id=S100Z3MW page=38 field=capex.segment_assets.denominator
-    @Test func nonConsolidatedFilerUsesEntityTotalAsSegmentAssetsDenominator() throws {
-        let facts = [
-            Self.nonConsolidatedFact("Assets", nil, 7_145_287, instant: true),
-            Self.nonConsolidatedFact(
-                "Assets", "ApplicationServiceReportableSegmentMember", 475_431, instant: true),
-            Self.nonConsolidatedFact(
-                "Assets", "InternetMediaReportableSegmentMember", 832, instant: true),
-            Self.nonConsolidatedFact(
-                "Assets", "TotalOfReportableSegmentsAndOthersMember", 476_264, instant: true),
-            Self.nonConsolidatedFact("Assets", "ReconcilingItemsMember", 6_669_022, instant: true),
-        ]
-        let snapshot = try #require(BreakdownNormalizer.normalizeSegmentAssets(facts: facts))
-        #expect(snapshot.denominator == 7_145_287_000)
-        #expect(!snapshot.warnings.contains("segment_assets_segment_sum_far_from_total"))
     }
 
     /// のれん償却額の全社分 3,702 千円が、セグメント表の調整額（ReconcilingItemsMember）と

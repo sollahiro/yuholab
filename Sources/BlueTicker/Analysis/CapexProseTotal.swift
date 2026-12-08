@@ -16,13 +16,11 @@ typealias CapexProseTotal = BreakdownProseTotal
 typealias CapexProseDecision = BreakdownProseDecision
 
 enum CapexProseCell: Equatable, Sendable {
-    case segmentAssets
     case flow
     case overview
 
     var farWarning: String {
         switch self {
-        case .segmentAssets: return "segment_assets_segment_sum_far_from_total"
         case .flow: return "capital_expenditures_segment_sum_far_from_total"
         case .overview: return "capital_expenditures_overview_segment_sum_far_from_total"
         }
@@ -30,8 +28,6 @@ enum CapexProseCell: Equatable, Sendable {
 
     func farWarnings(flowMetric: String? = nil) -> [String] {
         switch self {
-        case .segmentAssets:
-            return [farWarning]
         case .flow:
             var names = [
                 farWarning, "capex_flow_segment_sum_far_from_total",
@@ -124,7 +120,7 @@ enum CapexProseTotalDecision {
             axis: breakdownAxisCapex, denominator: 0,
             denominatorTag: breakdownDenominatorTagCapexProse,
             rows: [], sourceKind: breakdownSourceCapexProse, needsReview: false,
-            warnings: total.warnings, flowMetric: nil, segmentAssets: nil, flow: nil,
+            warnings: total.warnings, flowMetric: nil, flow: nil,
             capitalExpendituresOverview: CapexMetricTotalsPayload(
                 denominator: total.yen, denominatorTag: breakdownDenominatorTagCapexProse))
     }
@@ -139,7 +135,7 @@ enum CapexProseTotalDecision {
         for warning in total.warnings where !filled.warnings.contains(warning) {
             filled.warnings.append(warning)
         }
-        if filled.segmentAssets == nil, filled.flow == nil {
+        if filled.flow == nil {
             filled.sourceKind = breakdownSourceCapexProse
             filled.denominatorTag = breakdownDenominatorTagCapexProse
         }
@@ -246,7 +242,6 @@ enum CapexProseTotalDecision {
         var row = BreakdownRowPayload(
             labelRaw: label, label: label, amount: 0, profit: nil, rowKind: "reconciling")
         switch cell {
-        case .segmentAssets: row.segmentAssets = yen
         case .flow: row.flow = yen
         case .overview: row.capitalExpendituresOverview = yen
         }
@@ -268,7 +263,6 @@ enum CapexProseTotalDecision {
         _ payload: BreakdownSnapshotPayload, cell: CapexProseCell
     ) -> CapexMetricTotalsPayload? {
         switch cell {
-        case .segmentAssets: return payload.segmentAssets
         case .flow: return payload.flow
         case .overview: return payload.capitalExpendituresOverview
         }
@@ -276,7 +270,6 @@ enum CapexProseTotalDecision {
 
     private static func cellAmount(_ row: BreakdownRowPayload, cell: CapexProseCell) -> Double? {
         switch cell {
-        case .segmentAssets: return row.segmentAssets
         case .flow: return row.flow
         case .overview: return row.capitalExpendituresOverview
         }
