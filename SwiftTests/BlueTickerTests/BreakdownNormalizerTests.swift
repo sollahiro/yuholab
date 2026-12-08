@@ -1836,6 +1836,11 @@ import Foundation
         #expect(snap.needsReview == false)
     }
 
+    /// のれん償却額の全社分 3,702 千円が、セグメント表の調整額（ReconcilingItemsMember）と
+    /// のれん表の全社・消去（UnallocatedAmountsAndEliminationMember）の両方に載る。
+    /// 片方だけ残し、分母は 3,702 千円（7,404 千円ではない）。
+    // source: code=7320 fy_end=2026-06-30 doc_id=S100Z3SN page=101 field=goodwill_amortization.調整額
+    // source: code=7320 fy_end=2026-06-30 doc_id=S100Z3SN page=102 field=goodwill_amortization.denominator
     @Test func goodwillAmortizationDoesNotDoubleCountCorporateAmount() throws {
         func fact(_ member: String?, _ thousands: Double) -> BreakdownFact {
             BreakdownFact(

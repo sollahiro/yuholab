@@ -150,6 +150,7 @@ import Foundation
         let row = try #require(withRoles.rows.first { $0.labelRaw == "CorporateExpensesAndEliminationMember" })
         #expect(row.rowKind == "reconciling")
         #expect(row.flow == 29_452_000_000)
+        // source: code=7203 fy_end=2026-03-31 doc_id=S100Y8NY page=146 field=segment_assets（期待値を削除。2026-12 にセグメント資産を廃止したため。flow の期待値は不変）
         let without = try #require(Self.snapshot("S100Y8NY"))
         #expect(without.rows.first { $0.labelRaw == "CorporateExpensesAndEliminationMember" }?.rowKind == "segment")
     }

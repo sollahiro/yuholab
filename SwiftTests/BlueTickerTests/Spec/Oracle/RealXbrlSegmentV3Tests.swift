@@ -142,6 +142,7 @@ import Testing
         let automotive = try #require(
             assembled.rows.first { $0.labelRaw == "AutomotiveReportableSegmentMember" })
         #expect(automotive.capitalExpenditures?.value == 2_453_641_000_000)
+        // source: code=7203 fy_end=2026-03-31 doc_id=S100Y8NY page=146 field=segment_assets（期待値を削除。2026-12 にセグメント資産を廃止したため。設備投資の期待値は不変）
         #expect(automotive.segmentKey?.contains(":ext:AutomotiveReportableSegmentMember") == true
             || automotive.segmentKey?.contains(":std:AutomotiveReportableSegmentMember") == true)
         #expect(automotive.externalSales?.decimals != nil || automotive.capitalExpenditures?.decimals != nil)
