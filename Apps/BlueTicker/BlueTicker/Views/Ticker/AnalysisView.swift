@@ -111,9 +111,6 @@ struct AnalysisView: View {
                             .init("EPS", unit: Format.currencyName(currency)) { year in
                                 year.eps.map { Format.groupedNumber($0, fractionDigits: 2) } ?? "—"
                             },
-                            .init("発行済株式数", unit: "") { year in
-                                year.issuedShares.map { Format.sharesCount($0) } ?? "—"
-                            },
                         ])
                     b.mergedCard(
                         CashAllocationSection(years: years, currency: currency),
