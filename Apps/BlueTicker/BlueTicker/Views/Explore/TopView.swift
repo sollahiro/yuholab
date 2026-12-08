@@ -53,14 +53,20 @@ struct TopView: View {
     @State private var searchTask: Task<Void, Never>?
     @State private var searchGeneration = 0
 
+    /// フォーカス中、または入力が残っている間は検索の本文を出す。
+    /// エンターでキーボードを閉じても、入力が残るかぎり候補の一覧を保つ（キュレーションへ戻さない）。
+    private var showsSearch: Bool {
+        searchFocused || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
         // 切り替えは ZStack の重ねで行う。フォーカス変化のたびに本文のビューを差し替えて
         // アニメーションさせると、キーボードの出入りと干渉して不安定になる。
         ZStack {
             curationContent
-                .opacity(searchFocused ? 0 : 1)
-                .allowsHitTesting(!searchFocused)
-            if searchFocused {
+                .opacity(showsSearch ? 0 : 1)
+                .allowsHitTesting(!showsSearch)
+            if showsSearch {
                 searchContent
             }
         }
@@ -320,6 +326,7 @@ struct CurationCarousel: View {
 }
 
 /// トップ上部に常設する、画面幅いっぱいの検索バー。入力中（フォーカス中）だけ右端にクリア用のバツを出す。
+/// 入力が残っていれば、フォーカスを外していてもバツを出す。
 /// バツは入力を消し、すでに空ならフォーカスを外して履歴一覧を閉じる。
 struct TopSearchBar: View {
     @Binding var query: String
@@ -338,7 +345,7 @@ struct TopSearchBar: View {
                 .foregroundStyle(Theme.text)
                 .focused($focused)
                 .onSubmit { focused = false }
-            if isFocused {
+            if isFocused || !query.isEmpty {
                 Button {
                     if query.isEmpty {
                         focused = false
