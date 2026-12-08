@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 銘柄ページの「大株主」カード。有報に載る名義上の株主（開示された分だけ）を、
 /// 集中度の要約・積み上げ棒・区分別の合計・一覧で出す。上場企業に名寄せできた相手はタップでその銘柄へ進む。
-/// 取得は `GET /v1/companies/{code}/relations?type=major_shareholder`。区分は名前の規則で決める（`MajorShareholderCategory`）。
+/// 取得は `GET /v1/companies/{code}/relations?type=major_shareholder`。区分はサーバーが返す（`major_shareholder.category`）。
 struct MajorShareholdersCard: View {
     var code: String
 
@@ -58,7 +58,7 @@ enum MajorShareholdersLoadState {
 
 /// 株主の区分。名前だけから決める（決定論。モデルは使わない）。誤りはある（例: 創業家の海外の資産管理会社は「外国」）。
 enum MajorShareholderCategory: CaseIterable {
-    case trust, foreign, insurer, securities, corporation, person, other
+    case trust, foreign, insurer, securities, bank, employeeStock, corporation, person, other
 
     var title: String {
         switch self {
@@ -66,6 +66,8 @@ enum MajorShareholderCategory: CaseIterable {
         case .foreign: "外国"
         case .insurer: "保険"
         case .securities: "証券"
+        case .bank: "銀行"
+        case .employeeStock: "持株会"
         case .corporation: "事業会社"
         case .person: "個人"
         case .other: "法人・その他"
@@ -78,33 +80,27 @@ enum MajorShareholderCategory: CaseIterable {
         case .foreign: Color(red: 0.66, green: 0.58, blue: 0.96)
         case .insurer: Theme.positive
         case .securities: Theme.improvingTint
+        case .bank: Color(red: 0.36, green: 0.72, blue: 0.84)
+        case .employeeStock: Color(red: 0.90, green: 0.70, blue: 0.30)
         case .corporation: Theme.growthTint
         case .person: Color(red: 0.95, green: 0.42, blue: 0.61)
         case .other: Color(red: 0.56, green: 0.58, blue: 0.61)
         }
     }
 
-    /// - Parameters:
-    ///   - name: 有報の記載どおりの名前。
-    ///   - isListed: 上場企業に名寄せできたか。
-    static func classify(name: String, isListed: Bool) -> MajorShareholderCategory {
-        let n = Format.halfwidthASCII(name)
-        if matches(n, "信託口|信託銀行|カストディ|マスタートラスト") { return .trust }
-        if matches(n, "常任代理人|ステート|ジェーピー|ザ バンク|バンク オブ|ノーザン|シティバンク") { return .foreign }
-        // 日本語を含まず、英字が 4 字以上（海外の法人名）。
-        if !matches(n, #"[\p{Hiragana}\p{Katakana}\p{Han}]"#), matches(n, "[A-Za-z]{4,}") {
-            return .foreign
+    /// サーバーの区分（`major_shareholder.category`）。決まらないとき・未知の値は「法人・その他」。
+    init(serverValue: String?) {
+        switch serverValue {
+        case "trust": self = .trust
+        case "foreign": self = .foreign
+        case "insurer": self = .insurer
+        case "securities": self = .securities
+        case "bank": self = .bank
+        case "employee_stock": self = .employeeStock
+        case "corporation": self = .corporation
+        case "person": self = .person
+        default: self = .other
         }
-        if matches(n, #"生命|保険|共済|[（(]相[）)]"#) { return .insurer }
-        if matches(n, "証券|證券") { return .securities }
-        if isListed { return .corporation }
-        if matches(n, #"^[\p{Han}々]{1,4}[ 　][\p{Han}\p{Hiragana}\p{Katakana}]{1,4}$"#) { return .person }
-        if matches(n, "有限会社|合同会社|財団|組合") { return .other }
-        return .corporation
-    }
-
-    private static func matches(_ text: String, _ pattern: String) -> Bool {
-        text.range(of: pattern, options: .regularExpression) != nil
     }
 }
 
@@ -155,8 +151,7 @@ struct MajorShareholdersModel {
                 name: item.company?.name ?? item.nameRaw,
                 company: item.company.map { CompanyRef(code: $0.code, name: $0.name, sector: "") },
                 percent: row.3,
-                category: MajorShareholderCategory.classify(
-                    name: item.nameRaw, isListed: item.company != nil))
+                category: MajorShareholderCategory(serverValue: item.majorShareholder?.category))
         }
     }
 }
@@ -210,7 +205,7 @@ private struct MajorShareholdersContent: View {
                 }
             }
             AnalysisNote(
-                text: "名義上の株主です。信託口・カストディは機関投資家の持分で、実質的な株主は分かりません。区分は名前から自動で付けており、誤りがあります。開示は上位10名程度までです。")
+                text: "名義上の株主です。信託口・カストディは機関投資家の持分で、実質的な株主は分かりません。区分は名称と住所から自動で付けており、誤りがあります。開示は上位10名程度までです。")
         }
     }
 }

@@ -278,15 +278,18 @@ public struct CompanyRelationMajorShareholder: Codable, Sendable, Equatable {
     public var shares: Double?
     /// 発行済株式（自己株式を除く）の総数に対する所有株式数の割合（XBRL の値。0.128 = 12.8%）。
     public var ratio: Double?
+    /// 株主の区分（名称・住所の規則で決める。決まらないときは null。`major_shareholder_of` では null）。
+    public var category: ShareholderCategory?
 
     public enum CodingKeys: String, CodingKey, CaseIterable {
-        case rank, shares, ratio
+        case rank, shares, ratio, category
     }
 
-    public init(rank: Int?, shares: Double?, ratio: Double?) {
+    public init(rank: Int?, shares: Double?, ratio: Double?, category: ShareholderCategory? = nil) {
         self.rank = rank
         self.shares = shares
         self.ratio = ratio
+        self.category = category
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -294,6 +297,7 @@ public struct CompanyRelationMajorShareholder: Codable, Sendable, Equatable {
         try c.encode(rank, forKey: .rank)
         try c.encode(shares, forKey: .shares)
         try c.encode(ratio, forKey: .ratio)
+        try c.encode(category, forKey: .category)
     }
 }
 

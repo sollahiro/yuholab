@@ -28,7 +28,8 @@ import Foundation
 /// v22（2026-12-07）: shares の応答を `history`（直近5期）だけにし、`items` を廃止した。
 /// v23（2026-12-08）: relations は親会社・子会社・政策保有株式（出資先・被保有）を廃止した（breaking。
 /// `type=group` / `parent` / `subsidiary` / `investee` / `investee_of` は 400、応答の `voting_ratio*` / `investee` を削除）。
-public let apiSkillsSchemaVersion = 23
+/// v24（2026-12-08）: relations の `major_shareholder` に `category`（株主の区分。追加のみ）を足した。
+public let apiSkillsSchemaVersion = 24
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {

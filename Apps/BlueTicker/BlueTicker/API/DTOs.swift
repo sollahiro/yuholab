@@ -195,6 +195,8 @@ struct RelationMajorShareholder: Codable, Hashable {
     var rank: Int?
     /// 割合（0.128 = 12.8%）。
     var ratio: Double?
+    /// 株主の区分（`trust` / `foreign` / `insurer` / `securities` / `bank` / `employee_stock` / `corporation` / `person` / `other`）。サーバーが決める。決まらないときは null。
+    var category: String?
 }
 
 struct APIErrorBody: Codable {
