@@ -41,6 +41,15 @@ struct ShareholderCategoryTests {
         #expect(classify("豊田章男", "愛知県豊田市") == .person)
     }
 
+    @Test func latinOnlyJapaneseCompanyIsNotForeign() {
+        // 画面で「外国」になっていた㈱UNO-HD（住所は日本）。
+        #expect(classify("㈱UNO-HD", "東京都港区六本木六丁目10番１号") == .corporation)
+        #expect(classify("KDDI", "東京都千代田区飯田橋三丁目10番10号") == .corporation)
+        // 住所が無いときは名前で外国と推す。
+        #expect(classify("GOLDMAN SACHS INTERNATIONAL", nil) == .foreign)
+        #expect(classify("セントラル短資㈱", "東京都中央区日本橋本石町一丁目２番２号") == .securities)
+    }
+
     @Test func undecidedIsNil() {
         #expect(classify("アルファ興産", "愛知県名古屋市中区栄一丁目１番１号") == nil)
     }
