@@ -37,10 +37,6 @@ actor EdinetAPIClient {
         }
     }
 
-    func updateApiKey(_ key: String?) {
-        self.apiKey = key?.trimmingCharacters(in: .whitespaces)
-    }
-
     // MARK: - 日別ドキュメント取得
 
     func getDocumentsForDate(_ dateStr: String) async -> sending [[String: Any]]? {

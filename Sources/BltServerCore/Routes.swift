@@ -679,19 +679,6 @@ private func jsonResponse(_ value: Any, status: HTTPResponseStatus) -> Response 
     return response
 }
 
-/// `If-None-Match`（カンマ区切りの一覧）が `etag` に一致するか。弱い比較（`W/` を外して比べる）。
-func entityTagMatches(_ header: String, etag: String) -> Bool {
-    func strip(_ tag: String) -> String {
-        let trimmed = tag.trimmingCharacters(in: .whitespaces)
-        return trimmed.hasPrefix("W/") ? String(trimmed.dropFirst(2)) : trimmed
-    }
-    let target = strip(etag)
-    return header.split(separator: ",").contains { candidate in
-        let tag = strip(String(candidate))
-        return tag == "*" || tag == target
-    }
-}
-
 /// `{"error": "...", "status": N}` 形式のエラーレスポンス。`reason` を渡すと同じボディに
 /// `"reason"` キーを追加する（breakdown の notApplicable 応答用。issue #132）。
 func errorResponse(_ status: HTTPResponseStatus, message: String, reason: String? = nil) -> Response {

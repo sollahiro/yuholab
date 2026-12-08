@@ -7,7 +7,6 @@ import Foundation
 
 enum SegmentV3 {
     static let warningDifference = "segment_metric_differs_from_consolidated"
-    static let warningSharedNotTotal = "corporate_shared_not_company_total"
 
     static func assemble(
         segment: BreakdownSnapshotPayload,

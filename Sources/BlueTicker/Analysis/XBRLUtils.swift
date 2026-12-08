@@ -158,37 +158,6 @@ enum XBRLUtils {
         facts.mapValues { ctxMap in ctxMap.mapValues { $0.value } }
     }
 
-    /// statement/role section を優先して fact index を絞り込む。
-    static func filterFactIndexBySections(
-        _ facts: XbrlFactIndex,
-        preferred: [String],
-        fallback: [String] = []
-    ) -> XbrlFactIndex {
-        func filter(sections: [String]) -> XbrlFactIndex {
-            let sectionSet = Set(sections)
-            var result: XbrlFactIndex = [:]
-            for (tag, ctxMap) in facts {
-                for (ctx, fact) in ctxMap {
-                    let factSections = factSectionSet(fact)
-                    guard !factSections.isDisjoint(with: sectionSet) else { continue }
-                    result[tag, default: [:]][ctx] = fact
-                }
-            }
-            return result
-        }
-        let pref = filter(sections: preferred)
-        if !pref.isEmpty { return pref }
-        if !fallback.isEmpty { return filter(sections: fallback) }
-        return [:]
-    }
-
-    private static func factSectionSet(_ fact: XbrlFact) -> Set<String> {
-        var result = Set<String>()
-        if let s = fact.section { result.insert(s) }
-        if let ss = fact.sections { result.formUnion(ss) }
-        return result
-    }
-
     /// dimensions のうち ConsolidatedOrNonConsolidatedAxis 以外の member を行ラベルとする。
     /// 複数該当する場合は dimension キー名の辞書順で先頭を採用し、Dictionary の走査順不定に依存しない。
     static func primaryBreakdownMember(_ dimensions: [String: String]) -> String? {

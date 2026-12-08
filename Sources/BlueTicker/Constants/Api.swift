@@ -11,9 +11,6 @@ public enum Api {
     /// 再編の移り先判定の段階。先頭から聞き、確信して選べなかったときだけ次へ進む。
     static let openrouterReorgModels = ["liquid/d1.2", "liquid/d1.2-ultra"]
 
-    /// remote バックエンドの既定 blt-server URL（契約ドキュメント・クライアント既定用。秘密情報ではない）。
-    static let defaultRemoteServerURL = "https://api.yuholab.com"
-
     // 検索キャッシュ TTL（日）
     static let searchEmptyTTLDays = 1
     static let searchHitTTLDays = 30
@@ -36,9 +33,6 @@ public enum Api {
     static let documentIndexMinRangeDays = 30
     static let documentIndexKeepYears = 6
 
-    // デフォルト年数（CLI）
-    static let filingsDefaultYears = 3
-    static let prepareDefaultYears = 5
     static let analyzeDefaultYears = 6
 
     // REST API クエリの省略時デフォルト（BltServerCore から参照するため public）。
@@ -74,7 +68,6 @@ public enum Api {
     static let companySearchLimit = 50      // searchCompanies の返却上限
 
     static let filingsMaxDocuments = 50     // server read（getFilings / filingsList）の filings 上限
-    static let filingsCliMaxDocuments = 10  // CLI `filings` コマンドの表示上限
 
     /// REST read パス（Routes.swift）で Neon cold-start（scale-to-zero 後の再接続）を
     /// 吸収するための DB リトライ設定。ingest（`withDbRetry` 既定値、最大5回/16秒）より

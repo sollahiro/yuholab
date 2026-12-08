@@ -117,14 +117,3 @@ func manualXbrlOverrideForceTargets(
     }
     return (codes, docIDs)
 }
-
-func overrideMatching(
-    docID: String, item: ManualXbrlOverrideItem, overrides: [ManualXbrlOverrideRecord],
-    on db: Database
-) async throws -> ManualXbrlOverrideRecord? {
-    guard let doc = try await EdinetDocument.find(docID, on: db) else { return nil }
-    let periodEnd = doc.periodEnd ?? ""
-    return overrides.first {
-        $0.item == item && $0.edinetCode == doc.edinetCode && $0.periodEnd == periodEnd
-    }
-}
