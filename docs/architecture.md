@@ -122,7 +122,7 @@ flowchart LR
 | `GET /v1/companies?q=` | 企業検索（JP / EDINET） |
 | `GET /v1/companies/{code}/filings` | 提出書類一覧 |
 | `GET /v1/companies/{code}/overview` | 短い会社説明（格納済み。公開コネクタに出す） |
-| `GET /v1/companies/{code}/relations?type=` | 取引先・関係会社（有報の記載のみ。顧客・関係会社・大株主と、他社の有報からの逆引き＝仕入先・親会社・大株主になっている会社。政策保有株式は 2026-12 に廃止。格納済み。公開コネクタにも出す（`get-relations`）。`docs/public-api.md`） |
+| `GET /v1/companies/{code}/relations?type=` | 大株主（有報の記載のみ。大株主と、他社の有報からの逆引き＝大株主になっている会社。関係会社・政策保有株式・取引先（顧客・仕入先）は 2026-12 に廃止。格納済み。公開コネクタにも出す（`get-relations`）。`docs/public-api.md`） |
 | `GET /v1/companies/{code}/financials` | Summary（床未満・未格納 404）。`?fields=` で `years[]` の公開キーを射影（不明キー 400） |
 | `GET /v1/companies/{code}/waterfall` | Waterfall |
 | `GET /v1/companies/{code}/waterfall/segment` | 報告セグメント年次（`years` / `fiscal_year`。つなぎは years[] に載せる） |
@@ -165,7 +165,7 @@ Neon 接続・R2 秘密・LLM キーの正本は `.env.example`。プロセス�
 | financials | `company_financials` |
 | breakdowns / statements / notes | 各テーブル（書類単位） |
 | overview | `company_overviews`（会社1社=1行。由来 doc_id は列。ingest stage は `overviews`。公開 REST は `GET /v1/companies/{code}/overview`。read 床は `overview-v1`。Filing `texts` には載せない） |
-| relations | `company_relations`（書類 1 件の相手 1 件 = 1 行。会社ごとに最新有報 1 件の行だけを持ち、逆引き用の行は作らない。ingest stage は `relations`。顧客（主要な顧客）と大株主だけを持つ。名前解決は決定論（EDINET コードリストの提出者名・英字名。Jev は使わない）。記載の省略は `kind = none` の状態行で未抽出と区別する。関係会社（親会社・子会社・関連会社）と政策保有株式は 2026-12 に廃止（`retiredRelationKinds`。DB に残る行は公開しない）。大株主の住所は保存のみ） |
+| relations | `company_relations`（書類 1 件の相手 1 件 = 1 行。会社ごとに最新有報 1 件の行だけを持ち、逆引き用の行は作らない。ingest stage は `relations`。大株主だけを持つ。名前解決は決定論（EDINET コードリストの提出者名・英字名。Jev は使わない）。記載の省略は `kind = none` の状態行で未抽出と区別する。関係会社（親会社・子会社・関連会社）・政策保有株式・主要な顧客は 2026-12 に廃止（`retiredRelationKinds`。DB に残る行は公開しない）。大株主の住所は保存のみ） |
 
 ## キャッシュとデプロイ
 

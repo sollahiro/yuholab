@@ -198,9 +198,9 @@ func registerRoutes(
             notFoundMessage: "会社説明は未算出です")
     }
 
-    // GET /v1/companies/{code}/relations?type=customer,group&limit=200&cursor=...
+    // GET /v1/companies/{code}/relations?type=major_shareholder,major_shareholder_of&limit=200&cursor=...
     // DB（関係取り込み company_relations）の格納行のみを返す。ライブ抽出へはフォールバックしない。
-    // 不正なコード・未知の type は 400、未格納（公開できる行が無い）は 404、DB 非接続は 503。
+    // 不正なコード・未知の type は 400、未格納（公開できる行が無い。廃止した type=customer/supplier だけの要求を含む）は 404、DB 非接続は 503。
     v1.get("companies", ":code", "relations") { req async -> Response in
         let code = req.parameters.get("code") ?? ""
         let result = await serveStoredRelations(
@@ -210,7 +210,7 @@ func registerRoutes(
         switch result {
         case .ok(let value): return jsonResponse(value, status: .ok)
         case .badRequest(let message): return errorResponse(.badRequest, message: message)
-        case .notFound: return errorResponse(.notFound, message: "取引先・関係会社は未抽出です")
+        case .notFound: return errorResponse(.notFound, message: "大株主は未抽出です")
         case .dbUnavailable:
             return errorResponse(.serviceUnavailable, message: "財務データベースに接続できません")
         }
@@ -677,19 +677,6 @@ private func jsonResponse(_ value: Any, status: HTTPResponseStatus) -> Response 
     response.headers.contentType = .json
     response.body = .init(data: data)
     return response
-}
-
-/// `If-None-Match`（カンマ区切りの一覧）が `etag` に一致するか。弱い比較（`W/` を外して比べる）。
-func entityTagMatches(_ header: String, etag: String) -> Bool {
-    func strip(_ tag: String) -> String {
-        let trimmed = tag.trimmingCharacters(in: .whitespaces)
-        return trimmed.hasPrefix("W/") ? String(trimmed.dropFirst(2)) : trimmed
-    }
-    let target = strip(etag)
-    return header.split(separator: ",").contains { candidate in
-        let tag = strip(String(candidate))
-        return tag == "*" || tag == target
-    }
 }
 
 /// `{"error": "...", "status": N}` 形式のエラーレスポンス。`reason` を渡すと同じボディに

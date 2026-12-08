@@ -55,7 +55,10 @@ private func extraction(_ rows: [CompanyRelationDraft], warnings: [String] = [])
 }
 
 private func customer(_ name: String, position: Int = 0) -> CompanyRelationDraft {
-    CompanyRelationDraft(section: relationSectionMainCustomers, kind: relationKindCustomer, position: position, nameRaw: name)
+    // 取引先は廃止したので、格納の汎用の行には大株主を使う（関数名は旧テストのまま）。
+    CompanyRelationDraft(
+        section: relationSectionMajorShareholders, kind: relationKindMajorShareholder, position: position,
+        nameRaw: name, rank: position + 1)
 }
 
 private func subsidiary(_ name: String) -> CompanyRelationDraft {
@@ -178,12 +181,14 @@ private func rows(_ code: String, _ db: Database) async throws -> [CompanyRelati
             let other = CompanyRelationDraft(
                 section: relationSectionAffiliatedEntities, kind: relationKindOtherRelated, position: 2,
                 nameRaw: "株式会社その他")
+            let retiredCustomer = CompanyRelationDraft(
+                section: "main_customers", kind: relationKindCustomer, position: 3, nameRaw: "株式会社顧客")
             _ = try await runRelationsIngest(
                 db: app.db, listedCodes: ["1111"], limit: nil, directory: directory
             ) { _, _ in
                 extraction([
-                    subsidiary("株式会社子"), pending, affiliate, other,
-                    .status(section: relationSectionMainCustomers, relationSectionStatusOmitted),
+                    subsidiary("株式会社子"), pending, affiliate, other, retiredCustomer,
+                    .status(section: relationSectionMajorShareholders, relationSectionStatusOmitted),
                 ])
             }
             let stored = try await rows("1111", app.db)
@@ -198,7 +203,7 @@ private func rows(_ code: String, _ db: Database) async throws -> [CompanyRelati
             _ = try await runRelationsIngest(
                 db: app.db, listedCodes: ["1111"], limit: nil, directory: directory
             ) { _, _ in
-                extraction([.status(section: relationSectionMainCustomers, relationSectionStatusOmitted)])
+                extraction([.status(section: relationSectionMajorShareholders, relationSectionStatusOmitted)])
             }
             let row = try #require(try await rows("1111", app.db).first)
             #expect(row.kind == relationKindNone)

@@ -61,7 +61,6 @@ struct AnalysisView: View {
                     ManagementEfficiencySection(code: code, years: years, currency: currency, ratioName: ratioName)
                     CashAllocationSection(years: years, currency: currency)
                     ProductivitySection(years: years, currency: currency)
-                    RelationsCard(code: code)
                     MajorShareholdersCard(code: code)
                 }
                 .padding(Theme.cardContentInset)
@@ -71,7 +70,6 @@ struct AnalysisView: View {
                         PerformanceSection(years: years, currency: currency)
                         BreakdownSections(model: breakdown)
                         ProductivitySection(years: years, currency: currency)
-                        RelationsCard(code: code)
                         MajorShareholdersCard(code: code)
                     }
                     VStack(spacing: Theme.cardContentInset) {
@@ -133,7 +131,6 @@ struct AnalysisView: View {
                                 return sales / Double(employees)
                             },
                         ])
-                    RelationsCard(code: code)
                     MajorShareholdersCard(code: code)
                 }
                 .padding(Theme.cardContentInset)

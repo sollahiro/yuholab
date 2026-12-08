@@ -169,19 +169,16 @@ struct CompanyRelationsResponse: Codable {
 }
 
 struct CompanyRelationItem: Codable, Hashable {
-    /// `customer` / `supplier` / `group` / `major_shareholder` / `major_shareholder_of`。
+    /// `major_shareholder` / `major_shareholder_of`。
     var type: String
     /// 上場企業に名寄せできたときだけ値がある。
     var company: RelationCompany?
     var nameRaw: String
-    /// 円。仕入先（相手の売上のうち自社向け）。
-    var amountYen: Double?
     var majorShareholder: RelationMajorShareholder?
 
     enum CodingKeys: String, CodingKey {
         case type, company
         case nameRaw = "name_raw"
-        case amountYen = "amount_yen"
         case majorShareholder = "major_shareholder"
     }
 }

@@ -90,6 +90,8 @@ func serveStoredRelations(
     guard isValidRelationsCompanyCode(code) else {
         return .badRequest("銘柄コードが不正です: \(code)")
     }
+    // 廃止した type（取引先）だけの要求は、未格納と同じ 404。
+    if relationTypesAreAllRetired(typeQuery) { return .notFound }
     let types: Set<CompanyRelationQueryType>
     switch parseCompanyRelationTypes(typeQuery) {
     case .success(let parsed): types = parsed
@@ -122,7 +124,7 @@ func serveStoredRelations(
     }
 }
 
-/// 自社の行と逆引きの行を読む。逆引きは他社の行のうち `related_code = code` の顧客・大株主。
+/// 自社の行と逆引きの行を読む。逆引きは他社の行のうち `related_code = code` の大株主。
 func loadRelationRows(code: String, db: Database) async throws -> (own: [RelationServeRow], reverse: [RelationServeRow]) {
     let own = try await CompanyRelation.query(on: db)
         .filter(\.$code == code)
@@ -141,9 +143,7 @@ func loadRelationRows(code: String, db: Database) async throws -> (own: [Relatio
 }
 
 /// 逆引きに使う相手側の `kind`。
-let reverseRelationKinds = [
-    relationKindCustomer, relationKindMajorShareholder,
-]
+let reverseRelationKinds = [relationKindMajorShareholder]
 
 /// 応答に出す上場企業コード → 社名（マスタ）。
 func relationCompanyNames(own: [RelationServeRow], reverse: [RelationServeRow]) async -> [String: String] {
@@ -184,27 +184,6 @@ func buildCompanyRelationsResponse(
 
     var items: [CompanyRelationItem] = []
 
-    if types.contains(.customer) {
-        for row in servableOwn where row.kind == relationKindCustomer {
-            items.append(
-                CompanyRelationItem(
-                    type: relationTypeCustomer, kind: row.kind, company: ref(row.relatedCode),
-                    nameRaw: row.nameRaw, reasons: ownReasons(row), amountYen: row.amountYen,
-                    segmentLabel: row.segmentLabel, evidence: evidence(row)))
-        }
-    }
-    if types.contains(.supplier) {
-        // 相手が自社と自社の子会社を両方顧客欄に載せていても、相手 1 社 1 件にまとめる（金額の大きい行を残す）。
-        let suppliers = servableReverse.filter { $0.kind == relationKindCustomer }
-            .sorted { ($0.amountYen ?? -1, $1.code) > ($1.amountYen ?? -1, $0.code) }
-        items.append(
-            contentsOf: mergedByCounterparty(suppliers, reasons: reverseReasons) { row, reasons in
-                CompanyRelationItem(
-                    type: relationTypeSupplier, kind: relationTypeSupplier, company: ref(row.code),
-                    nameRaw: companyName(row.code) ?? row.code, reasons: reasons,
-                    amountYen: row.amountYen, segmentLabel: row.segmentLabel, evidence: evidence(row))
-            })
-    }
     if types.contains(.majorShareholder) {
         let holders = servableOwn.filter { $0.kind == relationKindMajorShareholder }
             .sorted { ($0.rank ?? Int.max, $0.position) < ($1.rank ?? Int.max, $1.position) }
@@ -295,7 +274,6 @@ func omittedRelationTypes(own: [RelationServeRow], types: Set<CompanyRelationQue
     {
         let type: (String, Bool)?
         switch row.section {
-        case relationSectionMainCustomers: type = (relationTypeCustomer, types.contains(.customer))
         case relationSectionMajorShareholders:
             type = (relationTypeMajorShareholder, types.contains(.majorShareholder))
         default: type = nil
