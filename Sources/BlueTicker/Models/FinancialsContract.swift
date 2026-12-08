@@ -742,26 +742,6 @@ extension FinancialsResponse {
         return result
     }
 
-    /// 指定 docID の年度エントリの売上高（円）。`years[].sales` は `unit`（百万円）建てのため円へ変換。
-    public func salesForDoc(_ docID: String) -> Double? {
-        years.first { $0.docId == docID }?.sales.map { $0 * Financial.millionYen }
-    }
-
-    /// 当該 docID の年次エントリがあるか（売上の有無は問わない）。
-    public func hasDoc(_ docID: String) -> Bool {
-        years.contains { $0.docId == docID }
-    }
-
-    /// 指定 docID の従業員数（全社合計・人）。`years[].employees` は `Int?` のため `Double` へ変換。
-    public func employeesForDoc(_ docID: String) -> Double? {
-        years.first { $0.docId == docID }?.employees.map(Double.init)
-    }
-
-    /// 指定 docID の研究開発費（円、連結・全社合計）。`years[].rd` は百万円建てのため円へ変換。
-    public func rdForDoc(_ docID: String) -> Double? {
-        years.first { $0.docId == docID }?.rd.map { $0 * Financial.millionYen }
-    }
-
     /// 有価証券報告書未提出等、計算対象外だった企業のプレースホルダ（`years` 空）。
     /// public: 財務取り込み ingest（BltServerCore）が `.notApplicable` 判定時にこの行を保存し、
     /// 次回 ingest で highWater 一致のまま無駄な再計算を繰り返さないようにするために使う

@@ -29,11 +29,6 @@ enum BreakdownFinancialsResolver {
         StatementFinancialsResolver.resolve(xbrlDir: xbrlDir)?.sales
     }
 
-    /// product_service 軸の売上分母。`breakdownBusinessSalesDenominatorItem` の値だけ。
-    static func breakdownBusinessSalesDenominator(xbrlDir: URL) -> Double? {
-        breakdownBusinessSalesDenominatorItem(xbrlDir: xbrlDir).value
-    }
-
     /// product_service 軸の分母と由来タグ。収益認識へ swap した表は顧客契約連結（`llm_table_subtotal`）。
     /// 三菱商事: セグメント表が顧客契約ベース。PL「収益」はその他源泉込みで Summary とは分母が違う。
     /// 報告セグメント表のままなら Summary sales（`income_statement.sales`）。無ければ顧客契約、

@@ -221,13 +221,6 @@ enum CompanyRelationsExtractor {
         return blocks.keys.sorted().first { $0.hasPrefix("CurrentYear") }.flatMap { blocks[$0] }
     }
 
-    /// 提出日時点の TextBlock（関係会社の状況・親会社等の情報）。無ければ当期・最初の context。
-    static func filingDateBlock(_ blocks: [String: String]) -> String? {
-        if let html = blocks["FilingDateInstant"] { return html }
-        if let html = currentPeriodBlock(blocks) { return html }
-        return blocks.keys.sorted().first.flatMap { blocks[$0] }
-    }
-
     /// 指定条件に一致するテキスト fact を {tag: {contextRef: text}} で集める（訂正 overlay 込み。
     /// `Row{N}Member` / `No{N}MajorShareholdersMember` の表は訂正にその表があれば行ごと置換）。
     static func textFactsByContext(
@@ -444,15 +437,6 @@ enum CompanyRelationsExtractor {
     }
 
     private static let numberPattern = try! NSRegularExpression(pattern: #"[0-9]+(?:\.[0-9]+)?"#)
-
-    /// セルの最初の数値（「100.0 (25.0)」→ 100.0。「―」は nil）。
-    static func firstNumber(_ text: String) -> Double? {
-        let t = text.precomposedStringWithCompatibilityMapping.replacingOccurrences(of: ",", with: "")
-        let ns = t as NSString
-        guard let m = numberPattern.firstMatch(in: t, range: NSRange(location: 0, length: ns.length))
-        else { return nil }
-        return Double(ns.substring(with: m.range))
-    }
 
     private static func isCurrentPeriodHeading(_ text: String) -> Bool {
         let t = compactCell(text)

@@ -218,10 +218,6 @@ public func overlayKeyedFacts<Value>(
     return result
 }
 
-func overlayXbrlFactIndex(base: XbrlFactIndex, overlay: XbrlFactIndex) -> XbrlFactIndex {
-    overlayKeyedFacts(base: base, overlay: overlay)
-}
-
 /// EDINET 日次一覧 / 年次インデックスの dict から選定用の書類メタを作る。
 func xbrlSourceDocument(fromEdinetFields doc: [String: Any]) -> XbrlSourceDocument? {
     guard let docID = nonEmptyField(doc["docID"]) else { return nil }

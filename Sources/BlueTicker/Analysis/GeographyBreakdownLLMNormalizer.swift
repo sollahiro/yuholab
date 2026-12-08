@@ -688,19 +688,6 @@ enum GeographyBreakdownLLMNormalizer {
         return map
     }
 
-    static func reviewPeriodColumns(
-        _ table: RevenueRecognitionCandidates.ParsedTable
-    ) -> [[String: Any]] {
-        reviewPeriodColumnValues(table).map { column in
-            [
-                "key": column.key,
-                "header": column.header,
-                "prior_only": column.priorOnly,
-                "amounts": column.amounts,
-            ]
-        }
-    }
-
     static func reviewPeriodColumnValues(
         _ table: RevenueRecognitionCandidates.ParsedTable
     ) -> [GeographyReviewPeriodColumn] {

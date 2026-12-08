@@ -59,7 +59,6 @@ enum SegmentInfoLLMNormalizer {
     /// 旧: 地域のみの報告セグメントを business に載せるときの warning。
     /// 現行: その形は `not_applicable` / `geography_only`。公開経路には使わない。
     static let warningGeographyTaken = "segment_info_geography_only_taken"
-    static let warningSingleSegment = "segment_info_single_segment_disclosed"
 
     /// 分母整合性チェックの許容範囲。他の LLM 正規化器と同じ許容幅を使う。
     private static let denominatorTolerance = 0.90...1.10

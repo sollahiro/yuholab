@@ -51,8 +51,6 @@ public let relationSectionStatusNoTable = "no_table"
 public let relationSectionStatusNotFound = "not_found"
 /// 構造化タグが無い（大株主・政策保有株式）。
 public let relationSectionStatusNoTags = "no_tags"
-/// 政策保有株式の上場銘柄数が 1 以上なのに銘柄名タグが無い（HTML 表だけ。Jev 列選択の候補）。
-public let relationSectionStatusUntaggedTable = "untagged_table"
 
 // MARK: - decided_by
 
@@ -62,8 +60,6 @@ public let relationDecidedByJev = "jev"
 // MARK: - holder（政策保有株式の保有主体）
 
 public let relationHolderReportingCompany = "reporting_company"
-public let relationHolderLargestHoldingCompany = "largest_holding_company"
-public let relationHolderSecondLargestHoldingCompany = "second_largest_holding_company"
 
 // MARK: - resolution（名前解決。すべて決定論）
 

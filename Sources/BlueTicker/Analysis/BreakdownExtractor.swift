@@ -162,9 +162,6 @@ enum BreakdownExtractor {
 
     // MARK: - 公開 API
 
-    /// filing コマンド・REST API の sections で使う特殊セクション名（XBRLSectionDef 非経由）。
-    static let specialSectionKeys = ["segments", "geography", "revenue_recognition"]
-
     /// 収益認識関係注記の見出し文字列。`extractRevenueRecognitionInfo` の dedicatedHeading と
     /// `specialSectionTitles` の双方、および `BusinessBreakdownResolver` の見出し判定
     /// （swap 済み segments かどうかの振り分け）が同じ文字列を参照する単一の真実源。
@@ -387,40 +384,6 @@ enum BreakdownExtractor {
             result.rowLabelsByTag = StatementNotesResolver.segmentNoteRowLabels(xbrlDir: xbrlDir)
         }
         return result
-    }
-
-    /// 製品・サービス軸用。報告セグメント facts は載せない。表が無ければ空。
-    static func extractProductServiceInfo(xbrlDir: URL) -> ExtractedBreakdown {
-        let dedicatedProduct = extractFromTextBlocks(
-            xbrlDir: xbrlDir,
-            dedicatedTags: Xbrl.productOrServiceTextBlockTags,
-            mixedTags: [],
-            dedicatedHeading: productOrServiceHeading,
-            mixedKeywords: []
-        ).filter { !isPriorOnlyProductOrServiceTable($0) }
-        if !dedicatedProduct.isEmpty {
-            return ExtractedBreakdown(method: "html_table", tables: dedicatedProduct, facts: [])
-        }
-        let relatedInfoProduct = extractFromTextBlocks(
-            xbrlDir: xbrlDir,
-            dedicatedTags: [],
-            mixedTags: Xbrl.businessSegmentTextBlockTags.union(Xbrl.businessSegmentMixedTextBlockTags),
-            dedicatedHeading: productOrServiceHeading,
-            mixedKeywords: productOrServiceRelatedInfoHeadingKeywords,
-            mixedHeadingLikeOnly: true
-        ).filter { !isPriorOnlyProductOrServiceTable($0) }
-        if !relatedInfoProduct.isEmpty {
-            return ExtractedBreakdown(method: "html_table", tables: relatedInfoProduct, facts: [])
-        }
-        let revenueRecognition = extractRevenueRecognitionInfo(xbrlDir: xbrlDir)
-        if revenueRecognition.method == "html_table",
-            !isRevenueTypeOnlyDecomposition(revenueRecognition.tables),
-            !tablesLookLikeContractBalanceStub(revenueRecognition.tables)
-        {
-            return ExtractedBreakdown(
-                method: "html_table", tables: revenueRecognition.tables, facts: [])
-        }
-        return ExtractedBreakdown(method: "not_found", tables: [], facts: [])
     }
 
     static let productOrServiceRelatedInfoHeadingKeywords: [String] = [
@@ -692,33 +655,6 @@ enum BreakdownExtractor {
                 else { continue }
                 return trimmed
             }
-            }
-        }
-        return nil
-    }
-
-    /// 製品・サービス別情報の TextBlock が「単一の製品・事業のため（90％超のため）記載を省略」だけのときの本文。
-    /// 表のあるブロック・「セグメント情報に同様の情報を開示」型は返さない。専用タグは見ない。
-    /// 報告セグメントが地域のときの product_service `geography_only` に使う（6254 S100YG4U / 6592 S100XUAX）。
-    static func productServiceOmissionText(xbrlDir: URL) -> String? {
-        let concentration = singleSegmentConcentrationMarkers + ["単一事業"]
-        for root in XBRLUtils.xbrlSearchRoots(in: xbrlDir) {
-            for file in XBRLUtils.findXbrlFiles(in: root) {
-                guard let data = try? Data(contentsOf: file) else { continue }
-                let collector = TextBlockSAXCollector(targetTags: Xbrl.productOrServiceTextBlockTags)
-                let parser = XMLParser(data: data)
-                parser.delegate = collector
-                parser.parse()
-                for block in collector.blocks where !block.content.contains("<table") {
-                    let text = (try? SwiftSoup.parse(block.content))
-                        .map { bs4Text($0, strip: true) } ?? block.content
-                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard trimmed.contains(singleSegmentDisclosureMarker),
-                          !singleSegmentDisclosureExclusionMarkers.contains(where: trimmed.contains),
-                          concentration.contains(where: trimmed.contains)
-                    else { continue }
-                    return trimmed
-                }
             }
         }
         return nil
