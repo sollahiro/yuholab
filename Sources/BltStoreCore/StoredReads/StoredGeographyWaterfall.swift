@@ -54,5 +54,3 @@ private func loadGeographyMissingYears(
 let geographyLatestStatusOk = "ok"
 /// 最新期の地域別が「セグメント情報に同じ」として省略されている（`same_as: segment`）。404 の reason にも同じ値を使う。
 let geographyLatestStatusSameAsSegment = "same_as_segment"
-/// 最新期の地域別が未取得（行が無い・公開できない）。省略（`domestic_dominant_90pct` など）以外の 404。
-let geographyLatestStatusUnavailable = "unavailable"

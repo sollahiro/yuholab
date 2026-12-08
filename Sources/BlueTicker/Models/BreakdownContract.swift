@@ -161,9 +161,6 @@ public let segmentCellCapitalExpenditures = capexFlowMetricCapitalExpenditures
 public let segmentCellNoncurrentAssetAdditions = capexFlowMetricNoncurrentAssetAdditions
 public let breakdownRowSegmentKeyKey = "segment_key"
 public let breakdownRowPrefixKey = "prefix"
-public let breakdownMetricCellBasisXbrlFacts = breakdownSourceXbrlFacts
-public let breakdownMetricCellBasisHtmlTable = "html_table"
-public let breakdownMetricCellBasisProse = breakdownSourceCapexProse
 public let breakdownMetricCellBasisExplicitZero = "explicit_zero"
 public let breakdownRowKindDifference = "difference"
 public let segmentWaterfallMetricExternalSales = segmentCellExternalSales
@@ -211,7 +208,6 @@ public let segmentTransitionMatchedLabelAndValue = "label_and_value"
 public let segmentTransitionMatchedPluralOnly = "plural_only"
 /// 識別名が大文字小文字だけ違う（同じ会社・同じ種類）。
 public let segmentTransitionMatchedCaseOnly = "case_only"
-public let segmentTransitionMatchedPriorYear = "prior_year"
 public let segmentTransitionMatchedUnmatched = "unmatched"
 /// 公開ウォーターフォールのつなぎ。同じキーの継続は connect。キーが変わった決定論 connect は rename。
 public let segmentWaterfallDecisionRename = "rename"
@@ -369,10 +365,7 @@ public let goodwillBreakdownCacheVersion = "breakdown-goodwill-v3"
 public let segmentAssetsBreakdownCacheVersion = "breakdown-segment-assets-v4"
 public let goodwillAmortizationBreakdownCacheVersion = "breakdown-goodwill-amortization-v3"
 public let equityMethodInvestmentsBreakdownCacheVersion = "breakdown-equity-method-investments-v3"
-/// 旧 4 軸の最終スタンプ。公開軸ではなくなったため上げない。配信は止める。
-public let capitalExpendituresBreakdownCacheVersion = "breakdown-capital-expenditures-v3"
 public let capitalExpendituresOverviewBreakdownCacheVersion = "breakdown-capital-expenditures-overview-v3"
-public let noncurrentAssetAdditionsBreakdownCacheVersion = "breakdown-noncurrent-asset-additions-v3"
 /// 設備投資マトリクス。破壊的な新軸のため v1 から。
 public let capexBreakdownCacheVersion = "breakdown-capex-v1"
 /// 有利子負債。新軸のため v1 から。
@@ -557,12 +550,8 @@ public let employeesBreakdownMinServableVersion = 1
 public let researchAndDevelopmentBreakdownMinServableVersion = 1
 /// v3 未満の amount 専用行は配信しない（再 ingest まで 404）。
 public let goodwillBreakdownMinServableVersion = 3
-public let segmentAssetsBreakdownMinServableVersion = 1
 public let goodwillAmortizationBreakdownMinServableVersion = 1
 public let equityMethodInvestmentsBreakdownMinServableVersion = 1
-public let capitalExpendituresBreakdownMinServableVersion = 1
-public let capitalExpendituresOverviewBreakdownMinServableVersion = 1
-public let noncurrentAssetAdditionsBreakdownMinServableVersion = 1
 public let capexBreakdownMinServableVersion = 1
 public let interestBearingDebtBreakdownMinServableVersion = 1
 public let propertyPlantEquipmentBreakdownMinServableVersion = 1

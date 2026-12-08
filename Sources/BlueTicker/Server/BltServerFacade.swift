@@ -375,43 +375,6 @@ public extension BltServerContext {
         await edinetClient.cachedXbrlDocIDs()
     }
 
-    /// 財務諸表注記取り込み: 書類1件分の `borrowings_schedule` note_type を解決する。ロジックは
-    /// `StatementNotesResolver.resolveBorrowingsSchedule`（＝`BorrowingsSchedule.extractRows`、
-    /// `IBDExtractor` が使う `extract` と表探索ロジックを共有）に委譲する。
-    func resolveBorrowingsScheduleNote(docID: String, correctionDocIDs: [String] = [])
-        async -> StatementNoteResolveResult
-    {
-        guard let xbrlDir = await downloadAnnualFilingXbrl(
-            docID: docID, correctionDocIDs: correctionDocIDs
-        ) else { return .failed }
-        return statementNoteByRecordingOverlayRegressions(
-            StatementNotesResolver.resolveBorrowingsSchedule(xbrlDir: xbrlDir), xbrlDir: xbrlDir)
-    }
-
-    /// 財務諸表注記取り込み: 書類1件分の `lease_liabilities` note_type を解決する。
-    /// 連結 BS タグまたは IFRS リース注記 TextBlock（`IFRSLease`）から決定論で抽出する。
-    func resolveLeaseLiabilitiesNote(docID: String, correctionDocIDs: [String] = [])
-        async -> StatementNoteResolveResult
-    {
-        guard let xbrlDir = await downloadAnnualFilingXbrl(
-            docID: docID, correctionDocIDs: correctionDocIDs
-        ) else { return .failed }
-        return statementNoteByRecordingOverlayRegressions(
-            StatementNotesResolver.resolveLeaseLiabilities(xbrlDir: xbrlDir), xbrlDir: xbrlDir)
-    }
-
-    /// 財務諸表注記取り込み: 書類1件分の `sga_expense_breakdown` note_type を解決する。
-    /// 連結損益計算書関係注記の構造化 `*SGA` / IFRS 販管費費目タグから決定論で抽出する。
-    func resolveSgaExpenseBreakdownNote(docID: String, correctionDocIDs: [String] = [])
-        async -> StatementNoteResolveResult
-    {
-        guard let xbrlDir = await downloadAnnualFilingXbrl(
-            docID: docID, correctionDocIDs: correctionDocIDs
-        ) else { return .failed }
-        return statementNoteByRecordingOverlayRegressions(
-            StatementNotesResolver.resolveSgaExpenseBreakdown(xbrlDir: xbrlDir), xbrlDir: xbrlDir)
-    }
-
     /// 財務諸表注記取り込み: 書類1件分の `per_share_information` note_type を解決する。ロジックは
     /// `StatementNotesResolver.resolvePerShareInformation` に委譲する（「業績等の概要」の
     /// 離散数値タグから決定論で抽出、LLM 不要）。財務取り込み の単一値（EPSのみ）passthrough を
@@ -1203,22 +1166,6 @@ private func breakdownSnapshotPayload(from s: BreakdownSnapshot) -> BreakdownSna
         },
         sourceKind: s.sourceKind, needsReview: s.needsReview, warnings: s.warnings,
         sameAs: s.sameAs, disclosureBasis: s.disclosureBasis, employeesJoin: s.employeesJoin)
-}
-
-/// LLM が空行・取り違え表で NR にしたときだけ第二パス対象。xbrl_facts（8316 の距離など）は見ない。
-private func shouldReviewLLMNeedsReview(
-    _ snapshot: BreakdownSnapshot, source: BusinessBreakdownSource
-) -> Bool {
-    guard source == .segmentInfoLLM || source == .revenueRecognitionLLM else { return false }
-    guard snapshot.needsReview else { return false }
-    if !BusinessBreakdownResolver.hasUsableSegmentRows(snapshot) { return true }
-    let wrongTable = [
-        SegmentInfoPublishGuards.warningGeographyWhileProductExists,
-        SegmentInfoPublishGuards.warningPriorPeriodColumn,
-        SegmentInfoPublishGuards.warningMetricRowLabels,
-        SegmentInfoPublishGuards.warningNumericOrCodeLabels,
-    ]
-    return snapshot.warnings.contains(where: { wrongTable.contains($0) })
 }
 
 extension BltServerContext {

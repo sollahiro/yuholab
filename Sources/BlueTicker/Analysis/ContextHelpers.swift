@@ -38,11 +38,6 @@ enum ContextHelpers {
             && ctx.contains("_NonConsolidated")
     }
 
-    /// セグメント修飾のない完全一致コンテキストかどうか。
-    static func isPureContext(_ ctx: String, patterns: [String]) -> Bool {
-        patterns.contains(ctx)
-    }
-
     /// 個別財務諸表のセグメント修飾なしコンテキストかどうか。
     static func isPureNonConsolidatedContext(_ ctx: String, patterns: [String]) -> Bool {
         patterns.contains(where: {

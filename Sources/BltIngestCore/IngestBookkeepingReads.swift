@@ -53,13 +53,6 @@ func sqlDecodeCount(_ row: SQLRow, column: String = "n") throws -> Int {
     return try row.decode(column: column, as: Int.self)
 }
 
-func listingFields(from doc: EdinetDocumentListing) -> DocumentListingFields {
-    DocumentListingFields(
-        id: doc.id, edinetCode: doc.edinetCode, secCode: doc.secCode,
-        docTypeCode: doc.docTypeCode, ordinanceCode: doc.ordinanceCode,
-        submitDateTime: doc.submitDateTime, periodEnd: doc.periodEnd)
-}
-
 func isAnnualReportDisclosure(_ doc: DocumentListingFields) -> Bool {
     doc.docTypeCode == Api.docTypeAnnualReport
         && Api.isCompanyDisclosureOrdinance(doc.ordinanceCode)
