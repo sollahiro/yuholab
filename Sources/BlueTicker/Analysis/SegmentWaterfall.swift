@@ -954,7 +954,6 @@ public enum SegmentWaterfall {
         switch metric {
         case segmentWaterfallMetricExternalSales: return row.externalSales
         case segmentWaterfallMetricProfit: return row.profitCell
-        case segmentWaterfallMetricSegmentAssets: return row.segmentAssetsCell
         case segmentWaterfallMetricCapitalExpenditures: return row.capitalExpenditures
         case segmentWaterfallMetricNoncurrentAssetAdditions: return row.noncurrentAssetAdditions
         default: return nil

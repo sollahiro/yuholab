@@ -745,7 +745,7 @@ public extension BltServerContext {
                                         audit: result.audit.map(llmBreakdownAuditPayload(from:))))
     }
 
-    /// segment-v3: 売上・利益・資産・CE・NAA を member 和集合の1行に載せ、Overview は別ブロック。
+    /// segment-v3: 売上・利益・CE・NAA を member 和集合の1行に載せ、Overview は別ブロック。
     fileprivate func segmentPayloadWithMetricCells(
         _ payload: BreakdownSnapshotPayload, docID: String, xbrlDir: URL
     ) async -> BreakdownSnapshotPayload {
@@ -769,10 +769,6 @@ public extension BltServerContext {
                 guard let tag = naaItem.tag, value != 0 else { return nil }
                 return (value, tag)
             }
-        var assets = BreakdownNormalizer.normalizeSegmentAssets(
-            facts: cached.facts, labelsByTag: cached.labelsByTag, memberParents: memberParents)
-        assets = BreakdownNormalizer.enrichSegmentAssetsWithDifferenceTable(
-            snapshot: assets, xbrlDir: xbrlDir)
         var capitalExpenditures = BreakdownNormalizer.normalizeCapitalExpenditures(
             facts: cached.facts, labelsByTag: cached.labelsByTag, memberParents: memberParents)
         capitalExpenditures = CapexNormalizer.withCompanyTotalDenominator(
@@ -816,8 +812,6 @@ public extension BltServerContext {
                     value: value, basis: breakdownSourceXbrlFacts, source: tag)
             }
         let overview = SegmentV3.pickOverview(html: overviewHTML, facts: overviewFacts)
-        let equityMethod = BreakdownNormalizer.normalizeEquityMethodInvestments(
-            facts: cached.facts, labelsByTag: cached.labelsByTag)
         // 「外部顧客への売上高」と「その他の収益を含む計」が両方あるときは、連結売上高に一致する計を採る。
         let externalResolution = SegmentExternalSales.resolve(
             facts: cached.facts,
@@ -835,9 +829,9 @@ public extension BltServerContext {
             if memberPrefixes[member] == nil { memberPrefixes[member] = prefix }
         }
         var assembled = SegmentV3.assemble(
-            segment: payload, assets: assets, capitalExpenditures: capitalExpenditures,
+            segment: payload, capitalExpenditures: capitalExpenditures,
             noncurrentAssetAdditions: noncurrent, overview: overview,
-            overviewTotal: overviewTotal, equityMethod: equityMethod, external: external,
+            overviewTotal: overviewTotal, external: external,
             externalSalesBasis: externalResolution?.salesBasis,
             priorYearExternal: externalResolution?.salesBasis == segmentSalesBasisExternal
                 ? SegmentExternalSales.priorYear(
@@ -1066,119 +1060,6 @@ public extension BltServerContext {
 }
 
 private extension BltServerContext {
-    /// 報告セグメント別の決定論指標を共通の XBRL fact 経路で解決する。
-    func resolveSegmentMetricBreakdown(docID: String, axis: String, correctionDocIDs: [String] = []) async -> BreakdownResolveResult {
-        guard let xbrlDir = await downloadAnnualFilingXbrl(
-            docID: docID, correctionDocIDs: correctionDocIDs
-        ) else { return .failed }
-        let cached = await businessSegmentDimensionCache.load(docID: docID, xbrlDir: xbrlDir)
-        let snapshot: BreakdownSnapshot?
-        switch axis {
-        case breakdownAxisEquityMethodInvestments:
-            snapshot = BreakdownNormalizer.normalizeEquityMethodInvestments(
-                facts: cached.facts, labelsByTag: cached.labelsByTag)
-        default:
-            snapshot = nil
-        }
-        guard let snapshot else {
-            return .notApplicable(reason: breakdownNotApplicableNotFound)
-        }
-        let extracted = ExtractedBreakdown(method: "xbrl_facts", tables: [], facts: cached.facts)
-        let hash = breakdownContentHash(extracted: extracted, consolidatedSales: snapshot.denominator)
-        return breakdownByRecordingOverlayRegressions(
-            .resolved(
-                payload: breakdownSnapshotPayload(from: snapshot), source: breakdownSourceXbrlFacts,
-                contentHash: hash, audit: nil),
-            xbrlDir: xbrlDir)
-    }
-
-    /// 設備投資マトリクス。旧 4 軸を 1 軸にまとめる。Jev は Role だけ、円はコード。
-    func resolveCapexBreakdownImpl(docID: String, correctionDocIDs: [String] = []) async -> BreakdownResolveResult {
-        guard let xbrlDir = await downloadAnnualFilingXbrl(
-            docID: docID, correctionDocIDs: correctionDocIDs
-        ) else { return .failed }
-        let cached = await businessSegmentDimensionCache.load(docID: docID, xbrlDir: xbrlDir)
-        let memberParents = XBRLUtils.operatingSegmentMemberParents(in: xbrlDir)
-        let cePresent = CapexNormalizer.filingHasCurrentTags(
-            in: xbrlDir, tags: Xbrl.segmentCapitalExpenditureTags)
-        let naaPresent = CapexNormalizer.filingHasCurrentTags(
-            in: xbrlDir, tags: Xbrl.segmentNoncurrentAssetAdditionTags)
-        let allTags = XBRLUtils.collectAllNumericElements(in: xbrlDir, nilAsZero: false)
-        let durationFS = fieldSetFromDuration(allTags)
-        let flowTags = cePresent
-            ? Xbrl.segmentCapitalExpenditureTags : Xbrl.segmentNoncurrentAssetAdditionTags
-        let flowItem = resolveItem(durationFS, tags: flowTags)
-        let flowTotal: (value: Double, tag: String)? =
-            flowItem.current.flatMap { value in
-                guard let tag = flowItem.tag, value > 0 else { return nil }
-                return (value, tag)
-            }
-        let overviewItem = BreakdownFinancialsResolver.breakdownCanonicalCapexOverviewItem(
-            xbrlDir: xbrlDir)
-        let overviewTotal: (value: Double, tag: String)? =
-            overviewItem.value.flatMap { value in
-                guard let tag = overviewItem.tag, value > 0 else { return nil }
-                return (value, tag)
-            }
-        var overviewHTML: BreakdownSnapshot?
-        if case .resolved(let note, _, _) =
-            StatementNotesResolver.resolveCapitalExpendituresOverview(xbrlDir: xbrlDir),
-            let segments = note.capexSegments
-        {
-            overviewHTML = BreakdownNormalizer.normalizeCapitalExpendituresOverview(
-                segments: segments)
-        }
-        var assets = BreakdownNormalizer.normalizeSegmentAssets(
-            facts: cached.facts, labelsByTag: cached.labelsByTag, memberParents: memberParents)
-        assets = BreakdownNormalizer.enrichSegmentAssetsWithDifferenceTable(
-            snapshot: assets, xbrlDir: xbrlDir)
-        var overviewFacts = BreakdownNormalizer.normalizeCapitalExpendituresOverview(
-            facts: cached.facts, labelsByTag: cached.labelsByTag, memberParents: memberParents)
-        var overviewRowAudit: SegmentNoteJevAuditPayload?
-        if let snapshot = overviewFacts {
-            let filled = await CapexOverviewUntaggedRowFill.fill(
-                snapshot: snapshot, facts: cached.facts, xbrlDir: xbrlDir,
-                decider: capexOverviewRowDecider, docID: docID)
-            overviewFacts = filled.snapshot
-            overviewRowAudit = filled.audit
-        }
-
-        let payload = CapexNormalizer.normalize(
-            facts: cached.facts, labelsByTag: cached.labelsByTag, memberParents: memberParents,
-            capitalExpendituresPresent: cePresent, noncurrentAssetAdditionsPresent: naaPresent,
-            overviewHTML: overviewHTML, overviewCompanyTotal: overviewTotal,
-            flowCompanyTotal: flowTotal, prebuiltAssets: assets,
-            prebuiltOverviewFacts: overviewFacts)
-
-        let filled = await fillCapexProse(
-            payload: payload, xbrlDir: xbrlDir, docID: docID)
-        switch filled {
-        case .failed:
-            return .failed
-        case .notFound:
-            return .notApplicable(reason: breakdownNotApplicableNotFound)
-        case .resolved(let result):
-            var extracted = ExtractedBreakdown(
-                method: result.source, tables: [], facts: cached.facts)
-            if let html = SegmentAssetsDifferenceTable.differenceTextBlockHtml(in: xbrlDir) {
-                extracted.tables = [
-                    BreakdownTable(
-                        heading: SegmentAssetsDifferenceTable.textBlockTag, markdown: html,
-                        period: "当期", unitCaption: nil),
-                ]
-            }
-            let hash = breakdownContentHash(
-                extracted: extracted, consolidatedSales: result.payload.segmentAssets?.denominator
-                    ?? result.payload.flow?.denominator
-                    ?? result.payload.capitalExpendituresOverview?.denominator)
-            return breakdownByRecordingOverlayRegressions(
-                .resolved(
-                    payload: result.payload, source: result.source, contentHash: hash,
-                    audit: result.audit ?? overviewRowAudit.map { .segmentNoteJev($0) }),
-                xbrlDir: xbrlDir)
-        }
-    }
-
     /// 本文総額と remainder / exclusion。タグが無い書類で応答が無いときは行を作らず failed。
     /// 決定論のマトリクスがあるときは、Overview 本文の応答無しで既存セルを捨てない。
     internal func fillCapexProse(
@@ -1231,7 +1112,7 @@ private extension BltServerContext {
         else { return (payload, nil) }
         var current = payload
         var audit: LLMBreakdownAuditPayload?
-        for cell in [CapexProseCell.segmentAssets, .flow, .overview] {
+        for cell in [CapexProseCell.flow, .overview] {
             let remainder = await CapexProseTotalDecision.fillShortfall(
                 payload: current, cell: cell, plainText: text, docID: docID, decider: decider)
             if remainder.audit != nil {
@@ -1288,17 +1169,6 @@ enum CapexProseFillResult {
 }
 
 public extension BltServerContext {
-    /// 報告セグメント別の持分法会計処理される投資を解決する。
-    func resolveEquityMethodInvestmentsBreakdown(docID: String, correctionDocIDs: [String] = []) async -> BreakdownResolveResult {
-        await resolveSegmentMetricBreakdown(
-            docID: docID, axis: breakdownAxisEquityMethodInvestments, correctionDocIDs: correctionDocIDs)
-    }
-
-    /// 設備投資マトリクス（axis=`capex`）を解決する。
-    func resolveCapexBreakdown(docID: String, correctionDocIDs: [String] = []) async -> BreakdownResolveResult {
-        await resolveCapexBreakdownImpl(docID: docID, correctionDocIDs: correctionDocIDs)
-    }
-
     /// 有利子負債の内訳（axis=`interest_bearing_debt`）を解決する。
     /// XBRL の DEI EDINET コード（`EDINETCodeDEI`）に対応する master の提出者業種。無ければ nil。
     func edinetIndustry(xbrlDir: URL) async -> String? {

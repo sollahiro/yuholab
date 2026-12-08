@@ -2,7 +2,7 @@ import Testing
 
 @testable import BlueTickerCore
 
-/// 親 / 子の行は親を subtotal にし、資産の調整表の行は reconciling にする。
+/// 親 / 子の行は親を subtotal にする。
 struct SegmentRowKindLabelTests {
     private func row(_ label: String, kind: String = "segment") -> BreakdownRow {
         BreakdownRow(
@@ -39,14 +39,6 @@ struct SegmentRowKindLabelTests {
             SegmentInfoLLMNormalizer.demotingParentRowsWithChildren(rows).allSatisfy {
                 $0.rowKind == "segment"
             })
-    }
-
-    @Test func assetReconciliationMembersAreReconciling() {
-        for label in ["全社資産（注）", "その他の調整額", "セグメント間取引消去等", "事業セグメントに配分していない資産"] {
-            let raw = "\(SegmentAssetsDifferenceTable.labelRawPrefix)\(label)"
-            let kind = SegmentMemberKind.classify(localName: raw, label: label)
-            #expect(SegmentMemberKind.rowKind(kind) == "reconciling", "\(label)")
-        }
     }
 
     @Test func aggregateParentSegmentBecomesSubtotal() {

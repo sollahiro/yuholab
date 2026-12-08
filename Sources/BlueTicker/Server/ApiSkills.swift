@@ -29,7 +29,9 @@ import Foundation
 /// v23（2026-12-08）: relations は親会社・子会社・政策保有株式（出資先・被保有）を廃止した（breaking。
 /// `type=group` / `parent` / `subsidiary` / `investee` / `investee_of` は 400、応答の `voting_ratio*` / `investee` を削除）。
 /// v24（2026-12-08）: relations の `major_shareholder` に `category`（株主の区分。追加のみ）を足した。
-public let apiSkillsSchemaVersion = 24
+/// v25（2026-12-08）: segment の行セル `segment_assets` / `equity_method_investments` と payload の分母を廃止し、
+/// `GET /waterfall/segment` の `metric=segment_assets` を 400 にした（breaking。外部売上・利益・設備投資の 3 本に絞る）。
+public let apiSkillsSchemaVersion = 25
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -343,8 +345,8 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 interest_bearing_debt に対応。旧 axis=product_service は廃止（404）。axis=fixed_assets も廃止（404）。
                 segment はセグメント情報の報告セグメント表（segment-v3）。行に segment_key・prefix・
                 segment_basis（business / geographic）が付きます。
-                行のセルは開示があるキーだけ出します: external_sales / profit / segment_assets /
-                capital_expenditures / noncurrent_asset_additions / equity_method_investments。
+                行のセルは開示があるキーだけ出します: external_sales / profit /
+                capital_expenditures / noncurrent_asset_additions。セグメント資産と持分法投資残高は持ちません。
                 各セルは {value, basis, source, decimals?}。value は XBRL の tagged 円そのもので丸めません。
                 行の amount / profit / flow は出しません。旧 axis=capex と flow / flow_metric は廃止（404）。
                 セグメント+調整と連結のずれが丸め幅（0.5×10^(-decimals)×加算行数）以内なら差額行は出さず
@@ -357,7 +359,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 設備投資等の概要は overview ブロック（セグメント行とは別）。
                 年次推移とつなぎは get-segment-waterfall（years[] に prior / line_cut）。
                 開示があるセルだけ、payload にそのセルの分母（denominator / denominator_tag）が付き、行の値が無いところはキーごと省略。
-                旧 axis=equity_method_investments は廃止（404）。
+                旧 axis=equity_method_investments / segment_assets は廃止（404）。
                 90%省略の1行は disclosure_basis=dominant_90pct。報告セグメント以外の事業を重要性が乏しいとして
                 省略している書類は disclosure_basis=other_segments_omitted（開示された 1 つだけを返します）。関連情報の省略は same_as=segment（値は複製しません）。
                 従業員表の区分が合わないときは employees_join=unavailable です。
@@ -476,7 +478,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 restated / successor / split / group / absorbed。restated は同じ区分（同じキーか改称）で中身が組み替えられたもの、
                 absorbed は消えた旧区分を受け入れた区分）。
                 載らない組には帯を引かないでください。帯の太さは移った金額を表しません。
-                metric は external_sales / profit / segment_assets / capital_expenditures /
+                metric は external_sales / profit / capital_expenditures /
                 noncurrent_asset_additions（省略時 external_sales）。
                 key または segment_key を付けるとそのキーの系列（rename でキーが変わった年も含む）。
                 値は tagged 円そのもので丸めません。
@@ -496,7 +498,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                     name: "metric",
                     location: .query,
                     type: .string,
-                    description: "指標（external_sales / profit / segment_assets / capital_expenditures / noncurrent_asset_additions。省略時 external_sales）",
+                    description: "指標（external_sales / profit / capital_expenditures / noncurrent_asset_additions。省略時 external_sales）",
                     required: false,
                     defaultValue: .string(segmentWaterfallMetricExternalSales)
                 ),

@@ -64,10 +64,8 @@ public let goodwillCellStatusDisclosed = "disclosed"
 /// goodwill 軸のセル分母の状態。注記が「該当事項なし」等と書く（分母 0 は合計 0 の意味）。
 public let goodwillCellStatusNoneDisclosed = "none_disclosed"
 /// 旧公開軸。報告セグメント別の持分法会計処理される投資（2026-08-20追加）。
-/// 2026-11 に `segment` 行のセル `equity_method_investments` へ統合したため REST / MCP / skills から廃止。
+/// 2026-11 に `segment` 行のセルへ統合して REST / MCP / skills から廃止。2026-12 にセルも廃止（持分法投資残高は持たない）。
 public let breakdownAxisEquityMethodInvestments = "equity_method_investments"
-/// `segment` 行の名前付きセル。持分法で会計処理される投資（円）。旧軸名と同じ文字列。
-public let segmentCellEquityMethodInvestments = "equity_method_investments"
 /// 設備投資マトリクス（資産 Instant / フロー Duration / Overview Duration）。
 /// 旧 4 軸（`segment_assets` / `capital_expenditures` / `noncurrent_asset_additions` /
 /// `capital_expenditures_overview`）は REST / MCP / skills から廃止。セル名としては残す。
@@ -144,8 +142,6 @@ public let ibdMaturityCurrent = "current"
 /// interest_bearing_debt 行の maturity_class: 非流動。
 public let ibdMaturityNonCurrent = "non_current"
 
-/// capex 行のセルキー。Instant の連結資産内訳。
-public let capexCellSegmentAssets = "segment_assets"
 /// capex 行のフローセル。書類単位で `capital_expenditures` があればそれ、無ければ
 /// `noncurrent_asset_additions`。レベルを混ぜず、足し算もしない。
 public let capexCellFlow = "flow"
@@ -172,7 +168,6 @@ public let breakdownMetricCellBasisExplicitZero = "explicit_zero"
 public let breakdownRowKindDifference = "difference"
 public let segmentWaterfallMetricExternalSales = segmentCellExternalSales
 public let segmentWaterfallMetricProfit = "profit"
-public let segmentWaterfallMetricSegmentAssets = capexCellSegmentAssets
 public let segmentWaterfallMetricCapitalExpenditures = segmentCellCapitalExpenditures
 public let segmentWaterfallMetricNoncurrentAssetAdditions = segmentCellNoncurrentAssetAdditions
 public let segmentTransitionDecisionConnect = "connect"
@@ -285,7 +280,6 @@ public let segmentRoundingGapsKey = "rounding_gaps"
 public let segmentWaterfallMetrics: Set<String> = [
     segmentWaterfallMetricExternalSales,
     segmentWaterfallMetricProfit,
-    segmentWaterfallMetricSegmentAssets,
     segmentWaterfallMetricCapitalExpenditures,
     segmentWaterfallMetricNoncurrentAssetAdditions,
 ]
@@ -294,7 +288,8 @@ public let segmentWaterfallMetrics: Set<String> = [
 public let breakdownRowKindEntityTotal = "EntityTotal"
 
 /// 内部の指標組み立てとセル名。公開軸ではない。
-public let breakdownAxisSegmentAssets = capexCellSegmentAssets
+/// 旧公開軸 / 旧セル名（2026-12 にセグメント資産を廃止。REST / MCP は 404 / 400）。
+public let breakdownAxisSegmentAssets = "segment_assets"
 public let breakdownAxisCapitalExpenditures = capexFlowMetricCapitalExpenditures
 public let breakdownAxisCapitalExpendituresOverview = capexCellCapitalExpendituresOverview
 public let breakdownAxisNoncurrentAssetAdditions = capexFlowMetricNoncurrentAssetAdditions
@@ -349,7 +344,7 @@ public func isSupportedBreakdownAxis(_ axis: String) -> Bool {
 /// 製品表だけにする（旧 xbrl_facts 行は segment 軸へ移す）。
 public let productServiceBreakdownCacheVersion = "breakdown-product_service-v2"
 /// 報告セグメント軸。新軸のため v1 から。
-/// v2: 行に報告セグメント表のセル（segment_assets / flow / equity_method_investments）を足す（互換追加。床は 1 のまま）。
+/// v2: 行に報告セグメント表のセル（flow など）を足す（互換追加。床は 1 のまま）。
 /// v3: capex 軸を segment に統合。segment_key、セル {value,basis,source}、CE/NAA 分離、
 /// Overview 別ブロック、差額行。旧 v2 の flow / flow_metric とは比較不能。
 public let segmentBreakdownCacheVersion = "breakdown-segment-v3"
@@ -869,7 +864,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
     /// notes「設備投資等の概要」の設備内容・目的。その他の軸は nil。
     public var description: String?
     /// capex 軸の名前付きセル。他軸は nil。REST では capex だけ出す。
-    public var segmentAssets: Double?
     public var flow: Double?
     public var capitalExpendituresOverview: Double?
     /// 収益分解・うち内数の親区分。無い行は nil。
@@ -899,8 +893,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
     public var sourceTag: String?
     /// `segment` 軸の行: `business` / `geographic`。他軸は nil。
     public var segmentBasis: String?
-    /// `segment` 軸の行のセル。持分法で会計処理される投資（円）。他軸は nil。
-    public var equityMethodInvestments: Double? = nil
     /// 90%省略の1行など、正確なセグメント合計ではないときの印。他は nil。
     public var disclosureBasis: String?
     /// geography 軸の行のセル。地域ごとの有形固定資産／非流動資産（円）。他軸は nil。
@@ -913,14 +905,13 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
     public var profitCell: BreakdownMetricCellPayload? = nil
     public var capitalExpenditures: BreakdownMetricCellPayload? = nil
     public var noncurrentAssetAdditions: BreakdownMetricCellPayload? = nil
-    public var segmentAssetsCell: BreakdownMetricCellPayload? = nil
     /// segment 軸の行。この書類の前期列に載る、この書類の区分での前期の外部売上。
     /// 前期の書類が自分の区分で出した値（`externalSales`）とは別。年のつなぎの判定にだけ使う。
     public var priorYearExternalSales: BreakdownMetricCellPayload? = nil
 
     private enum CodingKeys: String, CodingKey {
         case labelRaw, label, amount, profit, rowKind, description
-        case segmentAssets, flow, capitalExpendituresOverview
+        case flow, capitalExpendituresOverview
         case categoryGroup = "category_group"
         case category
         case opening, closing, amortization, impairment
@@ -932,7 +923,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         case sourceTag = "source_tag"
         case segmentBasis = "segment_basis"
         case disclosureBasis = "disclosure_basis"
-        case equityMethodInvestments = "equity_method_investments"
         case assets
         case segmentKey = "segment_key"
         case prefix
@@ -940,13 +930,12 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         case profitCell = "profit_cell"
         case capitalExpenditures = "capital_expenditures"
         case noncurrentAssetAdditions = "noncurrent_asset_additions"
-        case segmentAssetsCell = "segment_assets_cell"
         case priorYearExternalSales = "prior_year_external_sales"
     }
 
     public init(
         labelRaw: String, label: String, amount: Double, profit: Double?, rowKind: String,
-        description: String? = nil, segmentAssets: Double? = nil, flow: Double? = nil,
+        description: String? = nil, flow: Double? = nil,
         capitalExpendituresOverview: Double? = nil,
         categoryGroup: String? = nil, category: String? = nil,
         opening: Double? = nil, closing: Double? = nil,
@@ -961,7 +950,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         self.profit = profit
         self.rowKind = rowKind
         self.description = description
-        self.segmentAssets = segmentAssets
         self.flow = flow
         self.capitalExpendituresOverview = capitalExpendituresOverview
         self.categoryGroup = categoryGroup
@@ -998,7 +986,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         profit = try container.decodeIfPresent(Double.self, forKey: .profit)
         rowKind = try container.decode(String.self, forKey: .rowKind)
         description = try container.decodeIfPresent(String.self, forKey: .description)
-        segmentAssets = try container.decodeIfPresent(Double.self, forKey: .segmentAssets)
         flow = try container.decodeIfPresent(Double.self, forKey: .flow)
         capitalExpendituresOverview = try container.decodeIfPresent(
             Double.self, forKey: .capitalExpendituresOverview)
@@ -1014,8 +1001,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         sourceTag = try container.decodeIfPresent(String.self, forKey: .sourceTag)
         segmentBasis = try container.decodeIfPresent(String.self, forKey: .segmentBasis)
         disclosureBasis = try container.decodeIfPresent(String.self, forKey: .disclosureBasis)
-        equityMethodInvestments = try container.decodeIfPresent(
-            Double.self, forKey: .equityMethodInvestments)
         assets = try container.decodeIfPresent(Double.self, forKey: .assets)
         segmentKey = try container.decodeIfPresent(String.self, forKey: .segmentKey)
         prefix = try container.decodeIfPresent(String.self, forKey: .prefix)
@@ -1027,8 +1012,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
             BreakdownMetricCellPayload.self, forKey: .capitalExpenditures)
         noncurrentAssetAdditions = try container.decodeIfPresent(
             BreakdownMetricCellPayload.self, forKey: .noncurrentAssetAdditions)
-        segmentAssetsCell = try container.decodeIfPresent(
-            BreakdownMetricCellPayload.self, forKey: .segmentAssetsCell)
         priorYearExternalSales = try container.decodeIfPresent(
             BreakdownMetricCellPayload.self, forKey: .priorYearExternalSales)
         if let categoryGroup {
@@ -1049,7 +1032,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         try container.encodeIfPresent(profit, forKey: .profit)
         try container.encode(rowKind, forKey: .rowKind)
         try container.encodeIfPresent(description, forKey: .description)
-        try container.encodeIfPresent(segmentAssets, forKey: .segmentAssets)
         try container.encodeIfPresent(flow, forKey: .flow)
         try container.encodeIfPresent(
             capitalExpendituresOverview, forKey: .capitalExpendituresOverview)
@@ -1067,7 +1049,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         try container.encodeIfPresent(sourceTag, forKey: .sourceTag)
         try container.encodeIfPresent(segmentBasis, forKey: .segmentBasis)
         try container.encodeIfPresent(disclosureBasis, forKey: .disclosureBasis)
-        try container.encodeIfPresent(equityMethodInvestments, forKey: .equityMethodInvestments)
         try container.encodeIfPresent(assets, forKey: .assets)
         try container.encodeIfPresent(segmentKey, forKey: .segmentKey)
         try container.encodeIfPresent(prefix, forKey: .prefix)
@@ -1075,7 +1056,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         try container.encodeIfPresent(profitCell, forKey: .profitCell)
         try container.encodeIfPresent(capitalExpenditures, forKey: .capitalExpenditures)
         try container.encodeIfPresent(noncurrentAssetAdditions, forKey: .noncurrentAssetAdditions)
-        try container.encodeIfPresent(segmentAssetsCell, forKey: .segmentAssetsCell)
         try container.encodeIfPresent(priorYearExternalSales, forKey: .priorYearExternalSales)
     }
 
@@ -1102,7 +1082,6 @@ public struct BreakdownSnapshotPayload: Codable, Sendable, Equatable {
     public var employeesJoin: String?
     /// capex 軸だけ。書類単位のフロー指標。無いときは nil。
     public var flowMetric: String?
-    public var segmentAssets: CapexMetricTotalsPayload?
     public var flow: CapexMetricTotalsPayload?
     public var capitalExpendituresOverview: CapexMetricTotalsPayload?
     /// goodwill 軸の指標別分母。開示が無いときは null。
@@ -1110,9 +1089,6 @@ public struct BreakdownSnapshotPayload: Codable, Sendable, Equatable {
     public var closing: CapexMetricTotalsPayload?
     public var amortization: CapexMetricTotalsPayload?
     public var impairment: CapexMetricTotalsPayload?
-    /// segment 軸のセル分母。持分法で会計処理される投資。無いときは nil。
-    /// segment 軸のセル分母 segment_assets / flow は capex と同じ `segmentAssets` / `flow` を使う。
-    public var equityMethodInvestments: CapexMetricTotalsPayload?
     /// geography 軸のセル `assets` の分母（地域資産の合計）。開示が無いときは nil。
     public var assets: CapexMetricTotalsPayload?
     /// geography 軸のセル `assets` の指標（`geographyAssetsMetric*`）。
@@ -1130,12 +1106,11 @@ public struct BreakdownSnapshotPayload: Codable, Sendable, Equatable {
         axis: String, denominator: Double, denominatorTag: String, rows: [BreakdownRowPayload],
         sourceKind: String, needsReview: Bool, warnings: [String],
         sameAs: String? = nil, disclosureBasis: String? = nil, employeesJoin: String? = nil,
-        flowMetric: String? = nil, segmentAssets: CapexMetricTotalsPayload? = nil,
+        flowMetric: String? = nil,
         flow: CapexMetricTotalsPayload? = nil,
         capitalExpendituresOverview: CapexMetricTotalsPayload? = nil,
         opening: CapexMetricTotalsPayload? = nil, closing: CapexMetricTotalsPayload? = nil,
-        amortization: CapexMetricTotalsPayload? = nil, impairment: CapexMetricTotalsPayload? = nil,
-        equityMethodInvestments: CapexMetricTotalsPayload? = nil
+        amortization: CapexMetricTotalsPayload? = nil, impairment: CapexMetricTotalsPayload? = nil
     ) {
         self.axis = axis
         self.denominator = denominator
@@ -1148,14 +1123,12 @@ public struct BreakdownSnapshotPayload: Codable, Sendable, Equatable {
         self.disclosureBasis = disclosureBasis
         self.employeesJoin = employeesJoin
         self.flowMetric = flowMetric
-        self.segmentAssets = segmentAssets
         self.flow = flow
         self.capitalExpendituresOverview = capitalExpendituresOverview
         self.opening = opening
         self.closing = closing
         self.amortization = amortization
         self.impairment = impairment
-        self.equityMethodInvestments = equityMethodInvestments
     }
 }
 
@@ -1362,7 +1335,6 @@ public extension BreakdownRowPayload {
             "label_raw": labelRaw,
             "label": label,
             "row_kind": rowKind,
-            capexCellSegmentAssets: segmentAssets ?? NSNull(),
             capexCellFlow: flow ?? NSNull(),
             capexCellCapitalExpendituresOverview: capitalExpendituresOverview ?? NSNull(),
         ]
@@ -1438,15 +1410,11 @@ public extension BreakdownSnapshotPayload {
         if let roundingGaps, !roundingGaps.isEmpty {
             object[segmentRoundingGapsKey] = roundingGaps.mapValues(breakdownJSONAmount)
         }
-        if let segmentAssets { object[capexCellSegmentAssets] = segmentAssets.jsonObject() }
         if let capitalExpendituresTotals {
             object[segmentCellCapitalExpenditures] = capitalExpendituresTotals.jsonObject()
         }
         if let noncurrentAssetAdditionsTotals {
             object[segmentCellNoncurrentAssetAdditions] = noncurrentAssetAdditionsTotals.jsonObject()
-        }
-        if let equityMethodInvestments {
-            object[segmentCellEquityMethodInvestments] = equityMethodInvestments.jsonObject()
         }
         if let overview { object["overview"] = overview.jsonObject() }
         guard var rowObjects = jsonObjectRows(object["rows"]), rowObjects.count == rows.count
@@ -1460,17 +1428,11 @@ public extension BreakdownSnapshotPayload {
             if let prefix = source.prefix { row[breakdownRowPrefixKey] = prefix }
             if let cell = source.externalSales { row[segmentCellExternalSales] = cell.jsonObject() }
             if let cell = source.profitCell { row[segmentWaterfallMetricProfit] = cell.jsonObject() }
-            if let cell = source.segmentAssetsCell {
-                row[capexCellSegmentAssets] = cell.jsonObject()
-            }
             if let cell = source.capitalExpenditures {
                 row[segmentCellCapitalExpenditures] = cell.jsonObject()
             }
             if let cell = source.noncurrentAssetAdditions {
                 row[segmentCellNoncurrentAssetAdditions] = cell.jsonObject()
-            }
-            if let equity = source.equityMethodInvestments {
-                row[segmentCellEquityMethodInvestments] = breakdownJSONAmount(equity)
             }
             rowObjects[index] = row
         }
@@ -1506,7 +1468,6 @@ public extension BreakdownSnapshotPayload {
         [
             "axis": axis,
             "flow_metric": flowMetric ?? NSNull(),
-            capexCellSegmentAssets: segmentAssets?.jsonObject() ?? NSNull(),
             capexCellFlow: flow?.jsonObject() ?? NSNull(),
             capexCellCapitalExpendituresOverview: capitalExpendituresOverview?.jsonObject()
                 ?? NSNull(),
