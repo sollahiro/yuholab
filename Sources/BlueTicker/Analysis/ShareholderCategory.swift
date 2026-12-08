@@ -32,16 +32,23 @@ public enum ShareholderCategoryRules {
         if matches(n, "信託口|信託銀行|信託|カストディ|マスタートラスト") { return .trust }
         if matches(n, "常任代理人|ステート|ジェーピー|ザ バンク|バンク オブ|ノーザン|シティバンク") { return .foreign }
         if hasOverseasAddress(address) { return .foreign }
-        // 日本語を含まず、英字が 4 字以上（海外の法人名）。
-        if !matches(n, #"[\p{Hiragana}\p{Katakana}\p{Han}]"#), matches(n, "[A-Za-z]{4,}") { return .foreign }
+        // 住所が分からないときだけ、名前で外国を推す（日本語・㈱を含まず、英字が 4 字以上）。
+        // 住所が日本なら、英字だけの社名（UNO-HD・KDDI など）でも国内の法人。
+        if (address ?? "").isEmpty,
+            !matches(n, #"[\p{Hiragana}\p{Katakana}\p{Han}㈱㈲]"#), matches(n, "[A-Za-z]{4,}")
+        {
+            return .foreign
+        }
         if matches(n, #"生命|保険|共済|[（(]相[）)]"#) { return .insurer }
-        if matches(n, "証券|證券") { return .securities }
+        if matches(n, "証券|證券|短資") { return .securities }
         if matches(n, "持株会") { return .employeeStock }
         if matches(n, "銀行|信用金庫|信金|労働金庫|信用組合|農林中央金庫|商工組合中央金庫") { return .bank }
         if matches(n, "財団|組合|基金|協会|機構") { return .other }
         if isListed { return .corporation }
         if matches(n, "㈱|㈲|株式会社|有限会社|合同会社|ホールディングス") { return .corporation }
         if looksLikePerson(name: n, address: address) { return .person }
+        // 英字だけの社名（KDDI など）で住所が日本なら国内の法人。
+        if !matches(n, #"[\p{Hiragana}\p{Katakana}\p{Han}]"#), matches(n, "[A-Za-z]{2,}") { return .corporation }
         return nil
     }
 
