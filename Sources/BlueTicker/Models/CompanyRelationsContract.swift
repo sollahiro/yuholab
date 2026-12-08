@@ -1,6 +1,6 @@
-// 関係（顧客・仕入先・大株主）の格納契約。
-// 材料は最新の有報（120）1 件の「主要な顧客ごとの情報」「大株主の状況」。
-// 関係会社（親会社・子会社）と政策保有株式は 2026-12 に廃止した。
+// 関係（大株主）の格納契約。
+// 材料は最新の有報（120）1 件の「大株主の状況」。
+// 関係会社（親会社・子会社）・政策保有株式・主要な顧客（取引先）は 2026-12 に廃止した。
 // 格納は `company_relations`（1 行 = 書類 1 件の相手 1 件）。ingest stage は `relations`。
 // 公開 REST は `GET /v1/companies/{code}/relations`（公開コネクタにも出す。`hapis/catalog.json` の `get-relations`）。
 
@@ -12,7 +12,6 @@ public let companyRelationsCacheVersion = "relations-v2"
 
 // MARK: - section（材料の節）
 
-public let relationSectionMainCustomers = "main_customers"
 public let relationSectionAffiliatedEntities = "affiliated_entities"
 public let relationSectionParentCompanyInfo = "parent_company_info"
 public let relationSectionPolicyHoldings = "policy_holdings"
@@ -20,6 +19,7 @@ public let relationSectionMajorShareholders = "major_shareholders"
 
 // MARK: - kind（相手の役割）
 
+/// 主要な顧客。2026-12 に廃止した（`retiredRelationKinds`）。DB に残った行を公開しないために名前だけ残す。
 public let relationKindCustomer = "customer"
 public let relationKindParent = "parent"
 public let relationKindSubsidiary = "subsidiary"
@@ -34,10 +34,10 @@ public let relationKindUnclassified = "unclassified"
 /// 節の状態だけを持つ行（`section_status`。相手は無い）。「省略」と「未抽出」を区別する。
 public let relationKindNone = "none"
 
-/// 格納も公開もしない区分。関係会社（親会社・子会社・関連会社・その他の関係会社）と政策保有株式（`investee`）は
-/// 2026-12 に廃止した（DB に残った行は公開しない）。
+/// 格納も公開もしない区分。関係会社（親会社・子会社・関連会社・その他の関係会社）・政策保有株式（`investee`）・
+/// 主要な顧客（`customer`）は 2026-12 に廃止した（DB に残った行は公開しない）。
 public let retiredRelationKinds: Set<String> = [
-    relationKindParent, relationKindSubsidiary, relationKindAffiliate, relationKindOtherRelated,
+    relationKindCustomer, relationKindParent, relationKindSubsidiary, relationKindAffiliate, relationKindOtherRelated,
     relationKindUnclassified, relationKindInvestee,
 ]
 
@@ -47,8 +47,6 @@ public let retiredRelationKinds: Set<String> = [
 public let relationSectionStatusOmitted = "omitted"
 /// 要素はあるが表が無く文だけ（省略文ではない）。
 public let relationSectionStatusNoTable = "no_table"
-/// 要素自体が無い。
-public let relationSectionStatusNotFound = "not_found"
 /// 構造化タグが無い（大株主・政策保有株式）。
 public let relationSectionStatusNoTags = "no_tags"
 
@@ -206,17 +204,14 @@ public struct EdinetFilerName: Sendable, Equatable {
 // MARK: - 公開 REST（GET /v1/companies/{code}/relations）
 
 /// `type` クエリの値。
-/// `supplier` / `major_shareholder_of` は他社の有報からの逆引き（上場企業どうしだけ）。
+/// `major_shareholder_of` は他社の有報からの逆引き（上場企業どうしだけ）。
+/// `customer` / `supplier`（取引先）は 2026-12 に廃止した（`retiredCompanyRelationQueryTypes`）。
 public enum CompanyRelationQueryType: String, CaseIterable, Sendable {
-    case customer
-    case supplier
     case majorShareholder = "major_shareholder"
     case majorShareholderOf = "major_shareholder_of"
 }
 
 /// 応答要素の `type`（関係の向き）。
-public let relationTypeCustomer = "customer"
-public let relationTypeSupplier = "supplier"
 public let relationTypeMajorShareholder = "major_shareholder"
 public let relationTypeMajorShareholderOf = "major_shareholder_of"
 
@@ -229,7 +224,17 @@ public let relationReasonDisclosedByCounterparty = "disclosed_by_counterparty"
 public let companyRelationsDefaultLimit = 200
 public let companyRelationsMaxLimit = 1000
 
-/// `type` の CSV を解釈する。省略・空は全種類。未知の値（`competitor` など）があれば `.failure`（400）。
+/// 廃止した `type`（取引先）。要求に混ざっていても無視し、これだけを要求したときは未格納と同じ 404 にする。
+public let retiredCompanyRelationQueryTypes: Set<String> = ["customer", "supplier"]
+
+/// `type` の CSV に廃止した値だけが含まれるか（空・省略は含まない）。
+public func relationTypesAreAllRetired(_ csv: String?) -> Bool {
+    guard let csv else { return false }
+    let tokens = csv.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    return !tokens.isEmpty && tokens.allSatisfy { retiredCompanyRelationQueryTypes.contains($0) }
+}
+
+/// `type` の CSV を解釈する。省略・空は全種類。廃止した値は無視する。未知の値（`competitor` など）があれば `.failure`（400）。
 public func parseCompanyRelationTypes(_ csv: String?) -> Result<Set<CompanyRelationQueryType>, CompanyRelationQueryError> {
     guard let csv, !csv.trimmingCharacters(in: .whitespaces).isEmpty else {
         return .success(Set(CompanyRelationQueryType.allCases))
@@ -238,7 +243,7 @@ public func parseCompanyRelationTypes(_ csv: String?) -> Result<Set<CompanyRelat
     var unknown: [String] = []
     for token in csv.split(separator: ",") {
         let value = token.trimmingCharacters(in: .whitespaces)
-        if value.isEmpty { continue }
+        if value.isEmpty || retiredCompanyRelationQueryTypes.contains(value) { continue }
         if let type = CompanyRelationQueryType(rawValue: value) {
             result.insert(type)
         } else {
@@ -399,7 +404,7 @@ public struct CompanyRelationItem: Codable, Sendable, Equatable {
 public struct CompanyRelationsResponse: Codable, Sendable, Equatable {
     public var code: String
     public var relations: [CompanyRelationItem]
-    /// 提出会社が記載を省略した type（例: 売上高 10% 以上の顧客なし → `customer`）。
+    /// 提出会社が記載を省略した type（例: 大株主の記載なし → `major_shareholder`）。
     public var omitted: [String]
     /// 続きがあるときの `cursor`。無ければ null。
     public var nextCursor: String?

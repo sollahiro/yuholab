@@ -100,57 +100,50 @@ private func relations(_ json: [String: Any]?) -> [[String: Any]] {
         }
     }
 
-    @Test func customerWithListedCompanyAndEvidence() async throws {
+    @Test func retiredCustomerRowsAndTypesAreNotServed() async throws {
         try await withRelationsApp { app in
+            // 取引先（顧客・仕入先）は廃止。DB に残った行は公開せず、type=customer / supplier だけの要求は 404。
             try await seed(
-                app, code: "9409", section: relationSectionMainCustomers, kind: relationKindCustomer,
+                app, code: "9409", section: "main_customers", kind: relationKindCustomer,
                 name: "㈱電通", relatedCode: "4324", resolution: relationResolutionNameExact,
                 amount: 95_235_000_000)
-            let (status, json) = try await send(app, "/v1/companies/9409/relations?type=customer")
+            for (code, query) in [
+                ("9409", "type=customer"), ("4324", "type=supplier"), ("9409", "type=customer,supplier"),
+                ("9409", ""), ("4324", ""),
+            ] {
+                let (status, _) = try await send(app, "/v1/companies/\(code)/relations?\(query)")
+                #expect(status == .notFound)
+            }
+        }
+    }
+
+    @Test func retiredTypeIsIgnoredWhenMixedWithActiveType() async throws {
+        try await withRelationsApp { app in
+            try await seed(
+                app, code: "7203", section: relationSectionMajorShareholders, kind: relationKindMajorShareholder,
+                name: "株式会社豊田自動織機", relatedCode: "6201", rank: 1, ratio: 0.09)
+            let (status, json) = try await send(app, "/v1/companies/7203/relations?type=customer,major_shareholder")
             #expect(status == .ok)
-            let items = relations(json)
-            #expect(items.count == 1)
-            let item = try #require(items.first)
-            #expect(item["type"] as? String == "customer")
+            let item = try #require(relations(json).first)
+            #expect(item["type"] as? String == "major_shareholder")
             #expect(item["basis"] as? String == "disclosed")
             #expect(item["reasons"] as? [String] == [relationResolutionNameExact])
-            #expect(item["name_raw"] as? String == "㈱電通")
-            #expect(item["amount_yen"] as? Double == 95_235_000_000)
             let company = item["company"] as? [String: Any]
-            #expect(company?["code"] as? String == "4324")
-            #expect(company?["name"] as? String == "株式会社電通グループ")
+            #expect(company?["code"] as? String == "6201")
             let evidence = item["evidence"] as? [String: Any]
             #expect(evidence?["doc_id"] as? String == "S100TEST")
-            #expect(evidence?["from_code"] as? String == "9409")
-            #expect(evidence?["section"] as? String == relationSectionMainCustomers)
+            #expect(evidence?["from_code"] as? String == "7203")
+            #expect(evidence?["section"] as? String == relationSectionMajorShareholders)
             #expect(item["needs_review"] == nil)
             #expect(Set(item.keys) == Set(CompanyRelationItem.CodingKeys.allCases.map(\.rawValue)))
             #expect(Set(json?.keys.map { $0 } ?? []) == Set(CompanyRelationsResponse.CodingKeys.allCases.map(\.rawValue)))
         }
     }
 
-    @Test func supplierIsReverseLookupOfCounterpartyCustomer() async throws {
-        try await withRelationsApp { app in
-            try await seed(
-                app, code: "9409", section: relationSectionMainCustomers, kind: relationKindCustomer,
-                name: "㈱電通", relatedCode: "4324", resolution: relationResolutionNameExact,
-                amount: 95_235_000_000)
-            let (status, json) = try await send(app, "/v1/companies/4324/relations?type=supplier")
-            #expect(status == .ok)
-            let item = try #require(relations(json).first)
-            #expect(item["type"] as? String == "supplier")
-            #expect((item["company"] as? [String: Any])?["code"] as? String == "9409")
-            #expect(
-                item["reasons"] as? [String]
-                    == [relationReasonDisclosedByCounterparty, relationResolutionNameExact])
-            #expect((item["evidence"] as? [String: Any])?["from_code"] as? String == "9409")
-        }
-    }
-
     @Test func ambiguousRowIsServedWithNullCompany() async throws {
         try await withRelationsApp { app in
             try await seed(
-                app, code: "1111", section: relationSectionMainCustomers, kind: relationKindCustomer,
+                app, code: "1111", section: relationSectionMajorShareholders, kind: relationKindMajorShareholder,
                 name: "株式会社あいまい", resolution: relationResolutionAmbiguous, needsReview: true)
             let (status, json) = try await send(app, "/v1/companies/1111/relations")
             #expect(status == .ok)
@@ -163,21 +156,18 @@ private func relations(_ json: [String: Any]?) -> [[String: Any]] {
 
     @Test func reverseLookupIsOneItemPerCounterparty() async throws {
         try await withRelationsApp { app in
-            // 9409 が顧客欄に 4324 本体と 4324 の子会社を両方載せている。
+            // 9409 の大株主欄に 4324 本体と 4324 の子会社が両方載っている。
             try await seed(
-                app, code: "9409", section: relationSectionMainCustomers, kind: relationKindCustomer,
+                app, code: "9409", section: relationSectionMajorShareholders, kind: relationKindMajorShareholder,
                 position: 0, name: "㈱電通", relatedCode: "4324", resolution: relationResolutionNameExact,
-                amount: 95_000_000_000)
+                rank: 1, ratio: 0.2)
             try await seed(
-                app, code: "9409", section: relationSectionMainCustomers, kind: relationKindCustomer,
-                position: 1, name: "株式会社電通グループ", relatedCode: "4324", amount: 10_000_000_000)
-            try await seed(
-                app, code: "4324", section: relationSectionMajorShareholders, kind: relationKindMajorShareholder,
-                position: 0, name: "テスト", rank: 1, ratio: 0.1)
-            let (_, json) = try await send(app, "/v1/companies/4324/relations?type=supplier")
+                app, code: "9409", section: relationSectionMajorShareholders, kind: relationKindMajorShareholder,
+                position: 1, name: "株式会社電通グループ", relatedCode: "4324", rank: 2, ratio: 0.1)
+            let (_, json) = try await send(app, "/v1/companies/4324/relations?type=major_shareholder_of")
             let items = relations(json)
             #expect(items.count == 1)
-            #expect(items.first?["amount_yen"] as? Double == 95_000_000_000)
+            #expect((items.first?["major_shareholder"] as? [String: Any])?["ratio"] as? Double == 0.2)
             #expect(
                 items.first?["reasons"] as? [String]
                     == [relationReasonDisclosedByCounterparty, relationResolutionNameExact])
@@ -190,7 +180,7 @@ private func relations(_ json: [String: Any]?) -> [[String: Any]] {
                 app, code: "1111", section: relationSectionAffiliatedEntities, kind: relationKindAffiliate,
                 name: "株式会社保留", decidedBy: relationDecidedByJev, needsReview: true)
             try await seed(
-                app, code: "2222", section: relationSectionMainCustomers, kind: relationKindCustomer,
+                app, code: "2222", section: relationSectionMajorShareholders, kind: relationKindMajorShareholder,
                 name: "株式会社訂正", warning: "overlay_regression")
             let (jev, _) = try await send(app, "/v1/companies/1111/relations")
             #expect(jev == .notFound)
@@ -202,16 +192,17 @@ private func relations(_ json: [String: Any]?) -> [[String: Any]] {
     @Test func omittedSectionIsReported() async throws {
         try await withRelationsApp { app in
             try await seed(
-                app, code: "1111", section: relationSectionMainCustomers, kind: relationKindNone,
+                app, code: "1111", section: relationSectionMajorShareholders, kind: relationKindNone,
                 name: "", sectionStatus: relationSectionStatusOmitted)
+            // 1111 を大株主として載せている他社（逆引きだけが公開できる行）。
             try await seed(
-                app, code: "1111", section: relationSectionMajorShareholders, kind: relationKindMajorShareholder,
-                name: "株式会社株主", rank: 1, ratio: 0.1)
+                app, code: "2222", section: relationSectionMajorShareholders, kind: relationKindMajorShareholder,
+                name: "株式会社1111", relatedCode: "1111", rank: 1, ratio: 0.1)
             let (status, json) = try await send(app, "/v1/companies/1111/relations")
             #expect(status == .ok)
-            #expect(json?["omitted"] as? [String] == ["customer"])
+            #expect(json?["omitted"] as? [String] == ["major_shareholder"])
             #expect(json?["next_cursor"] is NSNull)
-            let (_, filtered) = try await send(app, "/v1/companies/1111/relations?type=major_shareholder")
+            let (_, filtered) = try await send(app, "/v1/companies/1111/relations?type=major_shareholder_of")
             #expect(filtered?["omitted"] as? [String] == [])
         }
     }
@@ -259,29 +250,29 @@ private func relations(_ json: [String: Any]?) -> [[String: Any]] {
         try await withRelationsApp { app in
             for i in 0..<3 {
                 try await seed(
-                    app, code: "1111", section: relationSectionMainCustomers, kind: relationKindCustomer,
-                    position: i, name: "顧客\(i)")
+                    app, code: "1111", section: relationSectionMajorShareholders, kind: relationKindMajorShareholder,
+                    position: i, name: "株主\(i)", rank: i + 1)
             }
             let (_, first) = try await send(app, "/v1/companies/1111/relations?limit=2")
             #expect(relations(first).count == 2)
             let cursor = try #require(first?["next_cursor"] as? String)
             let (_, second) = try await send(app, "/v1/companies/1111/relations?limit=2&cursor=\(cursor)")
-            #expect(relations(second).map { $0["name_raw"] as? String } == ["顧客2"])
+            #expect(relations(second).map { $0["name_raw"] as? String } == ["株主2"])
             #expect(second?["next_cursor"] is NSNull)
             let (bad, _) = try await send(app, "/v1/companies/1111/relations?cursor=x")
             #expect(bad == .badRequest)
             // 別の type の要求には使えない。
-            let (otherType, _) = try await send(app, "/v1/companies/1111/relations?type=customer&cursor=\(cursor)")
+            let (otherType, _) = try await send(app, "/v1/companies/1111/relations?type=major_shareholder_of&cursor=\(cursor)")
             #expect(otherType == .badRequest)
         }
     }
 
     @Test func servabilityIsPureFunction() {
-        #expect(isPubliclyServableRelation(kind: relationKindCustomer, needsReview: true, resolution: relationResolutionAmbiguous, warning: nil))
-        // 関係会社・政策保有株式は廃止した区分（DB に残っていても出さない）。
-        for kind in [relationKindParent, relationKindSubsidiary, relationKindAffiliate, relationKindOtherRelated, relationKindUnclassified, relationKindInvestee] {
+        #expect(isPubliclyServableRelation(kind: relationKindMajorShareholder, needsReview: true, resolution: relationResolutionAmbiguous, warning: nil))
+        // 関係会社・政策保有株式・主要な顧客は廃止した区分（DB に残っていても出さない）。
+        for kind in [relationKindCustomer, relationKindParent, relationKindSubsidiary, relationKindAffiliate, relationKindOtherRelated, relationKindUnclassified, relationKindInvestee] {
             #expect(!isPubliclyServableRelation(kind: kind, needsReview: false, resolution: nil, warning: nil))
         }
-        #expect(!isPubliclyServableRelation(kind: relationKindCustomer, needsReview: false, resolution: nil, warning: "overlay_regression"))
+        #expect(!isPubliclyServableRelation(kind: relationKindMajorShareholder, needsReview: false, resolution: nil, warning: "overlay_regression"))
     }
 }

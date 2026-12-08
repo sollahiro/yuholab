@@ -144,8 +144,8 @@
       "method": "GET",
       "path": "/v1/companies/{code}/relations",
       "operation_id": "get-relations",
-      "summary": "Customers and shareholders",
-      "description": "Business relations disclosed in annual reports (stored data only): major customers and major shareholders, plus reverse lookups from other listed companies' reports (supplier, major_shareholder_of). Each row cites its source filing. Amounts in JPY.",
+      "summary": "Major shareholders",
+      "description": "Major shareholders disclosed in annual reports (stored data only), plus the reverse lookup of listed companies in whose reports this issuer is a major shareholder (major_shareholder_of). Each row cites its source filing.",
       "parameters": [
         {
           "name": "code",
@@ -158,7 +158,7 @@
           "name": "type",
           "in": "query",
           "required": false,
-          "description": "Comma-separated: customer, supplier, major_shareholder, major_shareholder_of. Omit for all types.",
+          "description": "Comma-separated: major_shareholder, major_shareholder_of. Omit for all types.",
           "schema": { "type": "string" }
         },
         {

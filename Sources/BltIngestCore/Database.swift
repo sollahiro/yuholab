@@ -96,7 +96,7 @@ package func registerBltMigrations(_ migrations: Migrations) {
     migrations.add(AddScreenPayoutRatio3yToScreenIndex())
     migrations.add(CreateManualXbrlOverrides())
     migrations.add(RestrictManualXbrlOverridesToCapex())
-    // 関係取り込み: 顧客・関係会社・出資先・大株主（company_relations、書類×相手単位）。stage は `relations`。
+    // 関係取り込み: 大株主（company_relations、書類×相手単位）。stage は `relations`。
     migrations.add(CreateCompanyRelations())
     migrations.add(AddVotingRatioDetailToCompanyRelations())
     // 閉じた数値 fact 投影テーブル edinet_xbrl_facts を削除（不可逆。IF EXISTS）。

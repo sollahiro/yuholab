@@ -189,7 +189,7 @@ actor APIClient {
         return try await get(url, cacheTTL: ttl(for: code))
     }
 
-    /// 関係（`type` は `customer` / `supplier` / `major_shareholder`）。公開できる行が無いと 404。
+    /// 関係（`type` は `major_shareholder` / `major_shareholder_of`）。公開できる行が無いと 404。
     func relations(code: String, type: String, limit: Int) async throws -> CompanyRelationsResponse {
         let url = try queryURL(
             "v1/companies/\(code)/relations", [("type", type), ("limit", String(limit))])

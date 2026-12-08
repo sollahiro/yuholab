@@ -31,7 +31,9 @@ import Foundation
 /// v24（2026-12-08）: relations の `major_shareholder` に `category`（株主の区分。追加のみ）を足した。
 /// v25（2026-12-08）: segment の行セル `segment_assets` / `equity_method_investments` と payload の分母を廃止し、
 /// `GET /waterfall/segment` の `metric=segment_assets` を 400 にした（breaking。外部売上・利益・設備投資の 3 本に絞る）。
-public let apiSkillsSchemaVersion = 25
+/// v26（2026-12-08）: relations は取引先（顧客・仕入先）を廃止した（breaking。`type=customer` / `supplier` は無視し、
+/// これだけを指定すると 404。応答の `amount_yen` / `segment_label` は常に null）。
+public let apiSkillsSchemaVersion = 26
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -172,7 +174,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                     location: .query,
                     type: .string,
                     description:
-                        "カンマ区切り: customer,supplier,major_shareholder,major_shareholder_of（省略時は全種類）",
+                        "カンマ区切り: major_shareholder,major_shareholder_of（省略時は全種類。customer / supplier は廃止）",
                     required: false
                 ),
                 ApiSkillParameter(
@@ -193,9 +195,9 @@ public func apiSkillsCatalog() -> [ApiSkill] {
             instructions: """
                 有報の記載だけを返す（basis は常に disclosed。推定・競合は出さない）。
                 company は上場企業に名寄せできたときだけ付く（それ以外は null で name_raw のみ）。
-                supplier / major_shareholder_of は相手側の有報からの逆引きで、上場企業どうしだけ。
+                major_shareholder_of は相手側の有報からの逆引きで、上場企業どうしだけ。取引先（customer / supplier）は廃止した（指定しても無視し、これだけなら 404）。
                 omitted は提出会社が記載を省略した type。未知の type・不正なコードは 400、未格納は 404、DB 非接続は 503。
-                例: GET /v1/companies/9409/relations?type=customer,major_shareholder
+                例: GET /v1/companies/9409/relations?type=major_shareholder
                 """
         ),
         ApiSkill(
