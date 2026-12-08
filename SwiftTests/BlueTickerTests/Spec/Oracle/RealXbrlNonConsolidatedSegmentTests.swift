@@ -61,22 +61,6 @@ import Testing
 
     /// 2477 手間いらず: セグメント資産の分母は個別 Assets（EntityTotal）。全社資産は reconciling。
     // source: code=2477 fy_end=2026-06-30 doc_id=S100Z3MW page=0 field=segment_assets.total
-    @Test func temaIrazuSegmentAssetsUseNonConsolidatedEntityTotal() async throws {
-        guard let dir = await Self.ensureAvailable("S100Z3MW") else { return }
-        let (facts, labels) = Self.segmentFactsAndLabels(dir)
-        let snapshot = try #require(
-            BreakdownNormalizer.normalizeSegmentAssets(facts: facts, labelsByTag: labels))
-        #expect(snapshot.denominator == 7_145_287_000)
-        let app = try #require(
-            snapshot.rows.first { $0.labelRaw == "ApplicationServiceReportableSegmentMember" })
-        #expect(app.rowKind == "segment")
-        #expect(app.amount == 475_431_000)
-        #expect(!snapshot.warnings.contains("segment_assets_segment_sum_far_from_total"))
-    }
-
-    /// 7320 Solvvy: のれん償却額は全社の 3,702 千円のみ。ReconcilingItems と
-    /// UnallocatedAmountsAndElimination の同額を二重計上しない。
-    // source: code=7320 fy_end=2026-06-30 doc_id=S100Z3SN page=0 field=goodwill_amortization.調整額
     @Test func solvvyGoodwillAmortizationCountsCorporateAmountOnce() async throws {
         guard let dir = await Self.ensureAvailable("S100Z3SN") else { return }
         let (facts, labels) = Self.segmentFactsAndLabels(dir)

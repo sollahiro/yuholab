@@ -81,13 +81,11 @@ private struct ScriptedCapexDecider: CapexProseDeciding {
         let snapshot = CapexProseTotalDecision.snapshotFromCompanyTotal(total)
         #expect(snapshot.axis == breakdownAxisCapex)
         #expect(snapshot.rows.isEmpty)
-        #expect(snapshot.segmentAssets == nil)
         #expect(snapshot.flow == nil)
         #expect(snapshot.capitalExpendituresOverview?.denominator == 4_409_000_000)
         #expect(snapshot.sourceKind == breakdownSourceCapexProse)
         let json = snapshot.jsonObject()
         #expect(json["amount"] == nil)
-        #expect(json[capexCellSegmentAssets] is NSNull)
         let overview = try #require(json[capexCellCapitalExpendituresOverview] as? [String: Any])
         #expect(overview["denominator"] as? Double == 4_409_000_000)
     }
@@ -103,7 +101,7 @@ private struct ScriptedCapexDecider: CapexProseDeciding {
             sourceKind: breakdownSourceXbrlFacts, needsReview: true, warnings: [
                 "capex_flow_segment_sum_far_from_total"
             ],
-            flowMetric: capexFlowMetricCapitalExpenditures, segmentAssets: nil,
+            flowMetric: capexFlowMetricCapitalExpenditures,
             flow: CapexMetricTotalsPayload(
                 denominator: 100_000_000, denominatorTag: "CapitalExpendituresIFRS"),
             capitalExpendituresOverview: nil)
@@ -200,7 +198,7 @@ private struct ScriptedCapexDecider: CapexProseDeciding {
         let payload = BreakdownSnapshotPayload(
             axis: breakdownAxisCapex, denominator: 0, denominatorTag: "",
             rows: [], sourceKind: breakdownSourceXbrlFacts, needsReview: false, warnings: [],
-            flowMetric: capexFlowMetricCapitalExpenditures, segmentAssets: nil,
+            flowMetric: capexFlowMetricCapitalExpenditures,
             flow: CapexMetricTotalsPayload(
                 denominator: 10_000_000, denominatorTag: "CapitalExpendituresIFRS"),
             capitalExpendituresOverview: nil)
@@ -212,7 +210,6 @@ private struct ScriptedCapexDecider: CapexProseDeciding {
                     code: "", docID: "", axis: breakdownAxisCapex, model: "test",
                     threshold: 0.9, applied: true, needsReview: false, sentences: [],
                     calls: [])))
-        #expect(filled.segmentAssets == nil)
         #expect(filled.flow?.denominator == 10_000_000)
         #expect(filled.capitalExpendituresOverview?.denominator == 50_000_000)
         #expect(filled.sourceKind == breakdownSourceXbrlFacts)

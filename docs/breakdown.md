@@ -42,7 +42,7 @@ geography は変えない。本邦90％の `not_found` は既存の Jev ゲー�
 | API キー | 意味 |
 |---|---|
 | `segments` | 報告セグメント（事業とも地域とも限らない）。filing-content の本文キー |
-| `segment` | 報告セグメント別売上（breakdown 軸）。行のセル `external_sales` / `profit` / `segment_assets` / `capital_expenditures` / `noncurrent_asset_additions` / `equity_method_investments` |
+| `segment` | 報告セグメント別売上（breakdown 軸）。行のセル `external_sales` / `profit` / `capital_expenditures` / `noncurrent_asset_additions`（セグメント資産と持分法投資残高は 2026-12 に廃止） |
 | `geography` | 地域別注記 |
 | `employees` | 従業員数のセグメント別内訳 |
 | `goodwill` | 報告セグメント別ののれん（セル `opening` / `closing` / `amortization` / `impairment`） |
@@ -75,7 +75,7 @@ geography は変えない。本邦90％の `not_found` は既存の Jev ゲー�
 - 定期取り込みは `goodwill` を回さない（`--axes` で指定したときだけ。格納済みの行は引き続き公開する）。
 - 売上分母・employees の Summary 正本は breakdown 分母（ingest も同一 XBRL パスで直接解決）。
 - 事業別の xbrl_facts 経路: 名前の無い合計 member は、連結売上と1%以内で、かつ残りのセグメントの和が同じ規模（半分以上）のときだけ小計にする。売上の99%超を占める主力セグメントは小計にしない（3774 S100W7DL）。財務の売上とセグメント和のずれが5%を超えるときは分母を注記側の小計に揃える。セグメント和と名前付き小計が0.5%以内で一致するときは、ずれが2%を超えれば揃える（8699 S100YJQ6: 売上高 55,263 は営業収益 57,879 の一部）。
-- 報告セグメント別指標の分母は通常 segment + reconciling（表の小計・EntityTotal は行として保持）。`capex` の各セル（`segment_assets` / `flow` / `capital_expenditures_overview`）の分母は、その指標の連結の無 dimension 総額タグ（EntityTotal）である。加算した segment+reconciling は 100% 分母にしない（項目タグ漏れがシェアに出るようにする）。5% 超ずれは `needs_review`。総額が無いときは Jev 本文総額（Role のみ、円はコード）、それも無ければそのセルの分母は null。`segment_assets` だけ、銀行の固定資産など連結 EntityTotal が無いとき segment + reconciling を残す。差額表 HTML の非分類行が既存 segment 行と同額のときは、その行だけ落とす（ラベル非依存）。
+- 報告セグメント別指標の分母は通常 segment + reconciling（表の小計・EntityTotal は行として保持）。`capex` の各セル（`flow` / `capital_expenditures_overview`）の分母は、その指標の連結の無 dimension 総額タグ（EntityTotal）である。加算した segment+reconciling は 100% 分母にしない（項目タグ漏れがシェアに出るようにする）。5% 超ずれは `needs_review`。総額が無いときは Jev 本文総額（Role のみ、円はコード）、それも無ければそのセルの分母は null。`segment_assets` だけ、銀行の固定資産など連結 EntityTotal が無いとき segment + reconciling を残す。差額表 HTML の非分類行が既存 segment 行と同額のときは、その行だけ落とす（ラベル非依存）。
   XBRL タグ付き reconciling member（`ReconcilingItemsMember` 等）には適用しない。
 - `capex` は名前付きセル。単一 `amount` は使わない。欠測セルは null。`flow` は書類単位で `capital_expenditures` があればそれ、無ければ `noncurrent_asset_additions`（混ぜず足さない）。Overview HTML 表は正本。HTML ラベルと XBRL member の結合は初期はしない。財務諸表計上額の `row_kind` は `EntityTotal`。Overview の表で一部の行だけタグが無いとき（6752「その他・全社」）は、未タグ行の和が総額 − タグ付き行に一致し、Jev が行の種別を reconciling / segment と分類したときだけその行を足す（`CapexOverviewUntaggedRowFill`。キーが無いときは足さない）。
 - 設備投資の本文総額は `OPENROUTER_DECISION_API_KEY` があるときだけ別 Choice（`capex_prose`）。Jev は Role だけ、円はコード。埋めるのは Overview の会社総額と、タグ付きセグメント行があるときの reconciling だけ。セグメント別は埋めない。`SegmentNoteDecision` の表/省略 Choice には載せない。source `capex_prose` は公開面で研究開発費本文総額と同じ扱い。`cache_version` は `breakdown-capex-v1`。
@@ -177,3 +177,4 @@ v2（`breakdown-interest-bearing-debt-v2`）: 行と合計が変わる変更（�
 - 2026-11: `segment` の `external_sales` を、外部顧客売上タグが無く `RevenueIFRS` / `Revenue2IFRS` だけの書類でも、セグメント（2 以上）+ その他の和が連結値に 0.1% で一致し、0 でない reconciling 行（消去）が無いときは採る（9983 ファーストリテイリング。`SegmentExternalSales.uneliminatedSegmentRevenue`、`sales_basis=external`）。和が合わない・消去行があるときは従来どおり `intersegment_inclusive`。互換追加（`cache_version` は据え置き）。反映には該当会社の segment 再取り込みが要る。
 - 2026-12: 上記の「0 でない reconciling 行（消去）が無い」条件を、「reconciling 行の絶対額の合計が連結値の 1% 以下」に緩めた（`SegmentExternalSales.negligibleEliminationRatio`）。消去行が小さい丸紅 8002（0.10%）・双日 2768・住友商事 8053・電通 4324 の売上が空だったため。4293（4.1%）は従来どおり `intersegment_inclusive`。互換追加（`cache_version` は据え置き）。反映には該当 4 社の segment 再取り込みが要る。
 - 2026-12-01: 軸 `fixed_assets`（固定資産の種類別）を廃止（breaking。REST / MCP は常に 404、`apiSkillsSchemaVersion` 21）。`blt-ingest` の段と抽出コードを削除した。
+- 2026-12-08: `segment` から `segment_assets` と `equity_method_investments`（行セルと payload の分母）を廃止した（breaking。`apiSkillsSchemaVersion` 25。`GET /waterfall/segment` の `metric=segment_assets` は 400）。外部売上・利益・設備投資の 3 本に絞る。抽出・正規化（`normalizeSegmentAssets` / `normalizeEquityMethodInvestments`、差額表 `SegmentAssetsDifferenceTable`）と、旧 `capex` 軸の組み立て・`resolveCapexBreakdown` を削除した。設備投資の内訳合計が連結総額・表の小計とずれるだけの警告（`*_segment_sum_far_from_total` / `capital_expenditures_overview_subtotal_differs_from_segment_sum`）は警告として残すが `needs_review` にしない（`SegmentV3.requiresReview`）。`cache_version`（`breakdown-segment-v3`）は据え置き。既存行の資産・持分法のキーは読み出しで無視される（本番 payload の掃除は別手順）。

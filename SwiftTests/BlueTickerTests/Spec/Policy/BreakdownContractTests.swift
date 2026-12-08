@@ -130,8 +130,7 @@ import Testing
         #expect(isSupportedBreakdownAxis("business") == false)
         #expect(retiredBreakdownAxes.contains("business"))
         #expect(breakdownAxisProductService == "product_service")
-        #expect(!breakdownSegmentMetricAxes.contains(breakdownAxisSegmentAssets)
-            || breakdownAxisSegmentAssets == capexCellSegmentAssets)
+        #expect(!breakdownSegmentMetricAxes.contains(breakdownAxisSegmentAssets))
         #expect(!breakdownSegmentMetricAxes.contains(breakdownAxisCapex))
         #expect(segmentBreakdownMinServableVersion == 3)
         #expect(
