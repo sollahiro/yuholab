@@ -9,7 +9,7 @@ struct MajorShareholdersCard: View {
     @State private var state: MajorShareholdersLoadState = .loading
 
     var body: some View {
-        AnalysisCard(title: "大株主") {
+        AnalysisCard(title: "株主構成") {
             VStack(alignment: .leading, spacing: 12) {
                 switch state {
                 case .loading:
@@ -17,7 +17,7 @@ struct MajorShareholdersCard: View {
                         .tint(Theme.accent)
                         .frame(maxWidth: .infinity, minHeight: 120)
                 case .empty:
-                    AnalysisNote(text: "大株主の記載はありません")
+                    AnalysisNote(text: "開示株主の記載はありません")
                         .frame(minHeight: 60, alignment: .center)
                 case .failed(let message):
                     AnalysisNote(text: message)
