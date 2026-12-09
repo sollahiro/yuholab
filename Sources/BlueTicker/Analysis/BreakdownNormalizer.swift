@@ -45,6 +45,8 @@ struct BreakdownSnapshot: Equatable {
     var sameAs: String? = nil
     var disclosureBasis: String? = nil
     var employeesJoin: String? = nil
+    /// 表から読んだ値の売上の基準。銀行の業務粗利益の行を読んだときだけ `bank`。
+    var salesBasis: String? = nil
 }
 
 enum BreakdownFactPeriod {

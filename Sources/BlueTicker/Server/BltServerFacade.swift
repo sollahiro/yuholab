@@ -1150,7 +1150,7 @@ public extension BltServerContext {
 /// 内部型 BreakdownSnapshot を公開格納用 BreakdownSnapshotPayload へ写経する。
 
 private func breakdownSnapshotPayload(from s: BreakdownSnapshot) -> BreakdownSnapshotPayload {
-    BreakdownSnapshotPayload(
+    var payload = BreakdownSnapshotPayload(
         axis: s.axis, denominator: s.denominator, denominatorTag: s.denominatorTag,
         rows: s.rows.map {
             var row = BreakdownRowPayload(
@@ -1166,6 +1166,8 @@ private func breakdownSnapshotPayload(from s: BreakdownSnapshot) -> BreakdownSna
         },
         sourceKind: s.sourceKind, needsReview: s.needsReview, warnings: s.warnings,
         sameAs: s.sameAs, disclosureBasis: s.disclosureBasis, employeesJoin: s.employeesJoin)
+    payload.salesBasis = s.salesBasis
+    return payload
 }
 
 extension BltServerContext {

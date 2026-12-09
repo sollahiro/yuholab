@@ -78,6 +78,32 @@ import Foundation
         #expect(declared == -41_248 * Financial.millionYen)
     }
 
+    /// 業務粗利益の行を売上に読んだ表は `bank`、外部顧客向けの行なら付けない。
+    /// source: code=8411 fy_end=2022-03-31 doc_id=S100OCNV field=segment.sales
+    @Test func bankGrossProfitSalesRowMarksBankBasis() async throws {
+        func basis(_ head: String) async -> String? {
+            let markdown = """
+                |           | リテールカンパニー | グローバルカンパニー | 合計 |
+                | \(head) | 713,625   | 518,765  | 1,232,390  |
+                | 経費        | 620,956    | 267,680     | 888,636    |
+                | 業務純益      | 96,437    | 263,911     | 360,348    |
+                """
+            let table = BreakdownTable(
+                heading: "セグメント情報", markdown: markdown, period: "当期", unitCaption: "百万円")
+            let (snapshot, _) = await SegmentInfoLLMNormalizer.normalize(
+                ExtractedBreakdown(method: "html_table", tables: [table], facts: []),
+                consolidatedSales: nil,
+                decider: FixedRowDecider(column: "t0_c3", salesRow: "t0_r1"),
+                fiscalYearEnd: "2022-03-31", docID: "S100OCNV", publishedAxis: breakdownAxisSegment)
+            #expect(snapshot != nil)
+            return snapshot?.salesBasis
+        }
+        let bank = await basis("業務粗利益(信託勘定償却前)＋ＥＴＦ関係損益等")
+        let external = await basis("外部顧客向け売上高")
+        #expect(bank == segmentSalesBasisBank)
+        #expect(external == nil)
+    }
+
     @Test func declaredSalesLabelsReadQuotedNameInSameSentence() {
         let text = """
             １．一般企業の売上高に代えて、連結粗利益、持分法による投資損益及び株式等関係損益を合計した金額を\
