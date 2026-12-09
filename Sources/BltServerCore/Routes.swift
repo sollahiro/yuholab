@@ -198,9 +198,9 @@ func registerRoutes(
             notFoundMessage: "会社説明は未算出です")
     }
 
-    // GET /v1/companies/{code}/relations?type=major_shareholder,major_shareholder_of&limit=200&cursor=...
+    // GET /v1/companies/{code}/relations?type=major_shareholder&limit=200&cursor=...
     // DB（関係取り込み company_relations）の格納行のみを返す。ライブ抽出へはフォールバックしない。
-    // 不正なコード・未知の type は 400、未格納（公開できる行が無い。廃止した type=customer/supplier だけの要求を含む）は 404、DB 非接続は 503。
+    // 不正なコード・未知の type は 400、未格納（公開できる行が無い。廃止した type=customer/supplier/major_shareholder_of だけの要求を含む）は 404、DB 非接続は 503。
     v1.get("companies", ":code", "relations") { req async -> Response in
         let code = req.parameters.get("code") ?? ""
         let result = await serveStoredRelations(

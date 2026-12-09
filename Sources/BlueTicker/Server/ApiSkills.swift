@@ -33,7 +33,9 @@ import Foundation
 /// `GET /waterfall/segment` の `metric=segment_assets` を 400 にした（breaking。外部売上・利益・設備投資の 3 本に絞る）。
 /// v26（2026-12-08）: relations は取引先（顧客・仕入先）を廃止した（breaking。`type=customer` / `supplier` は無視し、
 /// これだけを指定すると 404。応答の `amount_yen` / `segment_label` は常に null）。
-public let apiSkillsSchemaVersion = 26
+/// v27（2026-12-10）: relations の `major_shareholder_of`（大株主になっている先＝逆引き）を廃止した（breaking。
+/// `type=major_shareholder_of` は無視し、これだけを指定すると 404。応答の `evidence.from_code` は常に `code` と同じ）。
+public let apiSkillsSchemaVersion = 27
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -157,7 +159,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
         ApiSkill(
             id: "get-relations",
             name: "取引先・大株主",
-            description: "有報に記載された主要な顧客・大株主と、他社の有報からの逆引き（仕入先・大株主になっている会社）を返します（格納済みのみ）。",
+            description: "有報に記載された大株主を返します（格納済みのみ）。",
             method: "GET",
             path: "/v1/companies/{code}/relations",
             feature: "relations",
@@ -174,7 +176,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                     location: .query,
                     type: .string,
                     description:
-                        "カンマ区切り: major_shareholder,major_shareholder_of（省略時は全種類。customer / supplier は廃止）",
+                        "カンマ区切り: major_shareholder（省略時は全種類。customer / supplier / major_shareholder_of は廃止）",
                     required: false
                 ),
                 ApiSkillParameter(
@@ -195,7 +197,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
             instructions: """
                 有報の記載だけを返す（basis は常に disclosed。推定・競合は出さない）。
                 company は上場企業に名寄せできたときだけ付く（それ以外は null で name_raw のみ）。
-                major_shareholder_of は相手側の有報からの逆引きで、上場企業どうしだけ。取引先（customer / supplier）は廃止した（指定しても無視し、これだけなら 404）。
+                取引先（customer / supplier）と、大株主になっている先（major_shareholder_of）は廃止した（指定しても無視し、これだけなら 404）。
                 omitted は提出会社が記載を省略した type。未知の type・不正なコードは 400、未格納は 404、DB 非接続は 503。
                 例: GET /v1/companies/9409/relations?type=major_shareholder
                 """

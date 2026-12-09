@@ -154,23 +154,21 @@ private func relations(_ json: [String: Any]?) -> [[String: Any]] {
         }
     }
 
-    @Test func reverseLookupIsOneItemPerCounterparty() async throws {
+    @Test func retiredHeldCompaniesLookupIsNotServed() async throws {
         try await withRelationsApp { app in
-            // 9409 の大株主欄に 4324 本体と 4324 の子会社が両方載っている。
+            // 9409 の大株主欄に 4324 が載っていても、4324 側から逆引きはできない（廃止）。
             try await seed(
                 app, code: "9409", section: relationSectionMajorShareholders, kind: relationKindMajorShareholder,
                 position: 0, name: "㈱電通", relatedCode: "4324", resolution: relationResolutionNameExact,
                 rank: 1, ratio: 0.2)
-            try await seed(
-                app, code: "9409", section: relationSectionMajorShareholders, kind: relationKindMajorShareholder,
-                position: 1, name: "株式会社電通グループ", relatedCode: "4324", rank: 2, ratio: 0.1)
-            let (_, json) = try await send(app, "/v1/companies/4324/relations?type=major_shareholder_of")
-            let items = relations(json)
-            #expect(items.count == 1)
-            #expect((items.first?["major_shareholder"] as? [String: Any])?["ratio"] as? Double == 0.2)
-            #expect(
-                items.first?["reasons"] as? [String]
-                    == [relationReasonDisclosedByCounterparty, relationResolutionNameExact])
+            let (only, _) = try await send(app, "/v1/companies/4324/relations?type=major_shareholder_of")
+            #expect(only == .notFound)
+            let (all, _) = try await send(app, "/v1/companies/4324/relations")
+            #expect(all == .notFound)
+            // 自社の大株主は出る。混ざった廃止 type は無視する。
+            let (mixed, json) = try await send(app, "/v1/companies/9409/relations?type=major_shareholder,major_shareholder_of")
+            #expect(mixed == .ok)
+            #expect(relations(json).map { $0["type"] as? String } == ["major_shareholder"])
         }
     }
 
@@ -189,21 +187,14 @@ private func relations(_ json: [String: Any]?) -> [[String: Any]] {
         }
     }
 
-    @Test func omittedSectionIsReported() async throws {
+    @Test func omittedSectionOnlyIsNotFound() async throws {
         try await withRelationsApp { app in
             try await seed(
                 app, code: "1111", section: relationSectionMajorShareholders, kind: relationKindNone,
                 name: "", sectionStatus: relationSectionStatusOmitted)
-            // 1111 を大株主として載せている他社（逆引きだけが公開できる行）。
-            try await seed(
-                app, code: "2222", section: relationSectionMajorShareholders, kind: relationKindMajorShareholder,
-                name: "株式会社1111", relatedCode: "1111", rank: 1, ratio: 0.1)
-            let (status, json) = try await send(app, "/v1/companies/1111/relations")
-            #expect(status == .ok)
-            #expect(json?["omitted"] as? [String] == ["major_shareholder"])
-            #expect(json?["next_cursor"] is NSNull)
-            let (_, filtered) = try await send(app, "/v1/companies/1111/relations?type=major_shareholder_of")
-            #expect(filtered?["omitted"] as? [String] == [])
+            // 公開できる行が無い（省略の状態行だけ）ときは 404。
+            let (status, _) = try await send(app, "/v1/companies/1111/relations")
+            #expect(status == .notFound)
         }
     }
 
@@ -215,12 +206,10 @@ private func relations(_ json: [String: Any]?) -> [[String: Any]] {
                 name: "株式会社デンソー", relatedCode: "6902", shares: 100, bookValue: 5_000_000)
             let (_, own) = try await send(app, "/v1/companies/7203/relations")
             #expect(!relations(own).contains { ($0["type"] as? String)?.hasPrefix("investee") == true })
-            let (_, reverse) = try await send(app, "/v1/companies/6902/relations")
-            #expect(!relations(reverse).contains { ($0["type"] as? String)?.hasPrefix("investee") == true })
         }
     }
 
-    @Test func majorShareholdersByRankWithoutAddressAndReverse() async throws {
+    @Test func majorShareholdersByRankWithoutAddress() async throws {
         try await withRelationsApp { app in
             try await seed(
                 app, code: "7203", section: relationSectionMajorShareholders, kind: relationKindMajorShareholder,
@@ -237,12 +226,6 @@ private func relations(_ json: [String: Any]?) -> [[String: Any]] {
             let body = String(data: try JSONSerialization.data(withJSONObject: json ?? [:]), encoding: .utf8) ?? ""
             #expect(!body.contains("address"))
             #expect(!body.contains("愛知県"))
-
-            let (status, reverse) = try await send(app, "/v1/companies/6201/relations?type=major_shareholder_of")
-            #expect(status == .ok)
-            let held = try #require(relations(reverse).first)
-            #expect(held["type"] as? String == "major_shareholder_of")
-            #expect((held["company"] as? [String: Any])?["code"] as? String == "7203")
         }
     }
 
@@ -261,9 +244,6 @@ private func relations(_ json: [String: Any]?) -> [[String: Any]] {
             #expect(second?["next_cursor"] is NSNull)
             let (bad, _) = try await send(app, "/v1/companies/1111/relations?cursor=x")
             #expect(bad == .badRequest)
-            // 別の type の要求には使えない。
-            let (otherType, _) = try await send(app, "/v1/companies/1111/relations?type=major_shareholder_of&cursor=\(cursor)")
-            #expect(otherType == .badRequest)
         }
     }
 

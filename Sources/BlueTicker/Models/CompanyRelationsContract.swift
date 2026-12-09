@@ -204,28 +204,23 @@ public struct EdinetFilerName: Sendable, Equatable {
 // MARK: - 公開 REST（GET /v1/companies/{code}/relations）
 
 /// `type` クエリの値。
-/// `major_shareholder_of` は他社の有報からの逆引き（上場企業どうしだけ）。
-/// `customer` / `supplier`（取引先）は 2026-12 に廃止した（`retiredCompanyRelationQueryTypes`）。
+/// `customer` / `supplier`（取引先）と `major_shareholder_of`（大株主になっている先）は 2026-12 に廃止した（`retiredCompanyRelationQueryTypes`）。
 public enum CompanyRelationQueryType: String, CaseIterable, Sendable {
     case majorShareholder = "major_shareholder"
-    case majorShareholderOf = "major_shareholder_of"
 }
 
 /// 応答要素の `type`（関係の向き）。
 public let relationTypeMajorShareholder = "major_shareholder"
-public let relationTypeMajorShareholderOf = "major_shareholder_of"
 
 /// 応答の `basis`。この API では常に有報の記載（推定は入れない）。
 public let relationBasisDisclosed = "disclosed"
-/// `reasons`: 相手側の有報に載っている行（仕入先の逆引き・大株主になっている会社）。
-public let relationReasonDisclosedByCounterparty = "disclosed_by_counterparty"
 
 /// `limit` の既定と上限。
 public let companyRelationsDefaultLimit = 200
 public let companyRelationsMaxLimit = 1000
 
-/// 廃止した `type`（取引先）。要求に混ざっていても無視し、これだけを要求したときは未格納と同じ 404 にする。
-public let retiredCompanyRelationQueryTypes: Set<String> = ["customer", "supplier"]
+/// 廃止した `type`（取引先・大株主になっている先）。要求に混ざっていても無視し、これだけを要求したときは未格納と同じ 404 にする。
+public let retiredCompanyRelationQueryTypes: Set<String> = ["customer", "supplier", "major_shareholder_of"]
 
 /// `type` の CSV に廃止した値だけが含まれるか（空・省略は含まない）。
 public func relationTypesAreAllRetired(_ csv: String?) -> Bool {
@@ -279,7 +274,7 @@ public struct CompanyRelationMajorShareholder: Codable, Sendable, Equatable {
     public var shares: Double?
     /// 発行済株式（自己株式を除く）の総数に対する所有株式数の割合（XBRL の値。0.128 = 12.8%）。
     public var ratio: Double?
-    /// 株主の区分（名称・住所の規則で決める。決まらないときは null。`major_shareholder_of` では null）。
+    /// 株主の区分（名称・住所の規則で決める。決まらないときは null）。
     public var category: ShareholderCategory?
 
     public enum CodingKeys: String, CodingKey, CaseIterable {
@@ -306,7 +301,7 @@ public struct CompanyRelationEvidence: Codable, Sendable, Equatable {
     public var docID: String
     public var section: String
     public var fyEnd: String?
-    /// その行を載せた有報の提出会社（逆引きでは相手側）。
+    /// その行を載せた有報の提出会社（常に `code` と同じ）。
     public var fromCode: String
 
     public enum CodingKeys: String, CodingKey, CaseIterable {
