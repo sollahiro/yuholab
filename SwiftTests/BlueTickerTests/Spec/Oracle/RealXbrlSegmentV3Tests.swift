@@ -201,4 +201,49 @@ import Testing
         let ce = try #require(autoJSON[segmentCellCapitalExpenditures] as? [String: Any])
         #expect((ce["value"] as? NSNumber)?.int64Value == 2_453_641_000_000)
     }
+
+    /// 銀行（sales_basis=bank）: セグメント表の業務粗利益を external_sales のセルに載せる。
+    /// りそな S100YDP3 は 法人部門（CorporateBanking）が本社勘定ではなく報告セグメント。
+    // source: code=8308 fy_end=2026-03-31 doc_id=S100YDP3 field=segment.external_sales
+    @Test func resonaShowsSegmentGrossOperatingProfit() async throws {
+        guard await Self.ensureAvailable("S100YDP3") else { return }
+        let assembled = try #require(Self.assemble("S100YDP3"))
+        #expect(assembled.salesBasis == segmentSalesBasisBank)
+        #expect(Self.externalSales(assembled, member: "ConsumerBankingReportableSegmentMember") == 410_576_000_000)
+        #expect(Self.externalSales(assembled, member: "CorporateBankingReportableSegmentMember") == 485_453_000_000)
+        #expect(Self.externalSales(assembled, member: "MarketTradingReportableSegmentMember") == -82_804_000_000)
+        #expect(
+            assembled.rows.first { $0.labelRaw == "CorporateBankingReportableSegmentMember" }?.rowKind
+                == "segment")
+    }
+
+    /// 三菱UFJ S100YJQO: 8 事業本部の業務粗利益の和は合計 5,991,251 百万円と 3 百万円のずれ（丸め）。
+    // source: code=8306 fy_end=2026-03-31 doc_id=S100YJQO field=segment.external_sales
+    @Test func mufgShowsSegmentNetRevenueAndKeepsRoundingOffDifferenceRow() async throws {
+        guard await Self.ensureAvailable("S100YJQO") else { return }
+        let assembled = try #require(Self.assemble("S100YJQO"))
+        #expect(assembled.salesBasis == segmentSalesBasisBank)
+        #expect(
+            Self.externalSales(
+                assembled, member: "JapaneseCorporateAndInvestmentBankingBusinessGroupMember")
+                == 1_125_924_000_000)
+        #expect(
+            Self.externalSales(assembled, member: "GlobalMarketsBusinessGroupMember")
+                == 306_905_000_000)
+        #expect(assembled.rows.contains { $0.rowKind == breakdownRowKindDifference } == false)
+    }
+
+    /// 三井住友FG S100YERK: 本社管理等はマイナスの調整行。報告セグメント計 4,844,693 百万円。
+    // source: code=8316 fy_end=2026-03-31 doc_id=S100YERK field=segment.external_sales
+    @Test func smfgShowsConsolidatedGrossProfitByBusinessUnit() async throws {
+        guard await Self.ensureAvailable("S100YERK") else { return }
+        let assembled = try #require(Self.assemble("S100YERK"))
+        #expect(assembled.salesBasis == segmentSalesBasisBank)
+        #expect(
+            Self.externalSales(assembled, member: "RetailBusinessUnitReportableSegmentMember")
+                == 1_555_600_000_000)
+        #expect(
+            Self.externalSales(assembled, member: "HeadOfficeAccountsEtcReportableSegmentMember")
+                == -213_007_000_000)
+    }
 }

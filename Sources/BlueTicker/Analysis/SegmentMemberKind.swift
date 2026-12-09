@@ -58,7 +58,12 @@ enum SegmentMemberKind {
         if localName == "UnallocatedAmountsAndEliminationMember" { return false }
         if localName == "ReconcilingItemsMember" { return false }
         if localName == "CorporateMember" || localName == "CorporateSharedMember" { return true }
-        if localName.contains("Corporate") && !localName.contains("Elimination") { return true }
+        // CorporateBanking（法人部門）・...CorporateAndInvestmentBanking は事業区分で、本社勘定ではない。
+        if localName.contains("Corporate") && !localName.contains("Elimination")
+            && !localName.contains("Banking")
+        {
+            return true
+        }
         let compact = SegmentLabelMatch.compact(label ?? "")
         if compact.isEmpty { return false }
         if compact.contains("消去") { return false }

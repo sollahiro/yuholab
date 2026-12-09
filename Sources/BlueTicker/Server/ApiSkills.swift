@@ -354,6 +354,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 セグメント+調整と連結のずれが丸め幅（0.5×10^(-decimals)×加算行数）以内なら差額行は出さず
                 rounding_gaps に生値だけ残します。幅を超えたずれだけ row_kind=difference です。
                 sales_basis は external / external_including_other_revenue / intersegment_inclusive / bank / insurance。
+                bank は銀行の業務粗利益（経常収益ではない）を external_sales のセルに載せた書類で、報告セグメントの行が揃い、行の和が連結の業務粗利益に一致するときだけ出します。
                 external_including_other_revenue は、外部顧客への売上高にその他の収益（顧客との契約以外の源泉）を
                 足した計を external_sales に載せた書類です（計の連結値が連結売上高に一致するときだけ）。
                 segment_structure は single / multiple（判定できないときは出しません）。単一セグメントの会社は
