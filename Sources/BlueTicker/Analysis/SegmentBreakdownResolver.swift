@@ -131,6 +131,19 @@ enum SegmentBreakdownResolver {
                 .xbrlFacts, nil)
         }
 
+        // セグメント情報に売上が無く、どの経路でも行が作れない書類は、収益の分解注記を読む。
+        if factsSnapshot == nil, let xbrlDir,
+            let note = RevenueNoteSegmentSales.normalize(
+                xbrlDir: xbrlDir, consolidatedSales: consolidatedSales,
+                tables: reportable.tables, labelsByTag: labelsByTag)
+        {
+            return (
+                applyingPatternAndJoin(
+                    BreakdownNormalizer.publishingAsSegment(note), pattern: pattern,
+                    employeeLabels: employeeLabels),
+                .xbrlFacts, nil)
+        }
+
         return (nil, .notFound, nil)
     }
 
