@@ -336,7 +336,7 @@ private struct SegmentCard: View {
             segmentTable
             if model.salesBasis == "bank" {
                 AnalysisNote(
-                    text: "銀行は売上高に代えて業務粗利益をセグメント別に開示しているため、棒は業務粗利益です（有価証券報告書のセグメント情報の記載に沿う）。利益率は利益（業務純益など）÷ 業務粗利益です。")
+                    text: "同社は売上高に代えて、セグメント別の業務粗利益を開示しています。")
             }
             AnalysisNote(
                 text: (layout.isNormalized ? "棒は外部売上の構成比（各年の合計を100%、棒の上の数字は合計 \(model.layout.unitName)）。" : "棒は外部売上（\(model.layout.unitName)）。")
