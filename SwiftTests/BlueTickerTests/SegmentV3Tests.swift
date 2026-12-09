@@ -189,6 +189,42 @@ import Testing
             SegmentV3.salesBasis(of: segment, external: nil)
                 == segmentSalesBasisIntersegmentInclusive)
     }
+
+    private func bankPayload(
+        tag: String = "NetRevenue", total: Double, members: [(String, Double)]
+    ) -> BreakdownSnapshotPayload {
+        BreakdownSnapshotPayload(
+            axis: breakdownAxisSegment, denominator: total, denominatorTag: tag,
+            rows: members.map { payloadRow($0.0, "segment", amount: $0.1) },
+            sourceKind: breakdownSourceXbrlFacts, needsReview: false, warnings: [])
+    }
+
+    @Test func bankSegmentsCarryGrossProfitAsExternalSalesCells() {
+        let segment = bankPayload(
+            total: 100,
+            members: [("RetailMember", 60), ("CorporateBankingReportableSegmentMember", 40)])
+        let out = SegmentV3.assemble(
+            segment: segment, capitalExpenditures: nil, noncurrentAssetAdditions: nil,
+            overview: nil, overviewTotal: nil, external: nil, edinetCode: "E00000",
+            memberPrefixes: [:], labelsByTag: [:])
+        #expect(out.salesBasis == segmentSalesBasisBank)
+        let byName = Dictionary(uniqueKeysWithValues: out.rows.map { ($0.labelRaw, $0) })
+        #expect(byName["RetailMember"]?.externalSales?.value == 60)
+        #expect(byName["RetailMember"]?.externalSales?.source == "NetRevenue")
+        // 法人銀行部門は本社勘定ではなく報告セグメント。
+        #expect(byName["CorporateBankingReportableSegmentMember"]?.rowKind == "segment")
+        #expect(byName["CorporateBankingReportableSegmentMember"]?.externalSales?.value == 40)
+    }
+
+    @Test func bankGrossProfitIsNotShownWhenSegmentsDoNotAddUpToTheTotal() {
+        let segment = bankPayload(total: 100, members: [("RetailMember", 60)])
+        #expect(SegmentV3.bankGrossProfitSnapshot(segment) == nil)
+        let out = SegmentV3.assemble(
+            segment: segment, capitalExpenditures: nil, noncurrentAssetAdditions: nil,
+            overview: nil, overviewTotal: nil, external: nil, edinetCode: "E00000",
+            memberPrefixes: [:], labelsByTag: [:])
+        #expect(out.rows.allSatisfy { $0.externalSales == nil })
+    }
 }
 
 @Suite struct SegmentKeyTests {

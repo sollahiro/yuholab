@@ -13,6 +13,8 @@ struct SegmentWaterfallResponse: Codable {
         /// true の年は、前年との線を切る合図。
         var lineCut: Bool?
         var segments: [Segment]
+        /// 売上の基準。`bank` は銀行が売上高に代えて開示する業務粗利益。古いサーバーには無い。
+        var salesBasis: String?
         /// 前年と結べなかった旧区分と新区分の組。古いサーバーには無い。
         var reorgs: [Reorg]?
         /// 複数対複数の再編の旧区分 → 新区分の組。古いサーバーには無い。
@@ -34,6 +36,7 @@ struct SegmentWaterfallResponse: Codable {
             case fyEnd = "fy_end"
             case lineCut = "line_cut"
             case segments, reorgs, consolidated
+            case salesBasis = "sales_basis"
             case reorgLinks = "reorg_links"
             case reorgFlows = "reorg_flows"
             case reorgEnds = "reorg_ends"

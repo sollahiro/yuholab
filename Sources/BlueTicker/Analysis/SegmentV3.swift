@@ -57,7 +57,8 @@ enum SegmentV3 {
             salesBasis = Self.salesBasis(of: segment, external: external)
         }
         var externalSource = external ?? (
-            salesBasis == segmentSalesBasisExternal ? snapshotFromPayload(segment) : nil)
+            salesBasis == segmentSalesBasisExternal ? snapshotFromPayload(segment)
+                : salesBasis == segmentSalesBasisBank ? bankGrossProfitSnapshot(segment) : nil)
         // 収益の分解注記から読んだ売上（`RevenueNoteSegmentSales`）はタグ付き fact ではない。
         // 利益などの出どころ（骨格の sourceKind）は変えず、売上セルだけ表由来にする。
         if external == nil, Xbrl.revenueRecognitionTextBlockTags.contains(segment.denominatorTag) {
@@ -259,6 +260,27 @@ enum SegmentV3 {
         return segmentSalesBasisExternal
     }
 
+    /// 銀行は外部顧客への売上高を持たないので、セグメント表の業務粗利益（`segmentBankGrossProfitTags`）を
+    /// `external_sales` のセルに載せる（`sales_basis=bank`。経常収益ではない）。報告セグメントの行が
+    /// すべて揃い、行の和が分母（連結の業務粗利益）に一致するときだけ採る。
+    static func bankGrossProfitSnapshot(_ payload: BreakdownSnapshotPayload) -> BreakdownSnapshot? {
+        guard Xbrl.segmentBankGrossProfitTags.contains(payload.denominatorTag),
+            payload.denominator != 0
+        else { return nil }
+        let additive = payload.rows.filter { $0.rowKind == "segment" || $0.rowKind == "reconciling" }
+        guard additive.contains(where: { $0.rowKind == "segment" }),
+            SegmentExternalSales.matches(additive.reduce(0) { $0 + $1.amount }, payload.denominator)
+        else { return nil }
+        // 業務粗利益セルの丸め幅は同じ表の利益セルの decimals に揃える（差額が丸めか実差かを見分けるため）。
+        var snapshot = snapshotFromPayload(payload)
+        snapshot.rows = zip(snapshot.rows, payload.rows).map { row, source in
+            var row = row
+            row.decimals = row.decimals ?? source.profitCell?.decimals
+            return row
+        }
+        return snapshot
+    }
+
     private static func snapshotFromPayload(_ payload: BreakdownSnapshotPayload) -> BreakdownSnapshot {
         BreakdownSnapshot(
             axis: payload.axis, denominator: payload.denominator,
@@ -406,8 +428,9 @@ enum SegmentV3 {
                 write: { $0.externalSales = $1 },
                 consolidated: entityAmount(external?.rows.map(payloadRow) ?? [])
                     ?? nonzero(external?.denominator)
-                    ?? (external == nil && Xbrl.segmentTrueExternalRevenueTags.contains(
+                    ?? (external == nil && (Xbrl.segmentTrueExternalRevenueTags.contains(
                         segment.denominatorTag)
+                        || Xbrl.segmentBankGrossProfitTags.contains(segment.denominatorTag))
                         ? entityAmount(segment.rows) ?? nonzero(segment.denominator) : nil),
                 consolidatedDecimals: entityDecimals(external?.rows ?? []),
                 source: external?.denominatorTag ?? segment.denominatorTag),
