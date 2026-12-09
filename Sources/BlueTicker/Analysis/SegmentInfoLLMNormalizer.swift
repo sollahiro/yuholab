@@ -289,7 +289,7 @@ enum SegmentInfoLLMNormalizer {
             &audit, applied: !belowThreshold && columnAggregate.isConfident,
             needsReview: needsReview)
 
-        let snapshot = BreakdownSnapshot(
+        var snapshot = BreakdownSnapshot(
             axis: publishedAxis,
             denominator: denom,
             denominatorTag: denomTag,
@@ -298,6 +298,15 @@ enum SegmentInfoLLMNormalizer {
             needsReview: needsReview,
             warnings: warnings
         )
+        // 列がセグメント・行が指標の表では、売上に読んだ行の名前が基準を決める（8411 の業務粗利益）。
+        if publishedAxis == breakdownAxisSegment, isSegmentColumnMatrix(table) {
+            let sales = resolveMetricRow(
+                choice.salesRow, rows: candidateMetricRows(in: table),
+                preferred: { preferredSalesRow(in: $0, fiscalYearEnd: fiscalYearEnd) })
+            if let label = sales?.label, isBankGrossProfitRow(label) {
+                snapshot.salesBasis = segmentSalesBasisBank
+            }
+        }
         return (snapshot, audit)
     }
 
@@ -383,6 +392,11 @@ enum SegmentInfoLLMNormalizer {
         let wanted = RevenueRecognitionCandidates.compactCell(label)
         let hits = rows.filter { RevenueRecognitionCandidates.compactCell($0.label) == wanted }
         return hits.count == 1 ? hits.first : nil
+    }
+
+    /// 銀行が売上高に代えて示す行。業務純益は利益の行なので含めない。
+    static func isBankGrossProfitRow(_ label: String) -> Bool {
+        label.contains("業務粗利益") || label.contains("連結粗利益")
     }
 
     static func preferredSalesRow(

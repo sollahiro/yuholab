@@ -56,8 +56,10 @@ enum SegmentV3 {
         } else {
             salesBasis = Self.salesBasis(of: segment, external: external)
         }
+        // 表から業務粗利益を読んだ骨格は、行の金額がそのまま売上セルになる。
+        let tableReadBank = segment.salesBasis == segmentSalesBasisBank
         var externalSource = external ?? (
-            salesBasis == segmentSalesBasisExternal ? snapshotFromPayload(segment)
+            tableReadBank || salesBasis == segmentSalesBasisExternal ? snapshotFromPayload(segment)
                 : salesBasis == segmentSalesBasisBank ? bankGrossProfitSnapshot(segment) : nil)
         // 収益の分解注記から読んだ売上（`RevenueNoteSegmentSales`）はタグ付き fact ではない。
         // 利益などの出どころ（骨格の sourceKind）は変えず、売上セルだけ表由来にする。
@@ -250,6 +252,7 @@ enum SegmentV3 {
         -> String
     {
         if let external, !external.rows.isEmpty { return segmentSalesBasisExternal }
+        if let basis = segment.salesBasis { return basis }
         let tag = segment.denominatorTag
         if Xbrl.segmentIntersegmentInclusiveRevenueTags.contains(tag) {
             return segmentSalesBasisIntersegmentInclusive

@@ -199,6 +199,19 @@ import Testing
             sourceKind: breakdownSourceXbrlFacts, needsReview: false, warnings: [])
     }
 
+    @Test func tableReadBankKeepsAmountsAndIsLabelledBank() {
+        var segment = bankPayload(
+            tag: "llm_table_subtotal", total: 120, members: [("RetailMember", 60), ("MarketMember", 40)])
+        segment.salesBasis = segmentSalesBasisBank
+        let out = SegmentV3.assemble(
+            segment: segment, capitalExpenditures: nil, noncurrentAssetAdditions: nil,
+            overview: nil, overviewTotal: nil, external: nil, edinetCode: "E00000",
+            memberPrefixes: [:], labelsByTag: [:])
+        #expect(out.salesBasis == segmentSalesBasisBank)
+        // 報告セグメントの和が分母に届かなくても（その他が差額になる表）、値は落とさない。
+        #expect(out.rows.first { $0.labelRaw == "RetailMember" }?.externalSales?.value == 60)
+    }
+
     @Test func bankSegmentsCarryGrossProfitAsExternalSalesCells() {
         let segment = bankPayload(
             total: 100,
