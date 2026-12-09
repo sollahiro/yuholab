@@ -30,6 +30,8 @@ struct SegmentCardModel {
     var columns: [BreakdownColumnInput]
     var layout: BreakdownLayout
     var rows: [SegmentSummaryRow]
+    /// 最新期の `sales_basis`。`bank` は、売上高に代えて業務粗利益を載せた銀行。
+    var salesBasis: String? = nil
 }
 
 struct RegionCardModel {
@@ -102,7 +104,8 @@ struct BreakdownModel {
         func segmentModel(_ profitByKey: [String: Double]) -> SegmentCardModel {
             SegmentCardModel(
                 columns: columns, layout: layout,
-                rows: BreakdownSummary.segmentRows(columns: columns, layout: layout, profitByKey: profitByKey))
+                rows: BreakdownSummary.segmentRows(columns: columns, layout: layout, profitByKey: profitByKey),
+                salesBasis: waterfall.years.first?.salesBasis)
         }
 
         // 1 段目: 棒と、利益なしの表。
@@ -331,6 +334,10 @@ private struct SegmentCard: View {
         ) {
             StackedBarChart(layout: layout, accessibilityText: "セグメント別の外部売上の年次推移")
             segmentTable
+            if model.salesBasis == "bank" {
+                AnalysisNote(
+                    text: "銀行は売上高に代えて業務粗利益をセグメント別に開示しているため、棒は業務粗利益です（有価証券報告書のセグメント情報の記載に沿う）。利益率は利益（業務純益など）÷ 業務粗利益です。")
+            }
             AnalysisNote(
                 text: (layout.isNormalized ? "棒は外部売上の構成比（各年の合計を100%、棒の上の数字は合計 \(model.layout.unitName)）。" : "棒は外部売上（\(model.layout.unitName)）。")
                     + (model.layout.hasNegative
