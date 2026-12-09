@@ -204,7 +204,7 @@ import Testing
 
     /// 銀行（sales_basis=bank）: セグメント表の業務粗利益を external_sales のセルに載せる。
     /// りそな S100YDP3 は 法人部門（CorporateBanking）が本社勘定ではなく報告セグメント。
-    // source: code=8308 fy_end=2026-03-31 doc_id=S100YDP3 field=segment.external_sales
+    // source: code=8308 fy_end=2026-03-31 doc_id=S100YDP3 page=223 field=segment.external_sales
     @Test func resonaShowsSegmentGrossOperatingProfit() async throws {
         guard await Self.ensureAvailable("S100YDP3") else { return }
         let assembled = try #require(Self.assemble("S100YDP3"))
@@ -218,7 +218,7 @@ import Testing
     }
 
     /// 三菱UFJ S100YJQO: 8 事業本部の業務粗利益の和は合計 5,991,251 百万円と 3 百万円のずれ（丸め）。
-    // source: code=8306 fy_end=2026-03-31 doc_id=S100YJQO field=segment.external_sales
+    // source: code=8306 fy_end=2026-03-31 doc_id=S100YJQO page=290 field=segment.external_sales
     @Test func mufgShowsSegmentNetRevenueAndKeepsRoundingOffDifferenceRow() async throws {
         guard await Self.ensureAvailable("S100YJQO") else { return }
         let assembled = try #require(Self.assemble("S100YJQO"))
@@ -234,7 +234,7 @@ import Testing
     }
 
     /// 三井住友FG S100YERK: 本社管理等はマイナスの調整行。報告セグメント計 4,844,693 百万円。
-    // source: code=8316 fy_end=2026-03-31 doc_id=S100YERK field=segment.external_sales
+    // source: code=8316 fy_end=2026-03-31 doc_id=S100YERK page=253 field=segment.external_sales
     @Test func smfgShowsConsolidatedGrossProfitByBusinessUnit() async throws {
         guard await Self.ensureAvailable("S100YERK") else { return }
         let assembled = try #require(Self.assemble("S100YERK"))
