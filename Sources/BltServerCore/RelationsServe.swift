@@ -1,15 +1,11 @@
 // 関係の公開 REST（`GET /v1/companies/{code}/relations`）の読み取り。company_relations の格納行だけを返す。
-// 自社の有報の行（顧客・大株主）と、他社の有報からの逆引き（仕入先・大株主になっている会社）。
-// 逆引きは上場企業どうしだけ（`related_code` が付いた行）。
+// 自社の有報の行（大株主）だけを返す。他社の有報からの逆引き（大株主になっている先）は 2026-12 に廃止した。
 // 公開可否は `isPubliclyServableRelation`。`needs_review` は応答に載せない。住所も載せない。
 
 import BltStoreCore
 import BlueTickerCore
 import Fluent
 import Foundation
-
-/// 逆引きで読む行数の上限（1 社が他社の有報に載る件数としては十分大きい）。
-let relationsReverseRowLimit = 5000
 
 /// 公開応答の材料。DB 行から写したもの（テストでも組み立てやすいよう Fluent から切り離す）。
 struct RelationServeRow: Sendable, Equatable {
@@ -108,11 +104,11 @@ func serveStoredRelations(
     }
     let pageSize = min(max(limit ?? companyRelationsDefaultLimit, 1), companyRelationsMaxLimit)
     let result = await serveStored(db: db, logger: logger) { db in
-        let (own, reverse) = try await loadRelationRows(code: code, db: db)
-        let names = await relationCompanyNames(own: own, reverse: reverse)
+        let own = try await loadRelationRows(code: code, db: db)
+        let names = await relationCompanyNames(own: own)
         guard
             let response = buildCompanyRelationsResponse(
-                code: code, own: own, reverse: reverse, types: types, offset: offset,
+                code: code, own: own, types: types, offset: offset,
                 limit: pageSize, companyName: { names[$0] })
         else { return nil }
         return try relationsJSONObject(response)
@@ -124,47 +120,32 @@ func serveStoredRelations(
     }
 }
 
-/// 自社の行と逆引きの行を読む。逆引きは他社の行のうち `related_code = code` の大株主。
-func loadRelationRows(code: String, db: Database) async throws -> (own: [RelationServeRow], reverse: [RelationServeRow]) {
-    let own = try await CompanyRelation.query(on: db)
+/// 自社の行を読む。
+func loadRelationRows(code: String, db: Database) async throws -> [RelationServeRow] {
+    try await CompanyRelation.query(on: db)
         .filter(\.$code == code)
         .sort(\.$section).sort(\.$position)
         .all()
         .map(RelationServeRow.init)
-    let reverse = try await CompanyRelation.query(on: db)
-        .filter(\.$relatedCode == code)
-        .filter(\.$code != code)
-        .filter(\.$kind ~~ reverseRelationKinds)
-        .sort(\.$code).sort(\.$position)
-        .limit(relationsReverseRowLimit)
-        .all()
-        .map(RelationServeRow.init)
-    return (own, reverse)
 }
 
-/// 逆引きに使う相手側の `kind`。
-let reverseRelationKinds = [relationKindMajorShareholder]
-
 /// 応答に出す上場企業コード → 社名（マスタ）。
-func relationCompanyNames(own: [RelationServeRow], reverse: [RelationServeRow]) async -> [String: String] {
-    var codes = Set(own.compactMap(\.relatedCode))
-    codes.formUnion(reverse.map(\.code))
+func relationCompanyNames(own: [RelationServeRow]) async -> [String: String] {
     var names: [String: String] = [:]
-    for code in codes {
+    for code in Set(own.compactMap(\.relatedCode)) {
         if let name = await listedCompanyName(forCode: code) { names[code] = name }
     }
     return names
 }
 
-/// 格納行から公開応答を組み立てる（純粋関数）。公開できる行が自社にも逆引きにも無ければ nil（404）。
+/// 格納行から公開応答を組み立てる（純粋関数）。公開できる行が無ければ nil（404）。
 func buildCompanyRelationsResponse(
-    code: String, own: [RelationServeRow], reverse: [RelationServeRow],
+    code: String, own: [RelationServeRow],
     types: Set<CompanyRelationQueryType>, offset: Int, limit: Int,
     companyName: (String) -> String?
 ) -> CompanyRelationsResponse? {
     let servableOwn = own.filter(\.isServable)
-    let servableReverse = reverse.filter { $0.isServable && $0.relatedCode == code }
-    guard !servableOwn.isEmpty || !servableReverse.isEmpty else { return nil }
+    guard !servableOwn.isEmpty else { return nil }
 
     func ref(_ relatedCode: String?) -> CompanyRelationCompanyRef? {
         guard let relatedCode else { return nil }
@@ -173,15 +154,10 @@ func buildCompanyRelationsResponse(
     func evidence(_ row: RelationServeRow) -> CompanyRelationEvidence {
         CompanyRelationEvidence(docID: row.docID, section: row.section, fyEnd: row.fyEnd, fromCode: row.code)
     }
-    /// 自社の行: 名前解決の結果（`name_exact` / `ambiguous` 等）。
+    /// 名前解決の結果（`name_exact` / `ambiguous` 等）。
     func ownReasons(_ row: RelationServeRow) -> [String] {
         row.resolution.map { [$0] } ?? []
     }
-    /// 逆引きの行: 相手の有報に載っている＋相手側の行の名前解決の結果。
-    func reverseReasons(_ row: RelationServeRow) -> [String] {
-        [relationReasonDisclosedByCounterparty] + (row.resolution.map { [$0] } ?? [])
-    }
-
     var items: [CompanyRelationItem] = []
 
     if types.contains(.majorShareholder) {
@@ -199,47 +175,12 @@ func buildCompanyRelationsResponse(
                     evidence: evidence(row)))
         }
     }
-    if types.contains(.majorShareholderOf) {
-        let held = servableReverse.filter { $0.kind == relationKindMajorShareholder }
-            .sorted { ($0.ratio ?? -1, $1.code) > ($1.ratio ?? -1, $0.code) }
-        items.append(
-            contentsOf: mergedByCounterparty(held, reasons: reverseReasons) { row, reasons in
-                CompanyRelationItem(
-                    type: relationTypeMajorShareholderOf, kind: relationTypeMajorShareholderOf,
-                    company: ref(row.code), nameRaw: companyName(row.code) ?? row.code,
-                    reasons: reasons,
-                    majorShareholder: CompanyRelationMajorShareholder(
-                        rank: row.rank, shares: row.shares, ratio: row.ratio),
-                    evidence: evidence(row))
-            })
-    }
-
     let page = Array(items.dropFirst(offset).prefix(limit))
     let nextOffset = offset + page.count
     return CompanyRelationsResponse(
         code: code, relations: page,
         omitted: omittedRelationTypes(own: own, types: types),
         nextCursor: nextOffset < items.count ? relationsCursor(offset: nextOffset, types: types) : nil)
-}
-
-/// 逆引きの行を相手（提出会社）ごとに 1 件へまとめる。先頭（並べ替え済みの最上位）の行を残し、reasons を合わせる。
-private func mergedByCounterparty(
-    _ rows: [RelationServeRow], reasons: (RelationServeRow) -> [String],
-    make: (RelationServeRow, [String]) -> CompanyRelationItem
-) -> [CompanyRelationItem] {
-    var order: [String] = []
-    var first: [String: RelationServeRow] = [:]
-    var merged: [String: [String]] = [:]
-    for row in rows {
-        if first[row.code] == nil {
-            order.append(row.code)
-            first[row.code] = row
-        }
-        for reason in reasons(row) where !(merged[row.code] ?? []).contains(reason) {
-            merged[row.code, default: []].append(reason)
-        }
-    }
-    return order.compactMap { code in first[code].map { make($0, merged[code] ?? []) } }
 }
 
 /// `next_cursor`。要求の type の組と結び付ける（別の type の要求に使うと 400）。中身は不透明として扱う。

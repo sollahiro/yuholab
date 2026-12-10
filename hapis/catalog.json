@@ -145,7 +145,7 @@
       "path": "/v1/companies/{code}/relations",
       "operation_id": "get-relations",
       "summary": "Major shareholders",
-      "description": "Major shareholders disclosed in annual reports (stored data only), plus the reverse lookup of listed companies in whose reports this issuer is a major shareholder (major_shareholder_of). Each row cites its source filing.",
+      "description": "Major shareholders disclosed in the issuer's annual reports (stored data only). Each row cites its source filing.",
       "parameters": [
         {
           "name": "code",
@@ -158,7 +158,7 @@
           "name": "type",
           "in": "query",
           "required": false,
-          "description": "Comma-separated: major_shareholder, major_shareholder_of. Omit for all types.",
+          "description": "Comma-separated: major_shareholder. Omit for all types.",
           "schema": { "type": "string" }
         },
         {
