@@ -302,7 +302,7 @@ private struct SegmentCard: View {
     }
 
     private let profitWidth: CGFloat = 88
-    private let marginWidth: CGFloat = 52
+    private let marginWidth: CGFloat = 64
 
     /// 利益の列は 1 つの単位にそろえる（行ごとに億円・百万円が混ざらない）。
     private var profitScale: Format.YenScale? {
@@ -369,7 +369,7 @@ private struct SegmentCard: View {
                         .font(row.mark == .noSales ? .caption2 : nil)
                         .foregroundStyle(row.mark == .noSales ? Theme.textMuted : Theme.text)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .fixedSize()
                         .frame(width: marginWidth, alignment: .leading)
                 }
                 .font(.footnote.monospacedDigit())
