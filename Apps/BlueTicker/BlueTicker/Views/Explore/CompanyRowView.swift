@@ -108,7 +108,7 @@ struct CompanyIconView: View {
     var url: String?
     var size: CGFloat = 36
 
-    @State private var image: UIImage?
+    @State private var icon: CompanyIcon?
 
     init(_ company: CompanyRef, size: CGFloat = 36) {
         code = company.code
@@ -120,11 +120,12 @@ struct CompanyIconView: View {
         let corner = max(6, size * 0.22)
         ZStack {
             Color.white
-            if let image {
-                Image(uiImage: image)
+            if let icon {
+                Image(uiImage: icon.image)
                     .resizable()
                     .scaledToFit()
-                    .padding(size * 0.08)
+                    // 端まで色がある画像に余白を足すと、白い枠に見える。
+                    .padding(icon.fillsFrame ? 0 : size * 0.08)
             } else {
                 Image(systemName: "building.2")
                     .font(.system(size: size * 0.38, weight: .medium))
@@ -134,7 +135,7 @@ struct CompanyIconView: View {
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         .task(id: "\(code)|\(url ?? "")") {
-            image = await CompanyIconLoader.shared.image(code: code, preferredURL: url)
+            icon = await CompanyIconLoader.shared.icon(code: code, preferredURL: url)
         }
     }
 }
@@ -156,6 +157,7 @@ actor CompanyIconLoader {
     private static let diskTTL: TimeInterval = 7 * 24 * 60 * 60
 
     private var memory: [String: UIImage] = [:]
+    private var frameFills: [String: Bool] = [:]
     private var missing: [String: Date]
     private var inflight: [String: Task<IconLoadOutcome, Never>] = [:]
     private let defaults: UserDefaults
@@ -176,6 +178,14 @@ actor CompanyIconLoader {
         missing = stored.filter { now.timeIntervalSince($0.value) < Self.missingTTL }
         // 期限切れのファイルは二度とヒットしないので起動時に捨てる（完了は待たない）。
         Task { await self.purgeExpiredDisk() }
+    }
+
+    func icon(code: String, preferredURL: String?) async -> CompanyIcon? {
+        guard let image = await image(code: code, preferredURL: preferredURL) else { return nil }
+        let key = cacheKey(code: code, preferredURL: preferredURL)
+        let fills = frameFills[key] ?? image.cgImage.map(CompanyIconFraming.fillsFrame) ?? false
+        frameFills[key] = fills
+        return CompanyIcon(image: image, fillsFrame: fills)
     }
 
     func image(code: String, preferredURL: String?) async -> UIImage? {
@@ -326,6 +336,54 @@ actor CompanyIconLoader {
 
     private static func modificationDate(_ url: URL) -> Date? {
         (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    }
+}
+
+struct CompanyIcon: Sendable {
+    var image: UIImage
+    /// 端まで色がある画像。タイルの余白を付けずに表示する。
+    var fillsFrame: Bool
+}
+
+/// 画像の外周から、余白なしで敷き詰める画像かを判定する。
+/// 白地のロゴは四隅が白（透過も白地に重ねて白）。端まで色がある画像は四隅に色があり、
+/// 白い模様が辺にかかっていても（例: 波形）外周の過半は色が残る。
+enum CompanyIconFraming {
+    static func fillsFrame(_ image: CGImage) -> Bool {
+        // 正方形でない画像は余白をなくしても帯が残るので対象外。
+        let aspect = Double(image.width) / Double(max(image.height, 1))
+        guard (0.97...1.03).contains(aspect) else { return false }
+        let side = 32
+        var pixels = [UInt8](repeating: 255, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard
+                let context = CGContext(
+                    data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                    bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            let rect = CGRect(x: 0, y: 0, width: side, height: side)
+            context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+            context.fill(rect)
+            context.draw(image, in: rect)
+            return true
+        }
+        guard drawn else { return false }
+        func isColored(_ x: Int, _ y: Int) -> Bool {
+            let offset = (y * side + x) * 4
+            return pixels[offset..<offset + 3].contains { $0 < 231 }
+        }
+        let last = side - 1
+        let corners = [(0, 0), (last, 0), (0, last), (last, last)]
+        guard corners.allSatisfy({ isColored($0.0, $0.1) }) else { return false }
+        var colored = 0
+        for i in 0..<last {
+            for point in [(i, 0), (last, i), (last - i, last), (0, last - i)]
+            where isColored(point.0, point.1) {
+                colored += 1
+            }
+        }
+        return Double(colored) / Double(last * 4) >= 0.6
     }
 }
 
