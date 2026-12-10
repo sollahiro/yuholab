@@ -169,12 +169,23 @@ private struct MajorShareholdersContent: View {
             ShareholderBar(holders: model.holders)
                 .frame(height: 22)
             HStack {
-                Text("開示株主\(model.holders.count)名　\(Format.percent(model.totalPercent))")
+                HStack(spacing: 5) {
+                    Text("開示株主\(model.holders.count)名")
+                        .foregroundStyle(Theme.textMuted)
+                    Text(Format.percent(model.totalPercent))
+                        .foregroundStyle(Theme.text)
+                        .fontWeight(.semibold)
+                }
                 Spacer(minLength: 8)
-                Text("その他の株主 \(Format.percent(model.restPercent))")
+                HStack(spacing: 5) {
+                    Text("その他の株主")
+                        .foregroundStyle(Theme.textMuted)
+                    Text(Format.percent(model.restPercent))
+                        .foregroundStyle(Theme.text)
+                        .fontWeight(.semibold)
+                }
             }
             .font(.caption2)
-            .foregroundStyle(Theme.textMuted)
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: 120), alignment: .leading)],
                 alignment: .leading, spacing: 6
