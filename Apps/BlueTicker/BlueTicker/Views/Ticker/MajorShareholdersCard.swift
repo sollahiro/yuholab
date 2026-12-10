@@ -124,7 +124,6 @@ struct MajorShareholdersModel {
 
     /// 開示された株主の合計（%）。
     var totalPercent: Double { holders.reduce(0) { $0 + $1.percent } }
-    var top3Percent: Double { holders.prefix(3).reduce(0) { $0 + $1.percent } }
     /// 開示されていない残りの株主（%）。
     var restPercent: Double { max(0, 100 - totalPercent) }
 
@@ -167,16 +166,10 @@ private struct MajorShareholdersContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                SummaryTile(
-                    value: Format.percent(model.totalPercent),
-                    label: "開示株主\(model.holders.count)名の合計")
-                SummaryTile(value: Format.percent(model.top3Percent), label: "上位3名の合計")
-            }
             ShareholderBar(holders: model.holders)
                 .frame(height: 22)
             HStack {
-                Text("開示株主\(model.holders.count)名")
+                Text("開示株主\(model.holders.count)名　\(Format.percent(model.totalPercent))")
                 Spacer(minLength: 8)
                 Text("その他の株主 \(Format.percent(model.restPercent))")
             }
@@ -211,27 +204,6 @@ private struct MajorShareholdersContent: View {
             AnalysisNote(
                 text: "名義上の株主です。信託口・カストディは機関投資家の持分で、実質的な株主は分かりません。区分は名称と住所から自動で付けており、誤りがあります。開示株主は有報に記載された分で、記載のない株主は「その他の株主」にまとめています。")
         }
-    }
-}
-
-private struct SummaryTile: View {
-    var value: String
-    var label: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value)
-                .font(.title3.weight(.bold).monospacedDigit())
-                .foregroundStyle(Theme.text)
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(Theme.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.control, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityElement(children: .combine)
     }
 }
 
