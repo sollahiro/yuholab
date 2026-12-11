@@ -179,8 +179,11 @@ enum BreakdownNormalizer {
         // 3次判定（親子の二重計上）: 報告セグメントの親（子の合計に一致する member）が子と同居し、
         // 足すと連結を 5% 超えるとき、親を小計に落とす（花王 S100VFNW: コンシューマープロダクツ事業が
         // 化粧品・HBC・ハイジーン・ライフケアの親）。社名・member 名は見ない。
-        demoteAggregateParentSegments(
-            kinds: &kinds, amounts: perMember.mapValues(\.value), total: consolidatedSales)
+        let decompositionChildren = demoteAggregateParentSegments(
+            kinds: &kinds, amounts: perMember.mapValues(\.value), total: consolidatedSales,
+            profits: profitByMember.mapValues(\.value))
+        // 売上の分解の列（利益は「−」）に利益 0 を出さない（開示が無いものはキーを省く）。
+        for member in decompositionChildren { profitByMember[member] = nil }
 
         // 高島屋型: 財務取り込み が NetSales（売上高）を取る一方、セグメント注記の
         // RevenuesFromExternalCustomers は営業収益ベース。財務取り込み 売上を分母にしたままだと
@@ -1107,30 +1110,68 @@ enum BreakdownNormalizer {
     /// 親セグメント（他の 2 つ以上の segment の合計に ±0.5% で一致する member）を、子と同居して
     /// 二重計上になるときだけ `subtotal` にする。親候補を金額の大きい順に落として和が連結の ±5% に
     /// 収まるときだけ採用する（偶然の一致で落とさない）。連結売上が無い・既に ±5% 内なら何もしない。
+    ///
+    /// `profits` を渡すと、親の利益が開示され（0 以外）、和が親に一致する子の利益がどれも 0 か
+    /// 無いときは、子を報告セグメントの売上の分解（「収益の分解」の列。利益は「−」）とみなし、
+    /// 親ではなく子を `subtotal` にする（3909 S100YMC0: 情報通信関連事業 = リユース関連事業 +
+    /// その他の事業。子の利益は「−」）。子として落とした member を返す（呼び出し側で利益を消す）。
+    @discardableResult
     static func demoteAggregateParentSegments(
-        kinds: inout [String: String], amounts: [String: Double], total: Double?
-    ) {
-        guard let total, total > 0 else { return }
+        kinds: inout [String: String], amounts: [String: Double], total: Double?,
+        profits: [String: Double]? = nil
+    ) -> Set<String> {
+        guard let total, total > 0 else { return [] }
         let included = reconciledAmount(kinds: kinds, amounts: amounts)
-        guard included > 0, abs(included - total) / total > 0.05 else { return }
+        guard included > 0, abs(included - total) / total > 0.05 else { return [] }
         let segments = amounts.keys.filter { kinds[$0] == "segment" && (amounts[$0] ?? 0) > 0 }.sorted()
-        guard segments.count >= 3, segments.count <= 16 else { return }
+        guard segments.count >= 3, segments.count <= 16 else { return [] }
         let parents = segments.filter { parent in
             let others = segments.filter { $0 != parent }.map { amounts[$0]! }
             return hasSubsetSum(of: others, near: amounts[parent]!, minCount: 2)
         }
-        guard !parents.isEmpty else { return }
+        guard !parents.isEmpty else { return [] }
         // 偶然の部分和一致を避けるため、金額の大きい親候補から 1 つずつ落とし、
         // 連結の ±5% に収まった時点で止める（収まらなければ何も落とさない）。
         var trial = kinds
+        var decomposition: Set<String> = []
         for parent in parents.sorted(by: { amounts[$0]! > amounts[$1]! }) {
-            trial[parent] = "subtotal"
+            if let profits, let children = revenueDecompositionChildren(
+                of: parent, segments: segments, amounts: amounts, profits: profits)
+            {
+                for child in children { trial[child] = "subtotal" }
+                decomposition.formUnion(children)
+            } else {
+                trial[parent] = "subtotal"
+            }
             let sum = reconciledAmount(kinds: trial, amounts: amounts)
             if sum > 0, abs(sum - total) / total <= 0.05 {
                 kinds = trial
-                return
+                return decomposition
             }
         }
+        return []
+    }
+
+    /// 親の利益が 0 以外で開示され、和が親の ±0.5% に一致する子の組のうち、利益がどれも 0 か
+    /// 無い組。無ければ nil（親子の二重計上として親を落とす通常の扱い）。
+    private static func revenueDecompositionChildren(
+        of parent: String, segments: [String], amounts: [String: Double], profits: [String: Double]
+    ) -> [String]? {
+        guard let parentProfit = profits[parent], parentProfit != 0 else { return nil }
+        let others = segments.filter { $0 != parent }
+        let target = amounts[parent]!
+        let tolerance = target * 0.005
+        for mask in 1..<(1 << others.count) where mask.nonzeroBitCount >= 2 {
+            var sum = 0.0
+            var children: [String] = []
+            for (i, member) in others.enumerated() where mask & (1 << i) != 0 {
+                sum += amounts[member]!
+                children.append(member)
+            }
+            guard abs(sum - target) <= tolerance else { continue }
+            if children.allSatisfy({ (profits[$0] ?? 0) == 0 }) { return children }
+        }
+        return nil
     }
 
     /// `values` のうち `minCount` 個以上の部分集合の和が `target` の ±0.5% に収まるか。

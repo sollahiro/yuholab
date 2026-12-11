@@ -134,6 +134,32 @@ import Testing
         #expect(Self.externalSales(assembled, member: Xbrl.entityTotalMemberName) == 13_655_000_000)
     }
 
+    /// 3909: 情報通信関連事業（1,379,904 / △10,495 千円）は報告セグメント。リユース関連事業
+    /// 1,358,553 とその他の事業 21,350 はその売上の分解の列で、利益は「−」（注4）。
+    /// 子の和が親に一致しても、子の利益が無いので親ではなく子を合計から外し、利益 0 を出さない。
+    // source: code=3909 fy_end=2026-03-31 doc_id=S100YMC0 page=79 field=segment.profit
+    @Test func telecomSegmentKeepsItsRevenueDecompositionOutOfTotal() async throws {
+        guard await Self.ensureAvailable("S100YMC0") else { return }
+        let assembled = try #require(Self.assemble("S100YMC0"))
+        let dump = assembled.rows.map {
+            "\($0.labelRaw) kind=\($0.rowKind) sales=\($0.externalSales?.value ?? $0.amount) profit=\($0.profit.map { String(format: "%.0f", $0) } ?? "nil")"
+        }.joined(separator: "\n")
+        func row(_ member: String) -> BreakdownRowPayload? {
+            assembled.rows.first { $0.labelRaw == member }
+        }
+        let telecom = row("TelecommunicationsReportableSegmentMember")
+        #expect(telecom?.rowKind == "segment", "\(dump)")
+        #expect(telecom?.profit == -10_495_000, "\(dump)")
+        for member in ["ReuseMobileRelatedBusinessReportableSegmentMember", "OtherBusinessReportableSegmentMember"] {
+            #expect(row(member)?.rowKind != "segment", "\(member)\n\(dump)")
+            #expect(row(member)?.profit == nil, "\(member)\n\(dump)")
+        }
+        let segmentProfits = assembled.rows.filter { $0.rowKind == "segment" }.map { $0.profit }
+        #expect(!segmentProfits.contains(0), "\(dump)")
+        let difference = assembled.rows.first { $0.rowKind == breakdownRowKindDifference }
+        #expect(difference?.profit == nil, "\(dump)")
+    }
+
     /// トヨタ: 自動車の設備投資は tagged 円。丸め幅の差額は差額行に出さない。
     // source: code=7203 fy_end=2026-03-31 doc_id=S100Y8NY page=146 field=segment.capital_expenditures
     @Test func toyotaKeepsRawYenAndOmitsRoundingDifference() async throws {
