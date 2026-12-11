@@ -782,8 +782,8 @@ enum InterestBearingDebtBreakdown {
             ? nil
             : bsDebtSum + (bsLeaseSum > 0 ? bsLeaseSum : leaseSupplement) + otherInterestBearingSum
         // 0 以下の分母では coverage を測れない（0/0 を帯内と誤判定しない）
-        let denominator = rawDenominator.flatMap { $0 > 0 ? $0 : nil }
-        if denominator != nil, leaseFromNotes {
+        let denominatorWithOther = rawDenominator.flatMap { $0 > 0 ? $0 : nil }
+        if denominatorWithOther != nil, leaseFromNotes {
             warnings.append(breakdownWarningIBDLeaseDenominatorFromNotes)
             sentences.append("lease_denominator_from_notes")
         }
@@ -855,6 +855,19 @@ enum InterestBearingDebtBreakdown {
             leaseRows = balanceSheetLeaseRows()
         } else {
             return .notApplicable(reason: breakdownNotApplicableNotFound)
+        }
+
+        // 「その他有利子負債」の内訳は明細表を主にしたときだけ合計に入る。BS 主（明細表を帯外で
+        // 退けた等）では公開 coverage の分母からも外す（第一生命 S100Y8NY）。
+        let denominator: Double?
+        if primary == ibdRowSourceBalanceSheet, otherInterestBearingSum > 0 {
+            denominator = denominatorWithOther.flatMap { base in
+                let reduced = base - otherInterestBearingSum
+                return reduced > 0 ? reduced : nil
+            }
+            sentences.append("schedule_other_interest_bearing_out_of_denominator primary=balance_sheet")
+        } else {
+            denominator = denominatorWithOther
         }
 
         // 6. BS を基準に明細表と突き合わせ、合計に入れる行（in_total）と除外行（理由つき）を決める。

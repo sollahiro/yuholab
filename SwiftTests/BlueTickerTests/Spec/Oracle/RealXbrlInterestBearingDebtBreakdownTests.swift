@@ -1296,6 +1296,10 @@ private struct AllInterestBearingIBDDecider: InterestBearingDebtDeciding {
         } else {
             lines.append("schedule: none")
         }
+        if let html = XBRLUtils.extractTextblockHtml(
+            in: dir, textblockTag: Xbrl.borrowingsScheduleTextblockTag) {
+            lines.append("  schedule_html " + String(html.prefix(12_000)).replacingOccurrences(of: "\n", with: " "))
+        }
         let inputs = InterestBearingDebtBreakdown.inputs(xbrlDir: dir)
         for row in inputs.balanceSheet {
             lines.append("  bs label=\(row.labelRaw) tag=\(row.tag ?? "-") preset=\(row.presetClass.map { "\($0)" } ?? "nil") cur=\(row.closing.map { String(format: "%.0f", $0) } ?? "nil")")

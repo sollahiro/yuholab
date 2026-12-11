@@ -318,8 +318,8 @@ enum BorrowingsSchedule {
         var rawRows: [RawRow] = []
         var totalCurrent: Double?
         var totalPrior: Double?
-        // 値の無い独立した見出し行「その他有利子負債」の下の行に、見出しを持たせる（縦積みセルの
-        // 見出しと同じ扱い）。次の値なし行か合計で終わる。
+        // 独立した行「その他有利子負債」（値の有無を問わない）の下の行に、見出しを持たせる（縦積み
+        // セルの見出しと同じ扱い）。次の値なし行か合計で終わる。
         var regionHeading: String?
 
         rowLoop: for row in rows {
@@ -380,13 +380,18 @@ enum BorrowingsSchedule {
             // 消えていた（値のある行が丸ごと欠落するバグ）。値なし行も indent 付きの RawRow として
             // 残し、内訳を持つカテゴリ小計として除外されなかった場合のみ、後段（component化時）で
             // 値なしとして最終的に落とす。
-            if current == nil && prior == nil {
+            let valued = current != nil || prior != nil
+            let rowHeading = valued ? regionHeading : nil
+            if !valued {
                 regionHeading = label.contains("有利子負債") ? label : nil
+            } else if label.contains("有利子負債") {
+                // 値のある「その他有利子負債」行（1年内分を兼ねる）の後に、同じ区分の内訳行
+                // （長期未払金・割賦未払金の1年超分等）が続く（5388 S100YLG9）。
+                regionHeading = label
             }
             rawRows.append(RawRow(
                 label: label, indent: indentLevel(of: labelPs.first), current: current, prior: prior, rate: rate,
-                isVerticalStackItem: false,
-                stackHeading: (current != nil || prior != nil) ? regionHeading : nil))
+                isVerticalStackItem: false, stackHeading: rowHeading))
         }
 
         // カテゴリ小計（内訳がぶら下がる行）を除外し、二重計上を防ぐ。
