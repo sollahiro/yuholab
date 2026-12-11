@@ -266,6 +266,30 @@ enum BorrowingsSchedule {
         return false
     }
 
+    /// 深い行が続く値あり行の値が、すぐ下の段（部分木内で最も浅い段）の値あり行の和より丸め幅を
+    /// 超えて小さいか。小計は内訳の和より小さくならないので、そのときは小計ではなく、インデントの
+    /// 揺れで後続の行が深く見えただけ（7771 S100YKSP: 「１年以内に返済予定のリース債務」8,038 の
+    /// 後に、インデント付きの「長期借入金(…を除く。)」486,489 が続く）。
+    private static func isSmallerThanDirectChildren(_ rawRows: [RawRow], parentIndex: Int) -> Bool {
+        let parent = rawRows[parentIndex]
+        var subtree: [RawRow] = []
+        var j = parentIndex + 1
+        while j < rawRows.count, !rawRows[j].isVerticalStackItem, rawRows[j].indent > parent.indent {
+            subtree.append(rawRows[j])
+            j += 1
+        }
+        guard let childIndent = subtree.map(\.indent).min() else { return false }
+        let children = subtree.filter { $0.indent == childIndent }
+        for column in [\RawRow.current, \RawRow.prior] {
+            guard let value = parent[keyPath: column] else { continue }
+            let childValues = children.compactMap { $0[keyPath: column] }
+            guard !childValues.isEmpty else { continue }
+            let tolerance = Double(childValues.count + 1) * 0.5
+            if value < childValues.reduce(0, +) - tolerance { return true }
+        }
+        return false
+    }
+
     /// 「区分 | 当期首残高 | 当期末残高 | 平均利率 | 返済期限」表を1行ずつ読む共通処理
     /// （`extract`・`extractRows` 両方から使う。表探索・合計行判定・合算フォールバックを1箇所に集約）。
     ///
@@ -407,7 +431,8 @@ enum BorrowingsSchedule {
         // （東京電力 S100YIHR・ダイキン S100YFQL 実データ検証2026-08-05）。
         var components: [Row] = []
         for i in rawRows.indices {
-            if hasValuedDescendantInSubtree(rawRows, parentIndex: i) { continue }
+            if hasValuedDescendantInSubtree(rawRows, parentIndex: i),
+               !isSmallerThanDirectChildren(rawRows, parentIndex: i) { continue }
             let r = rawRows[i]
             // 区分ヘッダ・「該当事項はありません」等の非数値行（内訳を持つカテゴリ小計として上で
             // 除外されなかったもの）は出力しない。
