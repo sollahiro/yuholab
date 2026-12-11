@@ -5,7 +5,8 @@
 //
 // 値は開示のセルそのまま。円への倍率は同じ列のタグ付きセル（fact 値 ÷ セルの表示値）から出し、
 // すべて同じ倍率のときだけ使う（億円・百万円を固定しない）。未タグ行の和が
-// 「合計（分母）− タグ付き segment / reconciling 行」にぴったり一致しなければ何も足さない（差額で埋めない）。
+// 「合計（分母）− タグ付き segment / reconciling 行」に表示単位の丸め幅の中で一致しなければ何も足さない
+// （差額で埋めない）。
 // 行の種別（reconciling / segment）は語で決めず Jev が分類する（3 回一致・0.9）。合計・小計と
 // 判定された行が1つでもある・キーが無い・合意できないときは足さない（fail-closed）。
 
@@ -97,8 +98,11 @@ enum CapexOverviewUntaggedRowFill {
         }
         guard !rows.isEmpty, rows.count <= maxCandidates else { return nil }
         let sum = rows.reduce(0.0) { $0 + yen($1, in: table) }
-        // 表示値 × 倍率は開示の丸め単位どおり。円の端数（浮動小数）だけを許す。
-        guard abs(sum - gap) < 0.5 else { return nil }
+        // 表の各数値は表示単位で別々に丸めてある（4680 S100YJKU: 合計 66,844 − 日本 14,167 − 米国 42,530
+        // = 10,147 に対し「その他」の表示は 10,146百万円）。足し引きした数値ごとに表示単位の半分まで
+        // ずれ得るので、その幅だけ許す（それを超える差は差額で埋めない）。
+        guard abs(sum - gap) <= roundingTolerance(snapshot: snapshot, table: table, untagged: rows.count)
+        else { return nil }
         return rows
     }
 
@@ -120,7 +124,8 @@ enum CapexOverviewUntaggedRowFill {
                     labelRaw: row.label, label: row.label, amount: amount,
                     share: amount / snapshot.denominator, profit: nil, rowKind: role))
         }
-        guard abs(residual(of: filled)) < 0.5 else { return nil }
+        guard abs(residual(of: filled)) <= roundingTolerance(snapshot: snapshot, table: table, untagged: rows.count)
+        else { return nil }
         // 行の和が分母と一致したので、行不足による乖離警告は解消する。
         filled.warnings.removeAll { $0.hasSuffix("_segment_sum_far_from_total") }
         filled.needsReview = !filled.warnings.isEmpty
@@ -154,6 +159,26 @@ enum CapexOverviewUntaggedRowFill {
             threshold: jevPolicy.auditThreshold, applied: filled != nil, needsReview: false,
             sentences: sentences, calls: calls)
         return FillResult(snapshot: filled ?? snapshot, audit: audit)
+    }
+
+    /// 合計・タグ付き segment / reconciling 行・未タグ行の数値それぞれが表示単位の半分までずれ得る幅（円）。
+    /// 表示単位は倍率 ÷ 10^小数桁（表示値がすべて整数なら倍率そのもの）。円の端数も 0.5 まで許す。
+    static func roundingTolerance(snapshot: BreakdownSnapshot, table: Table, untagged: Int) -> Double {
+        let figures = snapshot.rows.filter { $0.rowKind == "segment" || $0.rowKind == "reconciling" }.count
+            + 1 + untagged
+        let unit = table.yenPerDisplayUnit / pow(10, Double(displayDecimals(table)))
+        return max(0.5, Double(figures) * unit / 2)
+    }
+
+    /// 表の金額列の表示値の小数桁（0〜3）。
+    static func displayDecimals(_ table: Table) -> Int {
+        for digits in 0...3 {
+            let scale = pow(10, Double(digits))
+            if table.rows.allSatisfy({ abs(($0.display * scale).rounded() - $0.display * scale) < 1e-6 }) {
+                return digits
+            }
+        }
+        return 3
     }
 
     private static func residual(of snapshot: BreakdownSnapshot) -> Double {

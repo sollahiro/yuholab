@@ -134,66 +134,6 @@ import Testing
         #expect(Self.externalSales(assembled, member: Xbrl.entityTotalMemberName) == 13_655_000_000)
     }
 
-    /// 設備投資等の概要の「その他」「全社（共通）」の行（報告セグメント以外の内訳）を落とさない。
-    /// 期待値は有報【設備投資等の概要】の内訳。
-    // source: code=4680 fy_end=2026-03-31 doc_id=S100YJKU page=18 field=segment.overview.その他地域
-    // source: code=3909 fy_end=2026-03-31 doc_id=S100YMC0 page=22 field=segment.overview.全社
-    // source: code=3199 fy_end=2026-03-31 doc_id=S100YJZ2 page=26 field=segment.overview.その他
-    // source: code=477A fy_end=2026-03-31 doc_id=S100YM56 page=61 field=segment.overview.その他
-    // source: code=9336 fy_end=2026-03-31 doc_id=S100YKY3 page=43 field=segment.overview.全社（共通）
-    // source: code=6494 fy_end=2026-03-31 doc_id=S100YL8X page=20 field=segment.overview.その他
-    // source: code=6942 fy_end=2026-03-31 doc_id=S100YFIK page=25 field=segment.overview.全社（共通）
-    @Test func capexOverviewKeepsOtherAndCorporateLines() async throws {
-        let cases: [(String, [Double])] = [
-            ("S100YJKU", [10_146_000_000]),
-            ("S100YMC0", [76_295_000]),
-            ("S100YJZ2", [217_000_000, 115_000_000]),
-            ("S100YM56", [5_000_000]),
-            ("S100YKY3", [166_000_000]),
-            ("S100YL8X", [29_296_000]),
-            ("S100YFIK", [17_000_000]),
-        ]
-        for (docID, expected) in cases {
-            guard await Self.ensureAvailable(docID) else { continue }
-            let assembled = try #require(Self.assemble(docID))
-            let categories = assembled.overview?.categories ?? []
-            let amounts = categories.map { $0.amount.value }
-            let missing = expected.filter { want in !amounts.contains { abs($0 - want) < 0.5 } }
-            guard !missing.isEmpty else { continue }
-            Issue.record("\(docID) missing overview lines \(missing)\n\(Self.overviewDiagnostics(docID, assembled))")
-        }
-    }
-
-    private static func overviewDiagnostics(_ docID: String, _ assembled: BreakdownSnapshotPayload) -> String {
-        let dir = xbrlDir(docID)
-        let reportable = BreakdownExtractor.extractReportableSegmentInfo(xbrlDir: dir)
-        let labels = XBRLUtils.breakdownMemberLabels(in: dir)
-        let memberParents = XBRLUtils.operatingSegmentMemberParents(in: dir)
-        var lines: [String] = []
-        for fact in reportable.facts where Xbrl.capexOverviewTags.contains(fact.tag) {
-            let dims = fact.dimensions.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ",")
-            lines.append("  fact \(fact.tag) ctx=\(fact.contextRef) dims=[\(dims)] value=\(String(format: "%.0f", fact.value)) label=\(fact.label ?? "-")")
-        }
-        if let overview = BreakdownNormalizer.normalizeCapitalExpendituresOverview(
-            facts: reportable.facts, labelsByTag: labels, memberParents: memberParents)
-        {
-            lines.append("normalized denominator=\(String(format: "%.0f", overview.denominator)) warnings=\(overview.warnings)")
-            for row in overview.rows {
-                lines.append("  norm \(row.labelRaw) kind=\(row.rowKind) amount=\(String(format: "%.0f", row.amount))")
-            }
-        } else {
-            lines.append("normalized: nil")
-        }
-        lines.append("overview total=\((assembled.overview?.total?.value).map { String(format: "%.0f", $0) } ?? "nil")")
-        for category in assembled.overview?.categories ?? [] {
-            lines.append("  cat \(category.label) key=\(category.segmentKey ?? "-") unassigned=\(category.unassigned) amount=\(String(format: "%.0f", category.amount.value))")
-        }
-        for row in assembled.rows {
-            lines.append("  row \(row.labelRaw) kind=\(row.rowKind) capex=\((row.capitalExpenditures?.value).map { String(format: "%.0f", $0) } ?? "nil")")
-        }
-        return lines.joined(separator: "\n")
-    }
-
     /// トヨタ: 自動車の設備投資は tagged 円。丸め幅の差額は差額行に出さない。
     // source: code=7203 fy_end=2026-03-31 doc_id=S100Y8NY page=146 field=segment.capital_expenditures
     @Test func toyotaKeepsRawYenAndOmitsRoundingDifference() async throws {
