@@ -20,6 +20,13 @@ struct AnalysisView: View {
     @State private var response: FinancialsResponse?
     @State private var errorMessage: String?
     @State private var breakdown: BreakdownModel?
+    /// いま表示している財務データの銘柄。上に積んだ画面（大株主から開いた別の会社など）から戻ると
+    /// `.task` がもう一度走るので、同じ銘柄なら表示を消さずに取り直す（消すと読み込み中の表示に
+    /// 切り替わり、スクロール位置が先頭へ戻る）。
+    @State private var shownCode: String?
+    /// 内訳を最後まで読み終えた銘柄。戻ったときは取り直さない（途中の段階に戻るとカードの高さが
+    /// 変わって位置がずれる。最新にしたいときは引っ張って更新）。
+    @State private var breakdownCode: String?
 
     var body: some View {
         Group {
@@ -34,14 +41,19 @@ struct AnalysisView: View {
             }
         }
         .task(id: code) {
-            response = nil
-            errorMessage = nil
+            if shownCode != code {
+                response = nil
+                errorMessage = nil
+                shownCode = code
+            }
             await load()
         }
         // 内訳カードは財務データとは別に取る。失敗してもカードを出さないだけ。
         .task(id: code) {
+            guard breakdownCode != code else { return }
             breakdown = nil
             await BreakdownModel.load(code: code) { breakdown = $0 }
+            if !Task.isCancelled { breakdownCode = code }
         }
     }
 

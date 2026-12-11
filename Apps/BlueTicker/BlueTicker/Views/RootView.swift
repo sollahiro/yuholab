@@ -8,6 +8,8 @@ struct RootView: View {
     @State private var searchPath = NavigationPath()
     @State private var listPath = NavigationPath()
     @State private var searchQuery = ""
+    /// 選択中のホームタブをもう一度押した回数。押すたびに TopView が検索（入力と候補）を解除する。
+    @State private var homeReselect = 0
     @State private var feedSession = FeedSession()
     /// 大画面（regular 幅）の状態。開閉・回転でサイズクラスが変わっても失わないよう、ここで持つ。
     @State private var large = LargeScreenModel()
@@ -16,7 +18,7 @@ struct RootView: View {
     @Query(sort: \WatchedCompany.sortOrder) private var watched: [WatchedCompany]
 
     var body: some View {
-        TabView(selection: $tab) {
+        TabView(selection: tabSelection) {
             homeTab
                 .tabItem { Label("ホーム", systemImage: "house") }
                 .tag(0)
@@ -77,6 +79,19 @@ struct RootView: View {
 
     private var isRegular: Bool { horizontalSizeClass == .regular }
 
+    /// 選択中のタブをもう一度押すと、同じ値で setter が呼ばれる（onChange では拾えない）。
+    /// ホームでそれが起きたら検索を解除する。銘柄画面を開いていたときの「ルートへ戻る」はシステムが行う。
+    private var tabSelection: Binding<Int> {
+        Binding {
+            tab
+        } set: { newValue in
+            if newValue == tab, newValue == 0, !isRegular {
+                homeReselect += 1
+            }
+            tab = newValue
+        }
+    }
+
     private static func path(for company: CompanyRef?) -> NavigationPath {
         company.map { NavigationPath([$0]) } ?? NavigationPath()
     }
@@ -87,7 +102,7 @@ struct RootView: View {
             RegularHomeView(model: large, feed: feedSession, query: $searchQuery)
         } else {
             NavigationStack(path: $searchPath) {
-                TopView(query: $searchQuery, feed: feedSession)
+                TopView(query: $searchQuery, feed: feedSession, resetToken: homeReselect)
                     .readableWidth()
                     .navigationDestination(for: CompanyRef.self) { ticker($0, tab: 0) }
             }

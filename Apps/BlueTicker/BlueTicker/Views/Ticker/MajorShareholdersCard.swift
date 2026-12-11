@@ -7,6 +7,9 @@ struct MajorShareholdersCard: View {
     var code: String
 
     @State private var state: MajorShareholdersLoadState = .loading
+    /// いま表示している株主の銘柄。株主から別の会社へ進んで戻ると `.task` がもう一度走るので、
+    /// 同じ銘柄なら読み込み中に戻さず、表示したまま取り直す（カードが縮んで位置がずれないように）。
+    @State private var shownCode: String?
 
     var body: some View {
         AnalysisCard(title: "株主構成") {
@@ -35,7 +38,10 @@ struct MajorShareholdersCard: View {
     }
 
     private func load() async {
-        state = .loading
+        if shownCode != code {
+            state = .loading
+            shownCode = code
+        }
         do {
             let response = try await APIClient.shared.relations(
                 code: code, type: "major_shareholder", limit: 100)
@@ -46,6 +52,8 @@ struct MajorShareholdersCard: View {
         } catch is CancellationError {
             return
         } catch {
+            // 戻ったときの取り直しに失敗しても、表示中の株主は消さない。
+            if case .loaded = state { return }
             state = .failed(error.localizedDescription)
         }
     }

@@ -46,6 +46,8 @@ final class FeedSession {
 struct TopView: View {
     @Binding var query: String
     @Bindable var feed: FeedSession
+    /// 変わるたびに検索を解除する（ホームタブをもう一度押したとき）。
+    var resetToken = 0
     @State private var searchFocused = false
     @State private var searchResults: [CompanyHit] = []
     @State private var searchError: String?
@@ -77,6 +79,11 @@ struct TopView: View {
         }
         .onChange(of: query) { _, newValue in
             scheduleSearch(newValue, debounce: .milliseconds(280))
+        }
+        .onChange(of: resetToken) {
+            // 入力を消してキーボードを閉じ、キュレーションへ戻す。
+            query = ""
+            searchFocused = false
         }
         .task { await feed.refresh() }
     }
@@ -369,5 +376,9 @@ struct TopSearchBar: View {
         .padding(.top, 4)
         .padding(.bottom, 6)
         .onChange(of: focused) { _, newValue in isFocused = newValue }
+        // 外から解除されたとき（ホームタブの再タップ）はフォーカスも外す。
+        .onChange(of: isFocused) { _, newValue in
+            if !newValue, focused { focused = false }
+        }
     }
 }
