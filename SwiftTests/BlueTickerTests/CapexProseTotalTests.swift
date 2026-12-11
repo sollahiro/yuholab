@@ -65,6 +65,18 @@ private struct ScriptedCapexDecider: CapexProseDeciding {
         #expect(json.contains("特定の事業"))
     }
 
+    /// 残差判定の基準文が、報告セグメント以外の「その他地域」「その他」の事業に限った金額も特定の事業・地域の
+    /// 金額(`segment_amount`)だと、Jev に明示している。4680 S100YJKU「その他地域において…10,146百万円」の
+    /// 確信度は旧文面で 0.81・0.92・0.87(中央値 0.87、しきい値 0.9 未満で採用されない)だった。
+    /// 実際の判定は Jev なので、ここでは文面だけを固定する。
+    @Test func remainderCriteriaNamesOtherRegionsAsSegmentAmount() throws {
+        let body = try #require(
+            OpenRouterCapexProseDecider.remainderRequestJSON(model: "m", sentence: "文"))
+        let json = try #require(String(data: body, encoding: .utf8))
+        #expect(json.contains("その他地域"))
+        #expect(json.contains("報告セグメント以外の"))
+    }
+
     @Test func appliesCompanyTotalToOverviewCellOnly() async throws {
         let text = "当連結会計年度の設備投資は4,409百万円であります。"
         let applied = await CapexProseTotalDecision.decide(
