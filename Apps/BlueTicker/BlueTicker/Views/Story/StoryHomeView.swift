@@ -101,7 +101,6 @@ struct StoryHomeView: View {
     private var home: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                topBar
                 sectionHeader("最近有報を提出した企業") {
                     if feed.isFirstLoading {
                         ProgressView()
@@ -111,13 +110,7 @@ struct StoryHomeView: View {
                     }
                 }
                 rail
-                sectionHeader("リスト") {
-                    if !watched.isEmpty {
-                        Text("\(watched.count)社・長押しで並べ替え・削除")
-                            .font(.caption)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
+                sectionHeader("リスト") { EmptyView() }
                 watchSection
                 #if DEBUG
                     debugLab
@@ -125,7 +118,7 @@ struct StoryHomeView: View {
                 VersionMarkFooter()
                     .padding(.top, 16)
             }
-            .padding(.top, 4)
+            .padding(.top, 8)
             .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin in
                 contentOrigin = origin
             }
@@ -142,15 +135,6 @@ struct StoryHomeView: View {
         .scrollIndicators(.hidden)
         .background(Theme.shell.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
-    }
-
-    private var topBar: some View {
-        HStack {
-            YuhoLabLogo(height: 30)
-            Spacer(minLength: 8)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
     }
 
     private func sectionHeader<Trailing: View>(
@@ -317,26 +301,23 @@ struct StoryHomeView: View {
     }
 
     private var trashZone: some View {
-        HStack(spacing: 8) {
-            Image(systemName: trashTargeted ? "trash.fill" : "trash")
-                .font(.title3.weight(.semibold))
-            Text("ここで離すとリストから外す")
-                .font(.subheadline.weight(.semibold))
-        }
-        .foregroundStyle(trashTargeted ? Color.white : Theme.negative)
-        .frame(maxWidth: .infinity, minHeight: 64)
-        .background(
-            trashTargeted ? Theme.negative : Theme.negative.opacity(0.18),
-            in: Capsule()
-        )
-        .overlay { Capsule().stroke(Theme.negative.opacity(0.45), lineWidth: 1) }
-        .scaleEffect(trashTargeted ? 1.04 : 1)
-        .animation(.snappy, value: trashTargeted)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-            trashFrame = frame
-        }
-        .onDisappear { trashFrame = .zero }
-        .accessibilityLabel("ゴミ箱。ここへドラッグするとリストから外します")
+        Image(systemName: trashTargeted ? "trash.fill" : "trash")
+            .font(.title2.weight(.semibold))
+            .foregroundStyle(trashTargeted ? Color.white : Theme.negative)
+            .frame(width: 72, height: 72)
+            .background(
+                trashTargeted ? Theme.negative : Theme.negative.opacity(0.18),
+                in: Circle()
+            )
+            .overlay { Circle().stroke(Theme.negative.opacity(0.45), lineWidth: 1) }
+            .frame(maxWidth: .infinity)
+            .scaleEffect(trashTargeted ? 1.12 : 1)
+            .animation(.snappy, value: trashTargeted)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                trashFrame = frame
+            }
+            .onDisappear { trashFrame = .zero }
+            .accessibilityLabel("ゴミ箱。ここへドラッグするとリストから外します")
     }
 
     // MARK: - ストーリー
