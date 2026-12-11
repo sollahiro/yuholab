@@ -207,20 +207,29 @@ enum SegmentV3 {
     /// （「連結（非継続事業調整前）」「TotalOfReportableSegments…」など）が segment のまま残り、
     /// 連結を 5% 超える二重計上になっているとき、その行を `subtotal` にする。判定は
     /// `BreakdownNormalizer.demoteAggregateParentSegments`（社名・member 名は見ない）。
+    /// 子が親の売上の分解（利益は「−」）なら、親ではなく子を `subtotal` にする。
     static func demoteAggregateParents(_ rows: inout [BreakdownRowPayload], fallbackTotal: Double) {
         let entity = rows.first { $0.rowKind == breakdownRowKindEntityTotal }?.amount
         let total = (entity ?? 0) > 0 ? entity : (fallbackTotal > 0 ? fallbackTotal : nil)
         var kinds: [String: String] = [:]
         var amounts: [String: Double] = [:]
+        var profits: [String: Double] = [:]
         for (index, row) in rows.enumerated()
         where row.rowKind == "segment" || row.rowKind == "reconciling" {
             kinds["\(index)"] = row.rowKind
             amounts["\(index)"] = row.amount
+            if let profit = row.profit { profits["\(index)"] = profit }
         }
-        BreakdownNormalizer.demoteAggregateParentSegments(
-            kinds: &kinds, amounts: amounts, total: total)
+        let decompositionChildren = BreakdownNormalizer.demoteAggregateParentSegments(
+            kinds: &kinds, amounts: amounts, total: total, profits: profits)
         for (key, kind) in kinds where kind == "subtotal" {
             if let index = Int(key) { rows[index].rowKind = "subtotal" }
+        }
+        // 売上の分解の列（利益は「−」）に利益 0 を出さない（開示が無いものはキーを省く）。
+        for key in decompositionChildren {
+            guard let index = Int(key) else { continue }
+            rows[index].profit = nil
+            rows[index].profitCell = nil
         }
     }
 
