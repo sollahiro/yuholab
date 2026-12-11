@@ -80,9 +80,9 @@ struct StoryHomeView: View {
     private static let dragFade = 0.45
     /// 開く・閉じる動きの長さ（秒）。滑らかさより速さを取って短くしている。
     private static let openDuration = 0.16
-    private static let closeDuration = 0.15
+    private static let closeDuration = 0.12
     /// 下へスワイプし始めたとき、アイコンが元の丸へ戻る（やめたときに見出しへ戻る）長さ。
-    private static let heroReturnDuration = 0.14
+    private static let heroReturnDuration = 0.1
 
     private static let railIconSize: CGFloat = 72
     private static let gridIconSize: CGFloat = 64
@@ -534,7 +534,7 @@ struct StoryHomeView: View {
             cardOpacity = 1 - progress * Self.dragFade
         } else {
             // 下げ足りなかったので、全画面へ戻す。アイコンも見出しへ戻る。
-            withAnimation(.spring(duration: 0.2, bounce: 0.12)) {
+            withAnimation(.spring(duration: 0.15, bounce: 0.1)) {
                 dismissDrag = .zero
                 scrimOpacity = Self.scrimMax
                 cardOpacity = 1

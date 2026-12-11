@@ -57,6 +57,11 @@ enum StoryCardKind: Int, CaseIterable, Identifiable {
         case .shareholders: "株主構成"
         }
     }
+
+    /// カードの上に会社の Overview を出すか。経営効率から後ろのカードでは出さない。
+    var showsOverview: Bool {
+        rawValue < StoryCardKind.efficiency.rawValue
+    }
 }
 
 /// 子のグラフが横にスライドしている間（収益構造の要因分解）は `true`。
