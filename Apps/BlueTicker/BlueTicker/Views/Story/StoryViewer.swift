@@ -77,7 +77,6 @@ struct StoryViewer: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .scaleEffect(1 - min(max(dragOffset.height, 0), 400) / 2000)
         .offset(y: dragOffset.height)
-        .opacity(1 - Double(min(max(dragOffset.height, 0), 400)) / 800)
         .environment(\.openCompany, { company in openNested(company) })
         .task(id: company.code) {
             cache.data(for: company.code).start()
@@ -304,6 +303,8 @@ struct StoryViewer: View {
                 let dy = value.translation.height
                 let pageWidth = max(width, 1)
                 if dy > 110, dy > abs(dx), scrollAtTop {
+                    // 指で下げた分は戻しながら、ホーム側でアイコンへ縮める（フェードはしない）。
+                    withAnimation(.smooth(duration: 0.34)) { dragOffset = .zero }
                     onClose()
                     return
                 }

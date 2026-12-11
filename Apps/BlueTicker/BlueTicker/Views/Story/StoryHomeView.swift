@@ -17,6 +17,7 @@ struct StoryHomeView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var read = StoryReadState()
     /// レールの並び（銘柄コード）。既読の会社はストーリーを閉じたときに後ろへ回す（見ている間は並びを変えない）。
@@ -49,6 +50,13 @@ struct StoryHomeView: View {
     @State private var tileFrames: [String: CGRect] = [:]
     @State private var trashFrame: CGRect = .zero
     @State private var contentOrigin: CGPoint = .zero
+    @State private var iconFrames = StoryIconFrames()
+    /// ストーリーの画面上の位置。閉じるときの縮み先の計算に使う。
+    @State private var viewerFrame: CGRect = .zero
+    /// ストーリーの背景は安全領域の外まで塗る。縮めるときの切り抜きもそこから始める。
+    @State private var viewerInsets = EdgeInsets()
+    /// 閉じるとき、ストーリーが縮んで戻る先（アイコンの位置）。nil のあいだは全画面。
+    @State private var closingTarget: CGRect?
 
     private static let railIconSize: CGFloat = 72
     private static let gridIconSize: CGFloat = 64
@@ -76,7 +84,12 @@ struct StoryHomeView: View {
                     onClose: closeStory
                 )
                 .id(story.id)
-                .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { viewerFrame = $0 }
+                .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { viewerInsets = $0 }
+                .modifier(StoryShrink(target: closingTarget, viewer: viewerFrame, insets: viewerInsets))
+                .allowsHitTesting(closingTarget == nil)
+                // 閉じるときは縮んでアイコンに重なってから消す。消える瞬間は動かさない。
+                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94)), removal: .identity))
                 .zIndex(2)
             }
         }
@@ -183,13 +196,14 @@ struct StoryHomeView: View {
                         let company = CompanyRef(item)
                         let unread = read.hasUnread(code: item.code, in: feed.items)
                         Button {
-                            open(items.map(CompanyRef.init), at: index)
+                            open(items.map(CompanyRef.init), at: index, from: .rail)
                         } label: {
                             StoryAvatarTile(
                                 company: company,
                                 unread: unread,
                                 caption: StoryRail.shortDate(item.submittedAt),
-                                size: Self.railIconSize
+                                size: Self.railIconSize,
+                                onIconFrame: iconFrameRecorder(.rail, code: item.code)
                             )
                             .frame(width: Self.railIconSize + 4)
                         }
@@ -237,10 +251,13 @@ struct StoryHomeView: View {
                 ForEach(Array(watched.enumerated()), id: \.element.persistentModelID) { index, item in
                     let company = CompanyRef(item)
                     let unread = read.hasUnread(code: item.code, in: feed.items)
-                    StoryAvatarTile(company: company, unread: unread, caption: item.code, size: Self.gridIconSize)
+                    StoryAvatarTile(
+                        company: company, unread: unread, caption: item.code, size: Self.gridIconSize,
+                        onIconFrame: iconFrameRecorder(.list, code: item.code)
+                    )
                         // タイルはボタンにしない（長押しがボタンに取られて、並べ替えが始まらない）。
                         .onTapGesture {
-                            open(watched.map(CompanyRef.init), at: index)
+                            open(watched.map(CompanyRef.init), at: index, from: .list)
                         }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(
@@ -322,17 +339,55 @@ struct StoryHomeView: View {
 
     // MARK: - ストーリー
 
-    private func open(_ companies: [CompanyRef], at index: Int) {
+    private func open(_ companies: [CompanyRef], at index: Int, from source: StorySession.Source = .other) {
         guard companies.indices.contains(index) else { return }
         storyCompany = companies[index]
-        story = StorySession(companies: companies, index: index)
+        story = StorySession(companies: companies, index: index, source: source)
     }
 
+    private func iconFrameRecorder(_ source: StorySession.Source, code: String) -> (CGRect?) -> Void {
+        let frames = iconFrames
+        return { frame in
+            if let frame {
+                frames.set(frame, source: source, code: code)
+            } else {
+                frames.remove(source: source, code: code)
+            }
+        }
+    }
+
+    /// 閉じる。見ていた会社のアイコン（開いた場所のレールかリスト）へ縮んで戻ってから消す。
+    /// アイコンが画面に無いとき（検索から開いた・スクロールで外れた）は、画面の中央へ縮める。
     private func closeStory() {
-        story = nil
-        storyCompany = nil
-        // 見終わった（既読になった）会社をレールの後ろへ。
-        withAnimation(.snappy(duration: 0.3)) { rebuildRail() }
+        guard let story, closingTarget == nil else { return }
+        let viewer = viewerFrame.isEmpty ? CGRect(origin: .zero, size: CGSize(width: 390, height: 844)) : viewerFrame
+        let current = storyCompany ?? story.companies[min(max(story.index, 0), story.companies.count - 1)]
+        var target: CGRect?
+        if story.source != .other, let frame = iconFrames.frame(source: story.source, code: current.code),
+            viewer.insetBy(dx: -1, dy: -1).contains(CGPoint(x: frame.midX, y: frame.midY))
+        {
+            target = frame
+        }
+        let fallbackSide = viewer.width * 0.18
+        let resolved =
+            target
+            ?? CGRect(
+                x: viewer.midX - fallbackSide / 2, y: viewer.midY - fallbackSide / 2,
+                width: fallbackSide, height: fallbackSide)
+        let duration = reduceMotion ? 0.01 : 0.34
+        withAnimation(.smooth(duration: duration)) {
+            closingTarget = resolved
+        } completion: {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                self.story = nil
+                closingTarget = nil
+            }
+            storyCompany = nil
+            // 見終わった（既読になった）会社をレールの後ろへ。
+            withAnimation(.snappy(duration: 0.3)) { rebuildRail() }
+        }
     }
 
     // MARK: - 並べ替え
@@ -696,5 +751,53 @@ private struct StorySearchView: View {
             results = []
             searchError = error.localizedDescription
         }
+    }
+}
+
+/// ストーリーを閉じるときの縮み。全画面から、角を丸めながら縦を幅に詰めて丸にし、アイコンの位置と大きさへ寄せる。
+/// 透明にはしない（フェードで消さず、アイコンに戻る動きに見せる）。
+private struct StoryShrink: ViewModifier, Animatable {
+    var progress: CGFloat
+    var target: CGRect
+    var viewer: CGRect
+    var insets: EdgeInsets
+
+    init(target: CGRect?, viewer: CGRect, insets: EdgeInsets) {
+        progress = target == nil ? 0 : 1
+        self.target = target ?? .zero
+        self.viewer = viewer
+        self.insets = insets
+    }
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let width = max(viewer.width, 1)
+        let height = max(viewer.height, 1)
+        let side = target.isEmpty ? width : target.width
+        let remaining = 1 - progress
+        // 安全領域の外まで塗った背景も含めた矩形から、幅いっぱいの丸へ詰める（ストーリー側の座標）。
+        let maskWidth = width + (insets.leading + insets.trailing) * remaining
+        let fullHeight = height + insets.top + insets.bottom
+        let maskHeight = fullHeight + (width - fullHeight) * progress
+        let maskShiftX = (insets.trailing - insets.leading) / 2 * remaining
+        let maskShiftY = (insets.bottom - insets.top) / 2 * remaining
+        let corner = (width / 2) * progress
+        let scale = 1 + (side / width - 1) * progress
+        let dx = target.isEmpty ? 0 : (target.midX - viewer.midX) * progress
+        let dy = target.isEmpty ? 0 : (target.midY - viewer.midY) * progress
+        // 閉じていないとき（progress 0）も同じ形で付けておく。付け外しすると中のストーリーが作り直される。
+        content
+            .mask {
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .frame(width: maskWidth, height: maskHeight)
+                    .offset(x: maskShiftX, y: maskShiftY)
+                    .frame(width: width, height: height)
+            }
+            .scaleEffect(scale)
+            .offset(x: dx, y: dy)
     }
 }
