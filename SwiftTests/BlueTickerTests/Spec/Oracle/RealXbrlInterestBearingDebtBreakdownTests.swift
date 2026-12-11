@@ -568,7 +568,9 @@ private struct AllInterestBearingIBDDecider: InterestBearingDebtDeciding {
         ])
     }
 
-    /// 5987 B6 対象会社: BS 科目が親、明細表は同額の内訳。
+    /// 5987 B6 対象会社: BS 科目が親、明細表は同額の内訳。明細表の1年内リース（インデントの無い行の後に
+    /// インデント付きの行が続くため以前は小計扱いで落ちていた）も BS 流動リースの重複として残す。
+    // source: code=5987 fy_end=2026-06-30 doc_id=S100Z50O field=借入金等明細表「１年以内に返済予定のリース債務」当期末 46,562千円（BS リース債務（流動）と同額。頁は未確認）
     @Test func ledger5987S100Z50O() async throws {
         guard await Self.ensureAvailable("S100Z50O") else { return }
         let (payload, _) = try await resolve("S100Z50O", decider: nil)
@@ -576,8 +578,9 @@ private struct AllInterestBearingIBDDecider: InterestBearingDebtDeciding {
         expectLedger(payload, total: 1_587_112_000, [
             ("１年内返済予定の長期借入金", ibdRowSourceBalanceSheet, 677_485_000, ibdMaturityCurrent, true, nil, nil, "１年内返済予定の長期借入金"),
             ("長期借入金", ibdRowSourceBalanceSheet, 767_985_000, ibdMaturityNonCurrent, true, nil, nil, "長期借入金"),
-            ("リース債務", ibdRowSourceBalanceSheet, 46_562_000, ibdMaturityCurrent, true, nil, nil, nil),
+            ("リース債務", ibdRowSourceBalanceSheet, 46_562_000, ibdMaturityCurrent, true, nil, nil, "リース債務"),
             ("リース債務", ibdRowSourceBalanceSheet, 95_080_000, ibdMaturityNonCurrent, true, nil, nil, "リース債務"),
+            ("１年以内に返済予定のリース債務", ibdRowSourceBorrowingsSchedule, 46_562_000, ibdMaturityCurrent, false, ibdExcludedReasonDuplicateOfBalanceSheet, 2, "リース債務"),
             ("リース債務(１年以内に返済予定のものを除く。)", ibdRowSourceBorrowingsSchedule, 95_080_000, ibdMaturityNonCurrent, false, ibdExcludedReasonDuplicateOfBalanceSheet, 3, "リース債務"),
             ("１年以内に返済予定の長期借入金", ibdRowSourceBorrowingsSchedule, 677_485_000, ibdMaturityCurrent, false, ibdExcludedReasonDuplicateOfBalanceSheet, 0, "１年内返済予定の長期借入金"),
             ("長期借入金(１年以内に返済予定のものを除く。)", ibdRowSourceBorrowingsSchedule, 767_985_000, ibdMaturityNonCurrent, false, ibdExcludedReasonDuplicateOfBalanceSheet, 1, "長期借入金"),
@@ -602,15 +605,17 @@ private struct AllInterestBearingIBDDecider: InterestBearingDebtDeciding {
         ])
     }
 
-    /// 7878 B6 対象会社（単体）: BS 科目が親。
+    /// 7878 B6 対象会社（単体）: BS 科目が親。明細表の1年内リースも BS 流動リースの重複として残す。
+    // source: code=7878 fy_end=2026-01-31 doc_id=S100Y03W field=借入金等明細表「１年内返済予定のリース債務」当期末 5,305千円（BS リース債務（流動）と同額。頁は未確認）
     @Test func ledger7878S100Y03W() async throws {
         guard await Self.ensureAvailable("S100Y03W") else { return }
         let (payload, _) = try await resolve("S100Y03W", decider: nil)
         #expect(payload.needsReview == false)
         expectLedger(payload, total: 1_165_177_000, [
             ("短期借入金", ibdRowSourceBalanceSheet, 1_140_000_000, ibdMaturityCurrent, true, nil, nil, "短期借入金"),
-            ("リース負債", ibdRowSourceBalanceSheet, 5_305_000, ibdMaturityCurrent, true, nil, nil, nil),
+            ("リース負債", ibdRowSourceBalanceSheet, 5_305_000, ibdMaturityCurrent, true, nil, nil, "リース負債"),
             ("リース負債", ibdRowSourceBalanceSheet, 19_872_000, ibdMaturityNonCurrent, true, nil, nil, "リース負債"),
+            ("１年内返済予定のリース債務", ibdRowSourceBorrowingsSchedule, 5_305_000, ibdMaturityCurrent, false, ibdExcludedReasonDuplicateOfBalanceSheet, 1, "リース負債"),
             ("リース債務(１年以内に返済予定のものを除く。)", ibdRowSourceBorrowingsSchedule, 19_872_000, ibdMaturityNonCurrent, false, ibdExcludedReasonDuplicateOfBalanceSheet, 2, "リース負債"),
             ("短期借入金", ibdRowSourceBorrowingsSchedule, 1_140_000_000, ibdMaturityCurrent, false, ibdExcludedReasonDuplicateOfBalanceSheet, 0, "短期借入金"),
         ])

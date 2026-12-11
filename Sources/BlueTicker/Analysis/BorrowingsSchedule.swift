@@ -364,7 +364,10 @@ enum BorrowingsSchedule {
                 // 先頭の `<p>` に値が無ければ見出し（「その他有利子負債」）。後続の内訳行に持たせる。
                 let headingHasValue = verticalStackValue(priorPs, labelIndex: 0, labelPs: labelPs) != nil
                     || verticalStackValue(currentPs, labelIndex: 0, labelPs: labelPs) != nil
-                let heading = headingHasValue ? nil : normalizeLabel(firstLabelSegment)
+                // 「その他有利子負債」は値が先頭の `<p>` に並んでも（5388 S100YLG9: 11,504 が見出しの行、
+                // 「未払金(…)」の行は空白）後続の内訳の区分名として持たせる。
+                let firstLabel = normalizeLabel(firstLabelSegment)
+                let heading = !headingHasValue || firstLabel.contains("有利子負債") ? firstLabel : nil
                 for i in labelPs.indices {
                     let label = normalizeLabel((try? labelPs[i].text(trimAndNormaliseWhitespace: true)) ?? "")
                     guard !label.isEmpty else { continue }
