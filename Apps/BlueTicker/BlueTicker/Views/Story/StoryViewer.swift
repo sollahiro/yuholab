@@ -16,7 +16,6 @@ struct StoryViewer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \WatchedCompany.sortOrder) private var watched: [WatchedCompany]
     /// 操作の説明を出したか。最初の 1 回だけ出す。
-    @AppStorage("blt.story.coached") private var coached = false
 
     @State private var frame: StoryFrame
     /// 株主構成から別の会社を開いたときの、元の会社の位置。
@@ -73,7 +72,6 @@ struct StoryViewer: View {
         }
         .simultaneousGesture(dragGesture)
         .overlay(alignment: .top) { toast }
-        .overlay { coach }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .scaleEffect(1 - min(max(dragOffset.height, 0), 400) / 2000)
         .offset(dragOffset)
@@ -208,7 +206,10 @@ struct StoryViewer: View {
             }
             ScrollView {
                 StoryCardContent(kind: card, company: company, data: data)
+                    // ストーリーは 1 画面に 1 枚なので、カードの角丸の背景（タイル）は付けない。
+                    .environment(\.analysisCardChrome, false)
                     .padding(.horizontal, 12)
+                    .padding(.top, 10)
                     .padding(.bottom, 8)
             }
             .id(card)
@@ -236,17 +237,15 @@ struct StoryViewer: View {
         }
     }
 
-    /// カードの下の小さな案内。最後のカードでは、右をタップしたときの行き先を出す。
+    /// カードの下の小さな案内。株主構成から開いた会社では戻り方を、最後の会社の最後のカードでは閉じることを出す。
+    /// 次の会社へ進むときは何も出さない。
     private func hint(card: StoryCardKind, cards: [StoryCardKind]) -> String {
         let isLast = card == cards.last
         let back = returnTarget.map { Format.displayName($0.name, fallback: $0.code) }
         guard isLast else {
             return back.map { "右へスライドで\($0)に戻る" } ?? ""
         }
-        if frame.index + 1 < frame.companies.count {
-            let next = frame.companies[frame.index + 1]
-            return "右をタップで次の会社（\(Format.displayName(next.name, fallback: next.code))）へ"
-        }
+        if frame.index + 1 < frame.companies.count { return "" }
         if let back { return "右をタップで\(back)に戻る" }
         return "右をタップで閉じる"
     }
@@ -274,47 +273,10 @@ struct StoryViewer: View {
         }
     }
 
-    @ViewBuilder
-    private var coach: some View {
-        if !coached {
-            ZStack {
-                Color.black.opacity(0.72)
-                    .ignoresSafeArea()
-                    // 説明の外をタップしても、後ろのカードを送らない。
-                    .contentShape(Rectangle())
-                    .onTapGesture {}
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("ストーリーの操作")
-                        .font(.headline)
-                    Text("右側をタップで次のカード、左側をタップで前のカードへ。最後のカードで右をタップすると次の会社へ進みます。")
-                    Text("左右にスワイプすると会社ごと送り、下にスワイプすると閉じます。")
-                    Button {
-                        withAnimation(.easeOut(duration: 0.2)) { coached = true }
-                    } label: {
-                        Text("わかった")
-                            .font(.body.weight(.bold))
-                            .foregroundStyle(Color(red: 0.02, green: 0.07, blue: 0.12))
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, 6)
-                }
-                .font(.subheadline)
-                .foregroundStyle(Theme.text)
-                .padding(22)
-                .frame(maxWidth: 320)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .padding(24)
-            }
-            .transition(.opacity)
-        }
-    }
-
     // MARK: - 操作
 
     private func tap(at location: CGPoint) {
-        guard coached, width > 0 else { return }
+        guard width > 0 else { return }
         if location.x < width / 3 {
             previous()
         } else {
@@ -325,7 +287,6 @@ struct StoryViewer: View {
     private var dragGesture: some Gesture {
         DragGesture(minimumDistance: 15)
             .onChanged { value in
-                guard coached else { return }
                 let dx = value.translation.width
                 let dy = value.translation.height
                 if dy > 0, dy > abs(dx), scrollAtTop {
@@ -337,7 +298,6 @@ struct StoryViewer: View {
                 }
             }
             .onEnded { value in
-                guard coached else { return }
                 let dx = value.translation.width
                 let dy = value.translation.height
                 let pageWidth = max(width, 1)
