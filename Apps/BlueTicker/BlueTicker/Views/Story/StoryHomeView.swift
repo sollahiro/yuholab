@@ -659,13 +659,19 @@ private struct StorySearchView: View {
             .padding(.horizontal, 16)
             .frame(minHeight: 48)
             .glassEffect(.regular.interactive(), in: Capsule())
-            Button("キャンセル") {
+            Button {
                 focused = false
                 onCancel()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 48, height: 48)
+                    .contentShape(Circle())
             }
-            .font(.body)
-            .foregroundStyle(Theme.accent)
-            .frame(minHeight: 44)
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: Circle())
+            .accessibilityLabel("検索を閉じる")
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
