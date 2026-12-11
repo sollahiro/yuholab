@@ -51,12 +51,24 @@ struct StoryHomeView: View {
     @State private var trashFrame: CGRect = .zero
     @State private var contentOrigin: CGPoint = .zero
     @State private var iconFrames = StoryIconFrames()
-    /// ストーリーの画面上の位置。閉じるときの縮み先の計算に使う。
-    @State private var viewerFrame: CGRect = .zero
-    /// ストーリーの背景は安全領域の外まで塗る。縮めるときの切り抜きもそこから始める。
-    @State private var viewerInsets = EdgeInsets()
-    /// 閉じるとき、ストーリーが縮んで戻る先（アイコンの位置）。nil のあいだは全画面。
-    @State private var closingTarget: CGRect?
+    /// 画面の位置（安全領域の内側）と安全領域。ストーリーの枠の計算に使う。
+    @State private var screenFrame: CGRect = .zero
+    @State private var screenInsets = EdgeInsets()
+    /// ストーリーの枠の位置（グローバル座標、安全領域の外まで含む）。nil は全画面。
+    @State private var cardRect: CGRect?
+    /// 枠の角の丸み（画面上の pt）。
+    @State private var cardCorner: CGFloat = 0
+    /// 枠の不透明度。アイコンに吸い込まれる最後の一瞬だけ下げる。
+    @State private var cardOpacity: Double = 1
+    /// 後ろのホームを暗くする幕の濃さ。
+    @State private var scrimOpacity: Double = 0
+    /// 下へのスワイプで閉じかけているときの指の移動量。
+    @State private var dismissDrag: CGSize = .zero
+    /// 閉じるアニメーションの最中。
+    @State private var isClosing = false
+
+    /// 後ろのホームを暗くする幕の、全画面のときの濃さ。
+    private static let scrimMax = 0.8
 
     private static let railIconSize: CGFloat = 72
     private static let gridIconSize: CGFloat = 64
@@ -75,25 +87,38 @@ struct StoryHomeView: View {
                 .transition(.opacity)
                 .zIndex(1)
             }
+            if story != nil {
+                // ストーリーの後ろのホームを暗くする幕。枠が縮むほど薄くなる。
+                Color.black
+                    .opacity(scrimOpacity)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .transition(.identity)
+                    .zIndex(1.5)
+            }
             if let story {
                 StoryViewer(
                     session: story,
                     feedItems: feed.items,
                     read: read,
                     onCurrentChange: { storyCompany = $0 },
-                    onClose: closeStory
+                    onClose: closeStory,
+                    onDismissDrag: dismissDragChanged
                 )
                 .id(story.id)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { viewerFrame = $0 }
-                .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { viewerInsets = $0 }
-                .modifier(StoryShrink(target: closingTarget, viewer: viewerFrame, insets: viewerInsets))
-                .allowsHitTesting(closingTarget == nil)
-                // 閉じるときは縮んでアイコンに重なってから消す。消える瞬間は動かさない。
-                .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94)), removal: .identity))
+                .modifier(
+                    StoryCardFrame(
+                        rect: currentCardRect, corner: currentCardCorner, screen: screenFrame, insets: screenInsets)
+                )
+                .opacity(cardOpacity)
+                .allowsHitTesting(!isClosing)
+                // 開くとき・閉じるときの動きは枠（StoryCardFrame）で描く。出し入れの瞬間は動かさない。
+                .transition(.identity)
                 .zIndex(2)
             }
         }
-        .animation(.snappy(duration: 0.28), value: story?.id)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { screenFrame = $0 }
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { screenInsets = $0 }
         .animation(.easeInOut(duration: 0.2), value: searchPresented)
         .task { await feed.refresh() }
         .onAppear {
@@ -343,9 +368,100 @@ struct StoryHomeView: View {
     // MARK: - ストーリー
 
     private func open(_ companies: [CompanyRef], at index: Int, from source: StorySession.Source = .other) {
-        guard companies.indices.contains(index) else { return }
-        storyCompany = companies[index]
-        story = StorySession(companies: companies, index: index, source: source)
+        guard companies.indices.contains(index), story == nil else { return }
+        let company = companies[index]
+        storyCompany = company
+        // アイコンの場所から、角丸の枠が広がって全画面になる。アイコンが分からなければ、少し小さい枠から広げる。
+        let icon = iconCardRect(source: source, code: company.code)
+        let start = icon ?? fallbackCardRect(scale: 0.88)
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            dismissDrag = .zero
+            isClosing = false
+            cardOpacity = 1
+            cardRect = start
+            cardCorner = icon == nil ? 28 : start.width / 2
+            scrimOpacity = 0
+            story = StorySession(companies: companies, index: index, source: source)
+        }
+        DispatchQueue.main.async {
+            withAnimation(reduceMotion ? .linear(duration: 0.01) : .smooth(duration: 0.34)) {
+                cardRect = nil
+                cardCorner = 0
+                scrimOpacity = Self.scrimMax
+            }
+        }
+    }
+
+    /// 安全領域の外まで含めた、全画面の枠。
+    private var fullCardRect: CGRect {
+        let frame = screenFrame.isEmpty ? CGRect(origin: .zero, size: CGSize(width: 390, height: 844)) : screenFrame
+        return CGRect(
+            x: frame.minX - screenInsets.leading, y: frame.minY - screenInsets.top,
+            width: frame.width + screenInsets.leading + screenInsets.trailing,
+            height: frame.height + screenInsets.top + screenInsets.bottom)
+    }
+
+    /// 下へのスワイプ中の枠。指に付いて動き、下げるほど小さくなる（最小 0.5 倍）。
+    private var dragCardRect: CGRect {
+        let full = fullCardRect
+        let scale = dragScale
+        let width = full.width * scale
+        let height = full.height * scale
+        return CGRect(
+            x: full.midX + dismissDrag.width - width / 2,
+            y: full.midY + dismissDrag.height * 0.9 - height / 2,
+            width: width, height: height)
+    }
+
+    private var dragScale: CGFloat {
+        let full = fullCardRect
+        let progress = min(max(dismissDrag.height, 0) / max(full.height, 1), 1)
+        return 1 - progress * 0.5
+    }
+
+    private var currentCardRect: CGRect {
+        if let cardRect { return cardRect }
+        return dismissDrag == .zero ? fullCardRect : dragCardRect
+    }
+
+    private var currentCardCorner: CGFloat {
+        if cardRect != nil { return cardCorner }
+        return dismissDrag == .zero ? 0 : min(1, (1 - dragScale) * 8) * 22
+    }
+
+    /// アイコンの位置に重なる小さな枠（縦長のまま、幅をアイコンの直径にそろえる）。
+    private func iconCardRect(source: StorySession.Source, code: String) -> CGRect? {
+        guard source != .other, let icon = iconFrames.frame(source: source, code: code) else { return nil }
+        let full = fullCardRect
+        guard full.insetBy(dx: -1, dy: -1).contains(CGPoint(x: icon.midX, y: icon.midY)) else { return nil }
+        let width = icon.width
+        let height = width * full.height / max(full.width, 1)
+        return CGRect(x: icon.midX - width / 2, y: icon.midY - height / 2, width: width, height: height)
+    }
+
+    private func fallbackCardRect(scale: CGFloat) -> CGRect {
+        let full = fullCardRect
+        let width = full.width * scale
+        let height = full.height * scale
+        return CGRect(x: full.midX - width / 2, y: full.midY - height / 2, width: width, height: height)
+    }
+
+    private func dismissDragChanged(_ translation: CGSize?) {
+        guard !isClosing else { return }
+        if let translation {
+            dismissDrag = translation
+            let full = fullCardRect
+            let progress = min(max(translation.height, 0) / max(full.height * 0.5, 1), 1)
+            scrimOpacity = Self.scrimMax * (1 - progress * 0.6)
+        } else {
+            // 下げ足りなかったので、全画面へ戻す。
+            withAnimation(.spring(duration: 0.32, bounce: 0.18)) {
+                dismissDrag = .zero
+                scrimOpacity = Self.scrimMax
+            }
+        }
     }
 
     private func iconFrameRecorder(_ source: StorySession.Source, code: String) -> (CGRect?) -> Void {
@@ -359,37 +475,45 @@ struct StoryHomeView: View {
         }
     }
 
-    /// 閉じる。見ていた会社のアイコン（開いた場所のレールかリスト）へ縮んで戻ってから消す。
+    /// 閉じる。今の枠（指で下げていればその位置）から、見ていた会社のアイコンへ縮んで吸い込まれる。
     /// アイコンが画面に無いとき（検索から開いた・スクロールで外れた）は、画面の中央へ縮める。
     private func closeStory() {
-        guard let story, closingTarget == nil else { return }
-        let viewer = viewerFrame.isEmpty ? CGRect(origin: .zero, size: CGSize(width: 390, height: 844)) : viewerFrame
+        guard let story, !isClosing else { return }
         let current = storyCompany ?? story.companies[min(max(story.index, 0), story.companies.count - 1)]
-        var target: CGRect?
-        if story.source != .other, let frame = iconFrames.frame(source: story.source, code: current.code),
-            viewer.insetBy(dx: -1, dy: -1).contains(CGPoint(x: frame.midX, y: frame.midY))
-        {
-            target = frame
+        let target = iconCardRect(source: story.source, code: current.code) ?? fallbackCardRect(scale: 0.14)
+        isClosing = true
+        // 指で下げた位置を起点に固定してから縮める（いったん全画面へ戻さない）。
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            cardCorner = currentCardCorner
+            cardRect = currentCardRect
+            dismissDrag = .zero
         }
-        let fallbackSide = viewer.width * 0.18
-        let resolved =
-            target
-            ?? CGRect(
-                x: viewer.midX - fallbackSide / 2, y: viewer.midY - fallbackSide / 2,
-                width: fallbackSide, height: fallbackSide)
-        let duration = reduceMotion ? 0.01 : 0.34
+        let duration = reduceMotion ? 0.01 : 0.36
         withAnimation(.smooth(duration: duration)) {
-            closingTarget = resolved
+            cardRect = target
+            cardCorner = target.width / 2
+            scrimOpacity = 0
         } completion: {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                self.story = nil
-                closingTarget = nil
+            // アイコンの大きさまで縮んだら、最後の一瞬で消す。
+            withAnimation(.easeOut(duration: reduceMotion ? 0.01 : 0.08)) {
+                cardOpacity = 0
+            } completion: {
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    self.story = nil
+                    cardRect = nil
+                    cardCorner = 0
+                    cardOpacity = 1
+                    scrimOpacity = 0
+                    isClosing = false
+                }
+                storyCompany = nil
+                // 見終わった（既読になった）会社をレールの後ろへ。
+                withAnimation(.snappy(duration: 0.3)) { rebuildRail() }
             }
-            storyCompany = nil
-            // 見終わった（既読になった）会社をレールの後ろへ。
-            withAnimation(.snappy(duration: 0.3)) { rebuildRail() }
         }
     }
 
@@ -761,50 +885,49 @@ private struct StorySearchView: View {
     }
 }
 
-/// ストーリーを閉じるときの縮み。全画面から、角を丸めながら縦を幅に詰めて丸にし、アイコンの位置と大きさへ寄せる。
-/// 透明にはしない（フェードで消さず、アイコンに戻る動きに見せる）。
-private struct StoryShrink: ViewModifier, Animatable {
-    var progress: CGFloat
-    var target: CGRect
-    var viewer: CGRect
+/// ストーリーの枠。全画面のストーリーを、`rect`（グローバル座標、安全領域の外まで含む）の位置と大きさへ
+/// 縦横同じ倍率で縮め、角を丸めて切り抜く。開く・閉じる・下へのスワイプの動きはすべてこの枠で描く。
+private struct StoryCardFrame: ViewModifier, Animatable {
+    var rect: CGRect
+    var corner: CGFloat
+    var screen: CGRect
     var insets: EdgeInsets
 
-    init(target: CGRect?, viewer: CGRect, insets: EdgeInsets) {
-        progress = target == nil ? 0 : 1
-        self.target = target ?? .zero
-        self.viewer = viewer
-        self.insets = insets
-    }
-
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat>> {
+        get {
+            AnimatablePair(
+                AnimatablePair(rect.midX, rect.midY),
+                AnimatablePair(AnimatablePair(rect.width, rect.height), corner))
+        }
+        set {
+            let width = newValue.second.first.first
+            let height = newValue.second.first.second
+            rect = CGRect(
+                x: newValue.first.first - width / 2, y: newValue.first.second - height / 2,
+                width: width, height: height)
+            corner = newValue.second.second
+        }
     }
 
     func body(content: Content) -> some View {
-        let width = max(viewer.width, 1)
-        let height = max(viewer.height, 1)
-        let side = target.isEmpty ? width : target.width
-        let remaining = 1 - progress
-        // 安全領域の外まで塗った背景も含めた矩形から、幅いっぱいの丸へ詰める（ストーリー側の座標）。
-        let maskWidth = width + (insets.leading + insets.trailing) * remaining
-        let fullHeight = height + insets.top + insets.bottom
-        let maskHeight = fullHeight + (width - fullHeight) * progress
-        let maskShiftX = (insets.trailing - insets.leading) / 2 * remaining
-        let maskShiftY = (insets.bottom - insets.top) / 2 * remaining
-        let corner = (width / 2) * progress
-        let scale = 1 + (side / width - 1) * progress
-        let dx = target.isEmpty ? 0 : (target.midX - viewer.midX) * progress
-        let dy = target.isEmpty ? 0 : (target.midY - viewer.midY) * progress
-        // 閉じていないとき（progress 0）も同じ形で付けておく。付け外しすると中のストーリーが作り直される。
+        let full = CGRect(
+            x: screen.minX - insets.leading, y: screen.minY - insets.top,
+            width: max(screen.width + insets.leading + insets.trailing, 1),
+            height: max(screen.height + insets.top + insets.bottom, 1))
+        let scale = rect.width / full.width
+        let localWidth = max(screen.width, 1)
+        let localHeight = max(screen.height, 1)
+        // 全画面の中心（ストーリー側の座標）を軸に縮める。
+        let anchor = UnitPoint(
+            x: (full.midX - screen.minX) / localWidth,
+            y: (full.midY - screen.minY) / localHeight)
         content
             .mask {
-                RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .frame(width: maskWidth, height: maskHeight)
-                    .offset(x: maskShiftX, y: maskShiftY)
-                    .frame(width: width, height: height)
+                RoundedRectangle(cornerRadius: corner / max(scale, 0.01), style: .continuous)
+                    .frame(width: full.width, height: full.height)
+                    .position(x: full.midX - screen.minX, y: full.midY - screen.minY)
             }
-            .scaleEffect(scale)
-            .offset(x: dx, y: dy)
+            .scaleEffect(scale, anchor: anchor)
+            .offset(x: rect.midX - full.midX, y: rect.midY - full.midY)
     }
 }
