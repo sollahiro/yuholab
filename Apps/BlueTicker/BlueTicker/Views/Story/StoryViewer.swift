@@ -64,6 +64,8 @@ struct StoryViewer: View {
                 .id(company.code)
                 .transition(reduceMotion ? .opacity : .push(from: direction))
         }
+        // 元の会社へ戻る横スライドは中身だけを動かす。背景ごと動かすと、後ろのホームが見えてしまう。
+        .offset(x: dragOffset.width)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.shell.ignoresSafeArea())
         .contentShape(Rectangle())
@@ -74,7 +76,7 @@ struct StoryViewer: View {
         .overlay(alignment: .top) { toast }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .scaleEffect(1 - min(max(dragOffset.height, 0), 400) / 2000)
-        .offset(dragOffset)
+        .offset(y: dragOffset.height)
         .opacity(1 - Double(min(max(dragOffset.height, 0), 400)) / 800)
         .environment(\.openCompany, { company in openNested(company) })
         .task(id: company.code) {
@@ -305,15 +307,14 @@ struct StoryViewer: View {
                     onClose()
                     return
                 }
-                withAnimation(.snappy(duration: 0.25)) { dragOffset = .zero }
-                guard !chartScrolls else { return }
-                if !stack.isEmpty {
+                if !stack.isEmpty, !chartScrolls, dx > max(90, pageWidth * 0.3), dx > abs(dy) {
                     // 別の会社を開いているときは、左から右への大きなスライドで元の会社へ戻る（会社送りはしない）。
-                    if dx > max(90, pageWidth * 0.3), dx > abs(dy) {
-                        returnToOrigin()
-                    }
+                    // 指を離した位置から、戻りのアニメーションと一続きで動かす（いったん元の位置へ戻してから送らない）。
+                    returnToOrigin()
                     return
                 }
+                withAnimation(.snappy(duration: 0.25)) { dragOffset = .zero }
+                guard !chartScrolls, stack.isEmpty else { return }
                 if abs(dx) > 60, abs(dx) > abs(dy) {
                     if dx < 0 { nextCompany() } else { previousCompany() }
                 }
@@ -388,6 +389,7 @@ struct StoryViewer: View {
         direction = .leading
         withAnimation(.snappy(duration: 0.28)) {
             frame = origin
+            dragOffset = .zero
         }
     }
 
