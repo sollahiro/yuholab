@@ -25,7 +25,8 @@ enum BorrowingsSchedule {
         /// 表の流動／非流動の区分見出し（値の無い「流動負債」「非流動負債」行）の下にある行の区分
         /// （"current" / "non_current"）。区分見出しが無ければ nil（ラベルから推定しない）。
         var sectionMaturity: String? = nil
-        /// 同一セルに縦積みされた内訳行の見出し（「その他有利子負債」）。見出しの無い行は nil。
+        /// 同一セルに縦積みされた内訳行の見出し（「その他有利子負債」）、または値の無い独立した
+        /// 「…有利子負債」見出し行の下の行の見出し。見出しの無い行は nil。
         /// 内訳のラベルだけでは分類が決まらないとき、会社が見出しで示した区分を使う。
         var stackHeading: String? = nil
     }
@@ -265,6 +266,30 @@ enum BorrowingsSchedule {
         return false
     }
 
+    /// 深い行が続く値あり行の値が、すぐ下の段（部分木内で最も浅い段）の値あり行の和より丸め幅を
+    /// 超えて小さいか。小計は内訳の和より小さくならないので、そのときは小計ではなく、インデントの
+    /// 揺れで後続の行が深く見えただけ（7771 S100YKSP: 「１年以内に返済予定のリース債務」8,038 の
+    /// 後に、インデント付きの「長期借入金(…を除く。)」486,489 が続く）。
+    private static func isSmallerThanDirectChildren(_ rawRows: [RawRow], parentIndex: Int) -> Bool {
+        let parent = rawRows[parentIndex]
+        var subtree: [RawRow] = []
+        var j = parentIndex + 1
+        while j < rawRows.count, !rawRows[j].isVerticalStackItem, rawRows[j].indent > parent.indent {
+            subtree.append(rawRows[j])
+            j += 1
+        }
+        guard let childIndent = subtree.map(\.indent).min() else { return false }
+        let children = subtree.filter { $0.indent == childIndent }
+        for column in [\RawRow.current, \RawRow.prior] {
+            guard let value = parent[keyPath: column] else { continue }
+            let childValues = children.compactMap { $0[keyPath: column] }
+            guard !childValues.isEmpty else { continue }
+            let tolerance = Double(childValues.count + 1) * 0.5
+            if value < childValues.reduce(0, +) - tolerance { return true }
+        }
+        return false
+    }
+
     /// 「区分 | 当期首残高 | 当期末残高 | 平均利率 | 返済期限」表を1行ずつ読む共通処理
     /// （`extract`・`extractRows` 両方から使う。表探索・合計行判定・合算フォールバックを1箇所に集約）。
     ///
@@ -317,6 +342,9 @@ enum BorrowingsSchedule {
         var rawRows: [RawRow] = []
         var totalCurrent: Double?
         var totalPrior: Double?
+        // 独立した行「その他有利子負債」（値の有無を問わない）の下の行に、見出しを持たせる（縦積み
+        // セルの見出しと同じ扱い）。次の値なし行か合計で終わる。
+        var regionHeading: String?
 
         rowLoop: for row in rows {
             guard let cells = (try? row.select("td, th"))?.array(), cells.count >= 3 else { continue }
@@ -336,7 +364,10 @@ enum BorrowingsSchedule {
                 // 先頭の `<p>` に値が無ければ見出し（「その他有利子負債」）。後続の内訳行に持たせる。
                 let headingHasValue = verticalStackValue(priorPs, labelIndex: 0, labelPs: labelPs) != nil
                     || verticalStackValue(currentPs, labelIndex: 0, labelPs: labelPs) != nil
-                let heading = headingHasValue ? nil : normalizeLabel(firstLabelSegment)
+                // 「その他有利子負債」は値が先頭の `<p>` に並んでも（5388 S100YLG9: 11,504 が見出しの行、
+                // 「未払金(…)」の行は空白）後続の内訳の区分名として持たせる。
+                let firstLabel = normalizeLabel(firstLabelSegment)
+                let heading = !headingHasValue || firstLabel.contains("有利子負債") ? firstLabel : nil
                 for i in labelPs.indices {
                     let label = normalizeLabel((try? labelPs[i].text(trimAndNormaliseWhitespace: true)) ?? "")
                     guard !label.isEmpty else { continue }
@@ -349,7 +380,7 @@ enum BorrowingsSchedule {
                     // 無関係な行を「自分の子」と誤認させないよう `isVerticalStackItem` で区別する。
                     rawRows.append(RawRow(
                         label: label, indent: .infinity, current: current, prior: prior, rate: rate,
-                        isVerticalStackItem: true, stackHeading: i > 0 ? heading : nil))
+                        isVerticalStackItem: true, stackHeading: (i > 0 ? heading : nil) ?? regionHeading))
                 }
                 continue
             }
@@ -376,9 +407,18 @@ enum BorrowingsSchedule {
             // 消えていた（値のある行が丸ごと欠落するバグ）。値なし行も indent 付きの RawRow として
             // 残し、内訳を持つカテゴリ小計として除外されなかった場合のみ、後段（component化時）で
             // 値なしとして最終的に落とす。
+            let valued = current != nil || prior != nil
+            let rowHeading = valued ? regionHeading : nil
+            if !valued {
+                regionHeading = label.contains("有利子負債") ? label : nil
+            } else if label.contains("有利子負債") {
+                // 値のある「その他有利子負債」行（1年内分を兼ねる）の後に、同じ区分の内訳行
+                // （長期未払金・割賦未払金の1年超分等）が続く（5388 S100YLG9）。
+                regionHeading = label
+            }
             rawRows.append(RawRow(
                 label: label, indent: indentLevel(of: labelPs.first), current: current, prior: prior, rate: rate,
-                isVerticalStackItem: false))
+                isVerticalStackItem: false, stackHeading: rowHeading))
         }
 
         // カテゴリ小計（内訳がぶら下がる行）を除外し、二重計上を防ぐ。
@@ -394,7 +434,8 @@ enum BorrowingsSchedule {
         // （東京電力 S100YIHR・ダイキン S100YFQL 実データ検証2026-08-05）。
         var components: [Row] = []
         for i in rawRows.indices {
-            if hasValuedDescendantInSubtree(rawRows, parentIndex: i) { continue }
+            if hasValuedDescendantInSubtree(rawRows, parentIndex: i),
+               !isSmallerThanDirectChildren(rawRows, parentIndex: i) { continue }
             let r = rawRows[i]
             // 区分ヘッダ・「該当事項はありません」等の非数値行（内訳を持つカテゴリ小計として上で
             // 除外されなかったもの）は出力しない。
@@ -1662,8 +1703,12 @@ enum BorrowingsSchedule {
     static func extract(xbrlDir: URL, accountingStandard: String) -> IBDResult? {
         guard let parsed = parseTable(xbrlDir: xbrlDir, includeLeaseOnlyNote: false) else { return nil }
         let components: [IBDComponentEntry] = parsed.rows.map { ($0.label, $0.current, $0.prior) }
+        // 前期にだけ残高があり当期は全行「−」の明細表は、当期の有利子負債が 0（1866 S100YM22:
+        // 前期のリース債務 5 が当期に無くなった）。null にせず 0 を返す。
+        let currentIsAllDash = parsed.totalCurrent == nil && parsed.totalPrior != nil
+            && !parsed.rows.isEmpty && parsed.rows.allSatisfy { $0.current == nil }
         return IBDResult(
-            total: parsed.totalCurrent,
+            total: currentIsAllDash ? 0 : parsed.totalCurrent,
             priorTotal: parsed.totalPrior,
             components: components,
             method: "borrowings_schedule",

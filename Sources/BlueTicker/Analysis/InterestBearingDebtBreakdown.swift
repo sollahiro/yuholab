@@ -41,6 +41,10 @@ struct IBDCandidate: Equatable, Sendable {
     /// `presetClass == .notInterestBearing` の行を除外するときの理由。nil は
     /// `non_interest_bearing`。証券業の営業上の借入は `scope_differs`。
     var excludedReason: String? = nil
+    /// 明細表の「その他有利子負債」の内訳（鉄道・運輸機構長期未払金・割賦未払金・営業保証金・
+    /// 関係会社預り金 等）。借入金・社債・CP・リースの語を持たず、「有利子負債」の見出し・ラベルで
+    /// 有利子負債に確定した行。BS の既知の有利子負債科目には載らないので、分母に足す。
+    var otherInterestBearing: Bool = false
 }
 
 /// リース注記（IFRS リース TextBlock）由来の行と合計。
@@ -412,15 +416,18 @@ enum InterestBearingDebtBreakdown {
             guard row.current != nil || row.prior != nil else { return nil }
             let labelRaw = row.sourceLabel ?? row.label
             let securities = isSecuritiesBusinessBorrowingLabel(labelRaw)
+            let preset: IBDRowClass? = securities
+                ? .notInterestBearing : scheduleRowPreset(labelRaw, stackHeading: row.stackHeading)
             return IBDCandidate(
                 labelRaw: labelRaw, label: row.label, tag: nil,
                 opening: row.prior, closing: row.current,
                 source: ibdRowSourceBorrowingsSchedule,
                 maturityClass: maturityClass(fromLabel: labelRaw) ?? row.sectionMaturity,
-                presetClass: securities
-                    ? .notInterestBearing : scheduleRowPreset(labelRaw, stackHeading: row.stackHeading),
+                presetClass: preset,
                 sourceTag: row.sourceTag,
-                excludedReason: securities ? ibdExcludedReasonScopeDiffers : nil)
+                excludedReason: securities ? ibdExcludedReasonScopeDiffers : nil,
+                otherInterestBearing: preset == .interestBearingDebt
+                    && isOtherInterestBearingScheduleLabel(labelRaw))
         }
     }
 
@@ -479,12 +486,29 @@ enum InterestBearingDebtBreakdown {
         if cleaned.contains("受入保証金") || cleaned.contains("預り保証金") || cleaned.contains("敷金") {
             return .notInterestBearing
         }
+        // 会社が「有利子負債」と書いた行（「その他有利子負債（営業保証金）」等）は、非有利子の典型語
+        // （未払・保証金・預り）より先に有利子負債に確定する。明細表の「その他有利子負債」は
+        // 会社自身が有利子と開示した区分（9009 S100YL5Y・6282 S100YLBX）。
+        if cleaned.contains("有利子負債") {
+            return BorrowingsSchedule.isLeaseDebtScheduleRowLabel(cleaned) ? .leaseLiability : .interestBearingDebt
+        }
         // 非有利子の典型（デリバティブ・和解金・預り金・引当金・債務保証等）は Jev に回す
         let nonDebt = ["デリバティブ", "和解", "預り", "預金", "保証金", "未払", "先渡", "引当", "債務保証"]
         if nonDebt.contains(where: { cleaned.contains($0) }) { return nil }
         if BorrowingsSchedule.isLeaseDebtScheduleRowLabel(cleaned) { return .leaseLiability }
         if scheduleDebtWords.contains(where: { cleaned.contains($0) }) { return .interestBearingDebt }
         return nil
+    }
+
+    /// 明細表の行が「その他有利子負債」の内訳か（借入金・社債・CP・リースの語を持たない）。
+    /// 分類が有利子負債に決まった行についてだけ使う。
+    static func isOtherInterestBearingScheduleLabel(_ label: String) -> Bool {
+        let cleaned = cleanedLabel(label)
+        if BorrowingsSchedule.isLeaseDebtScheduleRowLabel(cleaned) { return false }
+        let ordinaryDebtWords = [
+            "借入", "社債", "コマーシャル", "借用金", "長期債務", "短期債務", "ＣＰ", "CP",
+        ]
+        return !ordinaryDebtWords.contains { cleaned.contains($0) }
     }
 
     /// 明細表・会社拡張 BS 科目のラベルで債務と確定する語。「借入債務」（トヨタの明細）・
@@ -737,13 +761,29 @@ enum InterestBearingDebtBreakdown {
         // BS にリース科目が無く、注記または明細表のリースを分母へ足すときだけ自己参照になる。
         // コード分類の BS 債務が無いときは分母自体を作らない（注記リースだけで分母にしない）。
         let leaseFromNotes = bsLeaseSum <= 0 && !leaseInDebt && bsDebtSum > 0 && leaseSupplement > 0
+        // 明細表の「その他有利子負債」の内訳（鉄道・運輸機構長期未払金・割賦未払金・営業保証金等）は
+        // BS の既知の有利子負債科目に無いので、分母と選択の基準に足す。BS に「有利子負債」と書いた
+        // 科目がコード分類で既にあるときは、その科目に含まれ得るので足さない。
+        let bsHasOtherInterestBearingLine = codeClassifiedBS.contains { pair in
+            pair.1 == .interestBearingDebt && cleanedLabel(pair.0.labelRaw).contains("有利子負債")
+        }
+        var otherInterestBearingSum = 0.0
+        if !bsHasOtherInterestBearingLine {
+            for (row, cls) in zip(inputs.schedule, schedClassified.classes)
+            where row.otherInterestBearing && cls == .interestBearingDebt {
+                otherInterestBearingSum += row.closing ?? 0
+            }
+        }
+        if otherInterestBearingSum > 0 {
+            sentences.append("schedule_other_interest_bearing_in_denominator sum=\(yen(otherInterestBearingSum))")
+        }
         let rawDenominator: Double? =
             (bsDebtSum <= 0 && bsLeaseSum <= 0)
             ? nil
-            : bsDebtSum + (bsLeaseSum > 0 ? bsLeaseSum : leaseSupplement)
+            : bsDebtSum + (bsLeaseSum > 0 ? bsLeaseSum : leaseSupplement) + otherInterestBearingSum
         // 0 以下の分母では coverage を測れない（0/0 を帯内と誤判定しない）
-        let denominator = rawDenominator.flatMap { $0 > 0 ? $0 : nil }
-        if denominator != nil, leaseFromNotes {
+        let denominatorWithOther = rawDenominator.flatMap { $0 > 0 ? $0 : nil }
+        if denominatorWithOther != nil, leaseFromNotes {
             warnings.append(breakdownWarningIBDLeaseDenominatorFromNotes)
             sentences.append("lease_denominator_from_notes")
         }
@@ -754,6 +794,7 @@ enum InterestBearingDebtBreakdown {
         let selectionLease = leaseInDebt ? 0 : (inputs.leaseNote?.total ?? schedLeaseSum)
         let selectionBase = classifiedDebtSum
             + (classifiedLeaseSum > 0 ? classifiedLeaseSum : selectionLease)
+            + ((bsDebtSum <= 0 && bsLeaseSum <= 0) ? 0 : otherInterestBearingSum)
         let selectionDenominator = selectionBase > 0 ? selectionBase : nil
         let schedDebtRows = rows(inputs.schedule, schedClassified.classes, .interestBearingDebt)
         // J-GAAP の借入金等明細表は社債を含まない（社債は別の社債明細表）。明細表に
@@ -814,6 +855,19 @@ enum InterestBearingDebtBreakdown {
             leaseRows = balanceSheetLeaseRows()
         } else {
             return .notApplicable(reason: breakdownNotApplicableNotFound)
+        }
+
+        // 「その他有利子負債」の内訳は明細表を主にしたときだけ合計に入る。BS 主（明細表を帯外で
+        // 退けた等）では公開 coverage の分母からも外す（第一生命 S100Y8NY）。
+        let denominator: Double?
+        if primary == ibdRowSourceBalanceSheet, otherInterestBearingSum > 0 {
+            denominator = denominatorWithOther.flatMap { base in
+                let reduced = base - otherInterestBearingSum
+                return reduced > 0 ? reduced : nil
+            }
+            sentences.append("schedule_other_interest_bearing_out_of_denominator primary=balance_sheet")
+        } else {
+            denominator = denominatorWithOther
         }
 
         // 6. BS を基準に明細表と突き合わせ、合計に入れる行（in_total）と除外行（理由つき）を決める。
