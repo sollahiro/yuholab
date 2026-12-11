@@ -248,11 +248,32 @@ private struct ShareholderBar: View {
     }
 }
 
+/// 大株主の事業会社をタップしたときの行き先。ストーリーでは、その会社のストーリーを開く。
+/// nil（既定）のときは NavigationLink で銘柄ページへ進む。
+private struct OpenCompanyActionKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (CompanyRef) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var openCompany: (@MainActor (CompanyRef) -> Void)? {
+        get { self[OpenCompanyActionKey.self] }
+        set { self[OpenCompanyActionKey.self] = newValue }
+    }
+}
+
 private struct ShareholderRow: View {
     var holder: MajorShareholder
+    @Environment(\.openCompany) private var openCompany
 
     var body: some View {
-        if let company = holder.company {
+        if let company = holder.company, let openCompany {
+            Button {
+                openCompany(company)
+            } label: {
+                content(isLink: true)
+            }
+            .buttonStyle(.plain)
+        } else if let company = holder.company {
             NavigationLink(value: company) {
                 content(isLink: true)
             }

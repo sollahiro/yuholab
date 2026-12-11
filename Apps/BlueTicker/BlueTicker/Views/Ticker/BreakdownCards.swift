@@ -10,16 +10,43 @@ struct BreakdownSections: View {
 
     var body: some View {
         Group {
-            if let segment = model?.segment {
-                SegmentCard(model: segment)
-            } else if model?.singleSegment == true {
-                SingleSegmentCard()
-            }
-            if let region = model?.region {
-                RegionCard(model: region)
-            } else if let reason = model?.regionOmission {
-                RegionOmittedCard(reason: reason)
-            }
+            SegmentSection(model: model)
+            RegionSection(model: model)
+        }
+    }
+}
+
+/// セグメントカードだけ。ストーリーでは 1 枚ずつ見せるため、地域と分けて置けるようにしている。
+struct SegmentSection: View {
+    var model: BreakdownModel?
+
+    /// このカードに出す中身があるか（ストーリーでカードを飛ばす判定に使う）。
+    static func hasContent(_ model: BreakdownModel?) -> Bool {
+        model?.segment != nil || model?.singleSegment == true
+    }
+
+    var body: some View {
+        if let segment = model?.segment {
+            SegmentCard(model: segment)
+        } else if model?.singleSegment == true {
+            SingleSegmentCard()
+        }
+    }
+}
+
+/// 地域カードだけ。
+struct RegionSection: View {
+    var model: BreakdownModel?
+
+    static func hasContent(_ model: BreakdownModel?) -> Bool {
+        model?.region != nil || model?.regionOmission != nil
+    }
+
+    var body: some View {
+        if let region = model?.region {
+            RegionCard(model: region)
+        } else if let reason = model?.regionOmission {
+            RegionOmittedCard(reason: reason)
         }
     }
 }

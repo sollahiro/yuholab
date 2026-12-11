@@ -1,0 +1,299 @@
+import SwiftUI
+
+/// ストーリーで開く会社の並び。最近の有報のレール・リスト・検索のどこから開いたかで中身が変わる。
+struct StorySession: Identifiable, Equatable {
+    var id = UUID()
+    var companies: [CompanyRef]
+    var index: Int
+}
+
+/// ストーリーのカード。並びは銘柄ページの縦の並びと同じ。
+enum StoryCardKind: Int, CaseIterable, Identifiable {
+    case performance
+    case businessProfit
+    case segment
+    case region
+    case efficiency
+    case cashAllocation
+    case productivity
+    case shareholders
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .performance: "業績"
+        case .businessProfit: "収益構造"
+        case .segment: "セグメント別売上高"
+        case .region: "地域別売上高"
+        case .efficiency: "経営効率"
+        case .cashAllocation: "資金配分"
+        case .productivity: "労働生産性"
+        case .shareholders: "株主構成"
+        }
+    }
+}
+
+/// 子のグラフが横にスライドしている間（収益構造の要因分解）は `true`。
+/// ストーリーはこの間、左右のスワイプで会社を送らない（グラフのスライドと取り合うため）。
+struct ChartScrollsHorizontallyKey: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
+/// 有報の既読。開いた会社の、フィードに載っている有報（docId）を既読にする。
+/// 新しい有報が出れば docId が変わるので、同じ会社でもまた未読になる。
+@MainActor
+@Observable
+final class StoryReadState {
+    private(set) var readDocIds: Set<String>
+    /// 保存の順（古い順）。上限を超えたら古いものから捨てる。
+    @ObservationIgnored private var order: [String]
+    @ObservationIgnored private let defaults: UserDefaults
+
+    private static let key = "blt.story.read"
+    private static let limit = 1_000
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let stored = defaults.stringArray(forKey: Self.key) ?? []
+        order = stored
+        readDocIds = Set(stored)
+    }
+
+    /// その会社に、まだ開いていない有報がフィードにあるか。フィードに無い会社は `false`。
+    func hasUnread(code: String, in items: [FeedRSS.Item]) -> Bool {
+        items.contains { $0.code == code && !readDocIds.contains($0.docId) }
+    }
+
+    /// その会社のフィード上の有報をすべて既読にする。
+    func markRead(code: String, in items: [FeedRSS.Item]) {
+        let docIds = items.filter { $0.code == code }.map(\.docId).filter { !readDocIds.contains($0) }
+        guard !docIds.isEmpty else { return }
+        readDocIds.formUnion(docIds)
+        order.append(contentsOf: docIds)
+        if order.count > Self.limit {
+            let dropped = order.prefix(order.count - Self.limit)
+            readDocIds.subtract(dropped)
+            order.removeFirst(order.count - Self.limit)
+        }
+        defaults.set(order, forKey: Self.key)
+    }
+}
+
+enum StoryRail {
+    /// 1 社 1 つ（いちばん新しい有報）にして、未読を前・既読を後ろに並べる。それぞれの中はフィードの順（新しい順）。
+    @MainActor
+    static func order(items: [FeedRSS.Item], read: StoryReadState) -> [String] {
+        let latest = latestPerCompany(items)
+        let unread = latest.filter { read.hasUnread(code: $0.code, in: items) }
+        let done = latest.filter { !read.hasUnread(code: $0.code, in: items) }
+        return (unread + done).map(\.code)
+    }
+
+    static func latestPerCompany(_ items: [FeedRSS.Item]) -> [FeedRSS.Item] {
+        var seen: Set<String> = []
+        return items.filter { seen.insert($0.code).inserted }
+    }
+
+    /// `2026-12-10 15:30` → `12/10`。
+    static func shortDate(_ submittedAt: String) -> String {
+        let date = submittedAt.prefix(10).split(separator: "-")
+        guard date.count == 3, let month = Int(date[1]), let day = Int(date[2]) else { return "" }
+        return "\(month)/\(day)"
+    }
+}
+
+/// ストーリーで開いた会社のデータ。財務（Waterfall）・内訳・Overview を会社ごとに 1 度だけ取りにいく。
+/// 次の会社の分も先に取り始め、送ったときに読み込み中を見せないようにする。
+@MainActor
+@Observable
+final class StoryCompanyData {
+    let code: String
+    private(set) var response: FinancialsResponse?
+    private(set) var errorMessage: String?
+    private(set) var breakdown: BreakdownModel?
+    /// 内訳を最後まで読み終えたか。終えて中身が無いと分かったセグメント・地域のカードは飛ばす。
+    private(set) var breakdownFinished = false
+    private(set) var overview: String?
+    @ObservationIgnored private var started = false
+
+    init(code: String) {
+        self.code = code
+    }
+
+    var sector: String { response?.sector ?? "" }
+
+    /// この会社で見せるカード。セグメント・地域は、読み終えて中身が無いときだけ外す。
+    var availableCards: [StoryCardKind] {
+        StoryCardKind.allCases.filter { kind in
+            switch kind {
+            case .segment:
+                !breakdownFinished || SegmentSection.hasContent(breakdown)
+            case .region:
+                !breakdownFinished || RegionSection.hasContent(breakdown)
+            default:
+                true
+            }
+        }
+    }
+
+    func start() {
+        guard !started else { return }
+        started = true
+        Task { await loadFinancials() }
+        Task { await loadBreakdown() }
+        Task { await loadOverview() }
+    }
+
+    private func loadFinancials() async {
+        if let cached = await APIClient.shared.cachedWaterfall(code: code) {
+            response = cached
+            errorMessage = nil
+        }
+        do {
+            response = try await APIClient.shared.waterfall(code: code)
+            errorMessage = nil
+        } catch APIClientError.http(let status, let message) where status == 404 {
+            response = nil
+            errorMessage = message.isEmpty ? "財務データは未集計です" : message
+        } catch {
+            if response == nil {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func loadBreakdown() async {
+        await BreakdownModel.load(code: code) { [weak self] model in
+            self?.breakdown = model
+        }
+        breakdownFinished = true
+    }
+
+    private func loadOverview() async {
+        func clean(_ text: String) -> String? {
+            let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty ? nil : value
+        }
+        if let cached = await APIClient.shared.cachedOverview(code: code) {
+            overview = clean(cached.overview)
+        }
+        if let loaded = try? await APIClient.shared.overview(code: code) {
+            overview = clean(loaded.overview)
+        }
+    }
+}
+
+/// 会社ごとのデータの置き場。描画中に作っても再描画を起こさないよう、辞書そのものは観測しない。
+@MainActor
+final class StoryDataCache {
+    private var items: [String: StoryCompanyData] = [:]
+
+    func data(for code: String) -> StoryCompanyData {
+        if let existing = items[code] { return existing }
+        let created = StoryCompanyData(code: code)
+        items[code] = created
+        return created
+    }
+}
+
+// MARK: - 丸いアイコン
+
+/// 丸い会社アイコン。ロゴがあれば白地にロゴ、無ければ水色の丸に社名の頭文字。
+struct StoryCompanyIcon: View {
+    var company: CompanyRef
+    var size: CGFloat
+
+    @State private var icon: CompanyIcon?
+    @State private var finished = false
+
+    static let fallbackFill = Color(red: 0.56, green: 0.82, blue: 0.97)
+    static let fallbackInk = Color(red: 0.04, green: 0.16, blue: 0.29)
+
+    var body: some View {
+        ZStack {
+            if let icon {
+                Color.white
+                Image(uiImage: icon.image)
+                    .resizable()
+                    .scaledToFit()
+                    // 丸に収める。端まで色がある画像は丸で切り抜くだけにする。
+                    .padding(icon.fillsFrame ? 0 : size * 0.16)
+            } else if finished {
+                Self.fallbackFill
+                Text(initial)
+                    .font(.system(size: size * 0.42, weight: .heavy))
+                    .foregroundStyle(Self.fallbackInk)
+                    .minimumScaleFactor(0.5)
+            } else {
+                Theme.elevated
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+        .task(id: "\(company.code)|\(company.iconURL ?? "")") {
+            icon = await CompanyIconLoader.shared.icon(code: company.code, preferredURL: company.iconURL)
+            finished = true
+        }
+    }
+
+    private var initial: String {
+        String(Format.displayName(company.name, fallback: company.code).prefix(1))
+    }
+}
+
+/// 丸いアイコンを縁で囲う。未読は青から水色のグラデーション、既読はグレー。
+struct StoryRingIcon: View {
+    var company: CompanyRef
+    var unread: Bool
+    /// 縁を含めた外径。
+    var size: CGFloat
+
+    static let unreadGradient = LinearGradient(
+        colors: [
+            Color(red: 0.12, green: 0.37, blue: 0.88),
+            Color(red: 0.24, green: 0.61, blue: 0.94),
+            Color(red: 0.56, green: 0.88, blue: 1.0),
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
+    var body: some View {
+        StoryCompanyIcon(company: company, size: size - 12)
+            .padding(3)
+            .background(Theme.shell, in: Circle())
+            .padding(3)
+            .background(unread ? AnyShapeStyle(Self.unreadGradient) : AnyShapeStyle(Theme.idleTab), in: Circle())
+    }
+}
+
+/// ホームのレール・リストの 1 社。縁つきのアイコン、社名、その下の小さな 1 行（提出日や銘柄コード）。
+struct StoryAvatarTile: View {
+    var company: CompanyRef
+    var unread: Bool
+    var caption: String
+    var size: CGFloat = 72
+
+    var body: some View {
+        VStack(spacing: 5) {
+            StoryRingIcon(company: company, unread: unread, size: size)
+            Text(Format.displayName(company.name, fallback: company.code))
+                .font(.caption)
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Text(caption)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(Theme.textMuted)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+    }
+}
