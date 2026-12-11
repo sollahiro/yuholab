@@ -211,10 +211,7 @@ struct StoryViewer: View {
     private func subtitle(for company: CompanyRef) -> String {
         var parts = [company.code]
         if !company.sector.isEmpty { parts.append(company.sector) }
-        if let item = feedItems.first(where: { $0.code == company.code }) {
-            let date = StoryRail.shortDate(item.submittedAt)
-            if !date.isEmpty { parts.append("有報 \(date)提出") }
-        }
+        // 有報の提出日は出さない（レールのアイコンの下に出ている）。
         return parts.joined(separator: " · ")
     }
 
