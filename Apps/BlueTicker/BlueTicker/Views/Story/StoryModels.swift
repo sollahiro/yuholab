@@ -278,6 +278,8 @@ struct StoryRingIcon: View {
     var unread: Bool
     /// 縁を含めた外径。
     var size: CGFloat
+    /// 中のアイコンを隠す（ストーリーの開閉で、アイコンが縁から抜け出して動いている間）。
+    var iconHidden = false
 
     static let unreadGradient = LinearGradient(
         colors: [
@@ -291,6 +293,7 @@ struct StoryRingIcon: View {
 
     var body: some View {
         StoryCompanyIcon(company: company, size: size - 12)
+            .opacity(iconHidden ? 0 : 1)
             .padding(3)
             .background(Theme.shell, in: Circle())
             .padding(3)
@@ -304,12 +307,14 @@ struct StoryAvatarTile: View {
     var unread: Bool
     var caption: String
     var size: CGFloat = 72
-    /// 丸いアイコンの画面上の位置を知らせる。ストーリーを閉じるときの戻り先に使う。
+    /// 丸いアイコンの画面上の位置を知らせる。ストーリーを開閉するときのアイコンの出入り口に使う。
     var onIconFrame: ((CGRect?) -> Void)?
+    /// 縁の中のアイコンを隠す（そのアイコンがストーリーの見出しへ移っている間）。
+    var iconHidden = false
 
     var body: some View {
         VStack(spacing: 5) {
-            StoryRingIcon(company: company, unread: unread, size: size)
+            StoryRingIcon(company: company, unread: unread, size: size, iconHidden: iconHidden)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                     onIconFrame?(frame)
                 }
