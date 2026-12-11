@@ -135,7 +135,7 @@ struct StoryHomeView: View {
                     company: hero.company,
                     from: hero.from,
                     header: headerIconFrame.offsetBy(dx: screenFrame.minX, dy: screenFrame.minY),
-                    card: currentCardRect,
+                    card: hero.card ?? currentCardRect,
                     full: fullCardRect,
                     origin: screenFrame.origin,
                     progress: heroProgress
@@ -548,8 +548,11 @@ struct StoryHomeView: View {
             cardCorner = currentCardCorner
             cardRect = currentCardRect
             dismissDrag = .zero
-            // 見出しのアイコンが抜け出して、ホームのアイコンの位置へ戻る。
-            hero = iconImageFrame(source: story.source, code: current.code).map { StoryHero(company: current, from: $0) }
+            // 見出しのアイコンが抜け出して、ホームのアイコンの位置へ戻る。縮んでいくストーリーには付いていかず、
+            // 閉じ始めたときの見出しの位置から、ストーリーより少し早くまっすぐ戻る。
+            hero = iconImageFrame(source: story.source, code: current.code).map {
+                StoryHero(company: current, from: $0, card: currentCardRect)
+            }
             heroProgress = 1
         }
         let duration = reduceMotion ? 0.01 : Self.closeDuration
@@ -558,7 +561,6 @@ struct StoryHomeView: View {
             cardRect = target
             cardCorner = target.width / 2
             scrimOpacity = 0
-            heroProgress = 0
         } completion: {
             var transaction = Transaction()
             transaction.disablesAnimations = true
@@ -578,6 +580,9 @@ struct StoryHomeView: View {
         }
         withAnimation(reduceMotion ? .linear(duration: 0.01) : .easeIn(duration: duration * 0.9)) {
             cardOpacity = 0
+        }
+        withAnimation(.snappy(duration: duration * 0.8)) {
+            heroProgress = 0
         }
     }
 
@@ -1001,6 +1006,8 @@ private struct StoryHero {
     var company: CompanyRef
     /// ホームのアイコン（縁の内側の丸）の画面上の位置。
     var from: CGRect
+    /// 見出しの位置を写すストーリーの枠を固定するとき（閉じるとき）。nil なら動いている枠に付いていく（開くとき）。
+    var card: CGRect? = nil
 }
 
 /// ホームのアイコンの位置（progress 0）と、ストーリーの見出しのアイコンの位置（progress 1）の間を移る会社アイコン。
