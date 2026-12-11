@@ -253,7 +253,7 @@ import Foundation
             lines.append("  row \(row.labelRaw) kind=\(row.rowKind) amount=\(String(format: "%.0f", row.amount))")
         }
         guard let text else { return (lines + ["text: nil"]).joined(separator: "\n") }
-        for candidate in CapexProseTotalDecision.candidates(in: text, limit: nil) {
+        for candidate in CapexOverviewProseRemainderFill.candidates(in: text) {
             lines.append("  cand yen=\(String(format: "%.0f", candidate.yen)) \(candidate.sentence.prefix(160))")
         }
         lines.append("  text \(text.prefix(3_000))")

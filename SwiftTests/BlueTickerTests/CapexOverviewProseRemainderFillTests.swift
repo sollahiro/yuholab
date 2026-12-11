@@ -57,6 +57,26 @@ import Foundation
         #expect(result.audit == nil)
     }
 
+    /// 1文に金額が並ぶ内訳の文は、金額ごとの句を候補にする。タグ付き行と同額の句は外し、残差の句だけが残る。
+    @Test func clauseOfMultiAmountBreakdownSentenceIsTheCandidate() throws {
+        let text = "当連結会計年度の設備投資の総額は1,000百万円であります。その内訳は日本において既存店舗への投資等が600百万円、米国において新設店舗への投資等が233百万円、その他地域において既存店舗運営への投資等が166百万円であります。"
+        let found = try #require(CapexOverviewProseRemainderFill.match(snapshot: Self.base, plainText: text))
+        #expect(found.yen == 166_000_000)
+        #expect(found.label == "その他地域")
+        #expect(found.sentence.hasPrefix("その他地域において"))
+        let filled = try #require(CapexOverviewProseRemainderFill.apply(snapshot: Self.base, candidate: found, role: CapexRemainderRole.segmentAmount))
+        #expect(filled.rows.last?.labelRaw == "その他地域")
+        #expect(filled.warnings.isEmpty)
+    }
+
+    @Test func clauseLabelKeepsOnlyTheSubject() {
+        #expect(CapexOverviewProseRemainderFill.clauseLabel("その内訳は日本において店舗改装を含む既存店舗への投資等が") == "日本")
+        #expect(CapexOverviewProseRemainderFill.clauseLabel("、その他地域において既存店舗運営への投資等が") == "その他地域")
+        #expect(CapexOverviewProseRemainderFill.clauseLabel("（その他）　") == "その他")
+        #expect(CapexOverviewProseRemainderFill.clauseLabel("、全社(共通)") == "全社(共通)")
+        #expect(CapexOverviewProseRemainderFill.clauseLabel("セグメントごとの設備投資額については、調剤薬局及びその周辺事業") == "調剤薬局及びその周辺事業")
+    }
+
     @Test func rowLabelDropsLeadingItemNumber() {
         #expect(CapexOverviewProseRemainderFill.rowLabel(in: "(3) その他地域の設備投資は10,146百万円であります。") == "その他地域の設備投資")
         #expect(CapexOverviewProseRemainderFill.roundingUnit([66_844_000_000, 10_146_000_000]) == 1_000_000)

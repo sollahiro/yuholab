@@ -388,8 +388,12 @@ enum BreakdownProseToolkit {
     }
 
     static func positiveYenAmounts(in sentence: String) -> [Double] {
-        let normalized = normalizeAmountText(sentence)
-        var found: [(location: Int, yen: Double)] = []
+        positiveYenMatches(in: normalizeAmountText(sentence)).map(\.yen)
+    }
+
+    /// 正の金額と、`normalizeAmountText` 済みの文の中での位置（UTF-16）。位置の順。
+    static func positiveYenMatches(in normalized: String) -> [(range: NSRange, yen: Double)] {
+        var found: [(range: NSRange, yen: Double)] = []
         let range = NSRange(normalized.startIndex..., in: normalized)
 
         func digits(_ match: NSTextCheckingResult, whole: Int, fraction: Int?) -> Double? {
@@ -413,7 +417,7 @@ enum BreakdownProseToolkit {
                     let unitRange = Range(match.range(at: 3), in: normalized),
                     let yen = yen(magnitude: magnitude, unit: String(normalized[unitRange]))
                 else { continue }
-                found.append((match.range.location, yen))
+                found.append((match.range, yen))
             }
         }
         // 「6億8,006万円」(億と万円の併記)。
@@ -426,7 +430,7 @@ enum BreakdownProseToolkit {
                     let man = digits(match, whole: 2, fraction: nil)
                 else { continue }
                 let yen = oku * 100_000_000 + man * 10_000
-                if yen.isFinite, yen > 0 { found.append((match.range.location, yen)) }
+                if yen.isFinite, yen > 0 { found.append((match.range, yen)) }
             }
         }
         // 「5,256万円」(万円だけ)。億の直後の数字は上の併記で拾うので除く。百万円・千万円は別単位。
@@ -438,10 +442,10 @@ enum BreakdownProseToolkit {
                     let magnitude = digits(match, whole: 1, fraction: 2)
                 else { continue }
                 let yen = magnitude * 10_000
-                if yen.isFinite, yen > 0 { found.append((match.range.location, yen)) }
+                if yen.isFinite, yen > 0 { found.append((match.range, yen)) }
             }
         }
-        return found.sorted { $0.location < $1.location }.map(\.yen)
+        return found.sorted { $0.range.location < $1.range.location }
     }
 
     /// 文中の単位語（億円 / 百万円 / 千円）だけ。表キャプションの contains 判定とは別。
