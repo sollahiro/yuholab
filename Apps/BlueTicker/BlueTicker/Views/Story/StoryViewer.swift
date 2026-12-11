@@ -36,6 +36,8 @@ struct StoryViewer: View {
     @State private var scrollAtTop = true
     /// 下へのスワイプで閉じかけている最中か。始まったら、指を離すまで枠が指に付いてくる。
     @State private var dismissing = false
+    /// 下へ一定以上下ろして、指を離す前に閉じ始めた。このあとの指の動きは無視する。
+    @State private var dismissCommitted = false
     /// 収益構造の要因分解が横にスライドしている間は、左右のスワイプで会社を送らない。
     @State private var chartScrolls = false
     /// 会社を送るときに、次の画面が入ってくる向き。
@@ -305,14 +307,25 @@ struct StoryViewer: View {
         }
     }
 
+    /// 下へのスワイプで、指を離さなくても閉じ始める距離。
+    private static let autoCloseDistance: CGFloat = 130
+
     private var dragGesture: some Gesture {
         // 下へのスワイプ中はストーリー自体が指に付いて動き縮むので、画面の座標で測る。
         DragGesture(minimumDistance: 15, coordinateSpace: .global)
             .onChanged { value in
+                guard !dismissCommitted else { return }
                 let dx = value.translation.width
                 let dy = value.translation.height
                 if dismissing || (dy > 0 && dy > abs(dx) && scrollAtTop) {
                     dismissing = true
+                    // ある程度まで下ろしたら、指を離すのを待たずにそのまま閉じる。
+                    if dy > Self.autoCloseDistance {
+                        dismissCommitted = true
+                        dismissing = false
+                        onClose()
+                        return
+                    }
                     onDismissDrag(value.translation)
                 } else if !stack.isEmpty, !chartScrolls, dx > 0, dx > abs(dy) {
                     dragOffset = CGSize(width: dx, height: 0)
@@ -321,6 +334,10 @@ struct StoryViewer: View {
                 }
             }
             .onEnded { value in
+                if dismissCommitted {
+                    dismissCommitted = false
+                    return
+                }
                 let dx = value.translation.width
                 let dy = value.translation.height
                 let pageWidth = max(width, 1)
