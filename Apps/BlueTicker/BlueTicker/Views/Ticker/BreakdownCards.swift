@@ -365,8 +365,9 @@ private struct SegmentCard: View {
                     Text(profitText(row.profit))
                         .foregroundStyle(BreakdownFormat.signColor(row.profit, neutralPositive: true))
                         .frame(width: profitWidth, alignment: .leading)
+                    // `.font(nil)` は親の footnote を引き継がず本文の既定サイズに戻るので、利益と同じフォントを明示する。
                     Text(row.mark == .noSales ? "売上なし" : marginText(row.margin))
-                        .font(row.mark == .noSales ? .caption2 : nil)
+                        .font(row.mark == .noSales ? .caption2 : .footnote.monospacedDigit())
                         .foregroundStyle(row.mark == .noSales ? Theme.textMuted : Theme.text)
                         .lineLimit(1)
                         .fixedSize()
