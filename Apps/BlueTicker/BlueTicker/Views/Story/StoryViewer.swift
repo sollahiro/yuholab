@@ -217,7 +217,7 @@ struct StoryViewer: View {
 
     private func page(company: CompanyRef, data: StoryCompanyData, card: StoryCardKind) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let overview = data.overview {
+            if card.showsOverview, let overview = data.overview {
                 CompanyInlineHeader(overview: overview)
                     .padding(.horizontal, 12)
                     // 文字の部品にタップを取られないよう、タップは外側（左右の送り）へ渡す。
