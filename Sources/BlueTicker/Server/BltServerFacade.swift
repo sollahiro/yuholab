@@ -756,7 +756,12 @@ public extension BltServerContext {
             let filled = await CapexOverviewUntaggedRowFill.fill(
                 snapshot: snapshot, facts: cached.facts, xbrlDir: xbrlDir,
                 decider: capexOverviewRowDecider, docID: docID)
-            overviewFacts = filled.snapshot
+            // 表にもタグにも無い「その他」「全社」の金額が本文の文章にだけある会社（4680・9336 等）
+            let prose = await CapexOverviewProseRemainderFill.fill(
+                snapshot: filled.snapshot,
+                plainText: CapexProseTotalDecision.overviewPlainText(in: xbrlDir),
+                decider: capexProseDecider, docID: docID)
+            overviewFacts = prose.snapshot
         }
         var overviewHTML: BreakdownSnapshot?
         if case .resolved(let note, _, _) =

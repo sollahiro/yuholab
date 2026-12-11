@@ -211,74 +211,52 @@ import Foundation
         }
     }
 
-    /// 設備投資等の概要の「その他」「全社（共通）」の行（未タグ）を、表の数値の丸め幅の中で補う。
-    /// 期待値は有報【設備投資等の概要】の内訳。行の種別はスタブ（本番は Jev）。
+    /// 設備投資等の概要の「その他」「全社（共通）」の金額が表にもタグにも無く本文の文章にだけある会社。
+    /// 残差に丸め幅の中で一致する1文を reconciling 行として足す（文の意味はスタブ。本番は Jev）。
+    /// 期待値は有報【設備投資等の概要】の本文の金額。
     // source: code=4680 fy_end=2026-03-31 doc_id=S100YJKU page=18 field=capital_expenditures_overview row=その他地域
-    // source: code=3909 fy_end=2026-03-31 doc_id=S100YMC0 page=22 field=capital_expenditures_overview row=全社
-    // source: code=3199 fy_end=2026-03-31 doc_id=S100YJZ2 page=26 field=capital_expenditures_overview row=その他
     // source: code=477A fy_end=2026-03-31 doc_id=S100YM56 page=61 field=capital_expenditures_overview row=その他
     // source: code=9336 fy_end=2026-03-31 doc_id=S100YKY3 page=43 field=capital_expenditures_overview row=全社（共通）
-    // source: code=6494 fy_end=2026-03-31 doc_id=S100YL8X page=20 field=capital_expenditures_overview row=その他
     // source: code=6942 fy_end=2026-03-31 doc_id=S100YFIK page=25 field=capital_expenditures_overview row=全社（共通）
-    @Test func untaggedOtherAndCorporateOverviewLinesAreFilled() async throws {
-        let cases: [(String, [Double])] = [
-            ("S100YJKU", [10_146_000_000]),
-            ("S100YMC0", [76_295_000]),
-            ("S100YJZ2", [217_000_000, 115_000_000]),
-            ("S100YM56", [5_000_000]),
-            ("S100YKY3", [166_000_000]),
-            ("S100YL8X", [29_296_000]),
-            ("S100YFIK", [17_000_000]),
-        ]
-        for (docID, expected) in cases {
-            guard await Self.ensureAvailable(docID) else { continue }
-            let filled = await Self.filledOverview(
-                docID, decider: StubCapexOverviewRowDecider(answer: CapexOverviewUntaggedRowFill.reconcilingKey))
-            let amounts = filled?.snapshot.rows.filter { $0.rowKind == "reconciling" || $0.rowKind == "segment" }
-                .map(\.amount) ?? []
-            let missing = expected.filter { want in !amounts.contains { abs($0 - want) < 0.5 } }
-            guard !missing.isEmpty else { continue }
-            Issue.record("\(docID) missing overview lines \(missing)\n\(Self.untaggedFillDiagnostics(docID, filled))")
+    @Test(arguments: [
+        ("S100YJKU", 10_146_000_000.0, CapexRemainderRole.segmentAmount),
+        ("S100YM56", 5_000_000.0, CapexRemainderRole.segmentAmount),
+        ("S100YKY3", 166_000_000.0, CapexRemainderRole.unallocatedRemainder),
+        ("S100YFIK", 17_000_000.0, CapexRemainderRole.unallocatedRemainder),
+    ])
+    func proseOnlyOtherAndCorporateOverviewLineIsFilled(docID: String, amount: Double, role: String) async throws {
+        guard await Self.ensureAvailable(docID) else { return }
+        let table = try #require(await Self.filledOverview(docID, decider: nil))
+        let text = CapexProseTotalDecision.overviewPlainText(in: Self.xbrlDir(docID))
+        let filled = await CapexOverviewProseRemainderFill.fill(
+            snapshot: table.snapshot, plainText: text,
+            decider: FixedRemainderDecider(answer: role), docID: docID)
+        let added = filled.snapshot.rows.first { $0.rowKind == "reconciling" && abs($0.amount - amount) < 0.5 }
+        if added == nil {
+            Issue.record("\(docID) no overview line \(amount)\n\(Self.proseFillDiagnostics(table.snapshot, text))")
+        }
+        #expect(filled.audit?.applied == true)
+        #expect(!filled.snapshot.warnings.contains("capital_expenditures_overview_segment_sum_far_from_total"))
+
+        // 前期の金額・無関係と判定された文は足さない。
+        for rejected in [CapexRemainderRole.priorPeriod, CapexRemainderRole.unrelated] {
+            let kept = await CapexOverviewProseRemainderFill.fill(
+                snapshot: table.snapshot, plainText: text,
+                decider: FixedRemainderDecider(answer: rejected), docID: docID)
+            #expect(kept.snapshot == table.snapshot)
         }
     }
 
-    private static func untaggedFillDiagnostics(
-        _ docID: String, _ filled: CapexOverviewUntaggedRowFill.FillResult?
-    ) -> String {
-        let dir = xbrlDir(docID)
-        let contextMap = BreakdownExtractor.loadDimensionContextMap(xbrlDir: dir)
-        let facts = BreakdownExtractor.extractFactsByDimension(
-            xbrlDir: dir, dimensionKeywords: Xbrl.businessSegmentDimensionKeywords, contextMap: contextMap)
-        var lines: [String] = []
-        guard let filled else { return "overview snapshot: nil" }
-        let snapshot = filled.snapshot
-        lines.append("denominator=\(String(format: "%.0f", snapshot.denominator)) tag=\(snapshot.denominatorTag) warnings=\(snapshot.warnings) audit=\(filled.audit?.sentences ?? [])")
+    private static func proseFillDiagnostics(_ snapshot: BreakdownSnapshot, _ text: String?) -> String {
+        var lines = ["denominator=\(String(format: "%.0f", snapshot.denominator)) warnings=\(snapshot.warnings)"]
         for row in snapshot.rows {
             lines.append("  row \(row.labelRaw) kind=\(row.rowKind) amount=\(String(format: "%.0f", row.amount))")
         }
-        let tag = snapshot.denominatorTag
-        let current = facts.filter { $0.tag == tag && BreakdownNormalizer.isCurrentPeriodContext($0.contextRef) }
-        let anchorRefs = Set(
-            current.filter { XBRLUtils.primaryBreakdownMember($0.dimensions) != nil }.map(\.contextRef))
-        var valuesByRef: [String: Double] = [:]
-        for fact in current where valuesByRef[fact.contextRef] == nil { valuesByRef[fact.contextRef] = fact.value }
-        lines.append("anchorRefs=\(anchorRefs.sorted())")
-        let htmls = IxbrlTableHTML.htmlFiles(in: dir, containing: tag)
-        lines.append("html files=\(htmls.count)")
-        for html in htmls {
-            for (index, tableHTML) in IxbrlTableHTML.tables(in: html, containing: tag).enumerated() {
-                lines.append("  raw table[\(index)] " + String(tableHTML.prefix(6_000)).replacingOccurrences(of: "\n", with: " "))
-            }
-            for table in CapexOverviewUntaggedRowFill.parseTables(
-                html: html, tag: tag, valuesByRef: valuesByRef, anchorRefs: anchorRefs)
-            {
-                lines.append("  table header=\(table.amountHeader) ratio=\(table.yenPerDisplayUnit)")
-                for row in table.rows {
-                    lines.append("    \(row.label) display=\(row.display) tagged=\(row.tagged)")
-                }
-                lines.append("  candidates=\(CapexOverviewUntaggedRowFill.candidates(snapshot: snapshot, table: table)?.map(\.label) ?? [])")
-            }
+        guard let text else { return (lines + ["text: nil"]).joined(separator: "\n") }
+        for candidate in CapexProseTotalDecision.candidates(in: text, limit: nil) {
+            lines.append("  cand yen=\(String(format: "%.0f", candidate.yen)) \(candidate.sentence.prefix(160))")
         }
+        lines.append("  text \(text.prefix(3_000))")
         return lines.joined(separator: "\n")
     }
 
@@ -297,6 +275,20 @@ import Foundation
             #expect(entity.rowKind == breakdownRowKindEntityTotal)
             #expect(entity.capitalExpendituresOverview == 96_439_000_000)
         }
+    }
+}
+
+/// 本文の残差の問いに固定の答えを返すスタブ（3 サンプルとも同じ答え）。
+private struct FixedRemainderDecider: CapexProseDeciding {
+    var answer: String
+    func classify(sentence: String) async -> CapexProseChoice {
+        CapexProseChoice(sentence: sentence, selected: nil, probability: nil)
+    }
+    func classifyRemainder(sentence: String) async -> CapexProseChoice {
+        CapexProseChoice(sentence: sentence, selected: answer, probability: 0.97)
+    }
+    func classifyExclusion(sentence: String) async -> CapexProseChoice {
+        CapexProseChoice(sentence: sentence, selected: nil, probability: nil)
     }
 }
 

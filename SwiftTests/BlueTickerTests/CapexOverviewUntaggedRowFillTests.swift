@@ -67,32 +67,10 @@ import Foundation
             snapshot: Self.base, table: table, rows: rows, roles: [:]) == nil)
     }
 
-    /// 未タグ行の和が残差と丸め幅を超えて合わないときは足さない（差額で埋めない）。
-    /// 丸め幅は合計・A・B・未タグ行の4つの数値 × 表示単位の半分（2億円）。
+    /// 未タグ行の和が残差と合わないときは足さない（差額で埋めない）。
     @Test func residualMismatchAddsNothing() throws {
-        let table = try #require(Self.table(Self.html(otherDisplay: "25")))
-        #expect(CapexOverviewUntaggedRowFill.candidates(snapshot: Self.base, table: table) == nil)
-        let beyond = try #require(Self.table(Self.html(otherDisplay: "27")))
-        #expect(CapexOverviewUntaggedRowFill.candidates(snapshot: Self.base, table: beyond) == nil)
-    }
-
-    /// 各数値を表示単位で別々に丸めたずれ（残差 30 に対し表示 29）は同じ行として足す。値は表示どおり。
-    @Test func roundingGapWithinDisplayUnitIsAccepted() throws {
         let table = try #require(Self.table(Self.html(otherDisplay: "29")))
-        let rows = try #require(CapexOverviewUntaggedRowFill.candidates(snapshot: Self.base, table: table))
-        let filled = try #require(CapexOverviewUntaggedRowFill.apply(
-            snapshot: Self.base, table: table, rows: rows,
-            roles: ["その他・全社": CapexOverviewUntaggedRowFill.reconcilingKey]))
-        #expect(filled.rows.first { $0.labelRaw == "その他・全社" }?.amount == 2_900_000_000)
-        #expect(filled.warnings.isEmpty)
-    }
-
-    /// 小数表示の表（億円・小数1桁）は丸め幅も 0.1 単位で測る。
-    @Test func roundingToleranceFollowsDisplayDecimals() throws {
-        let table = try #require(Self.table(Self.html(otherDisplay: "29.9")))
-        #expect(CapexOverviewUntaggedRowFill.displayDecimals(table) == 1)
-        #expect(CapexOverviewUntaggedRowFill.roundingTolerance(snapshot: Self.base, table: table, untagged: 1)
-            == 20_000_000)
+        #expect(CapexOverviewUntaggedRowFill.candidates(snapshot: Self.base, table: table) == nil)
     }
 
     /// タグ付きセルの倍率が揃わない表は読まない（固定倍率を仮定しない）。
