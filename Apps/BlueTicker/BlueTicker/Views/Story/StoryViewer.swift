@@ -11,6 +11,8 @@ struct StoryViewer: View {
     /// 表示中の会社が変わったとき（大画面へ切り替えたときに引き継ぐ）。
     var onCurrentChange: (CompanyRef) -> Void
     var onClose: () -> Void
+    /// 下へのスワイプで閉じかけているときの指の移動量。nil で元に戻す。枠の縮みはホーム側で描く。
+    var onDismissDrag: (CGSize?) -> Void
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -25,6 +27,8 @@ struct StoryViewer: View {
     @State private var width: CGFloat = 0
     /// カードのスクロールが先頭か。先頭のときだけ、下へのスワイプで閉じる。
     @State private var scrollAtTop = true
+    /// 下へのスワイプで閉じかけている最中か。始まったら、指を離すまで枠が指に付いてくる。
+    @State private var dismissing = false
     /// 収益構造の要因分解が横にスライドしている間は、左右のスワイプで会社を送らない。
     @State private var chartScrolls = false
     /// 会社を送るときに、次の画面が入ってくる向き。
@@ -42,12 +46,14 @@ struct StoryViewer: View {
         feedItems: [FeedRSS.Item],
         read: StoryReadState,
         onCurrentChange: @escaping (CompanyRef) -> Void,
-        onClose: @escaping () -> Void
+        onClose: @escaping () -> Void,
+        onDismissDrag: @escaping (CGSize?) -> Void
     ) {
         self.feedItems = feedItems
         self.read = read
         self.onCurrentChange = onCurrentChange
         self.onClose = onClose
+        self.onDismissDrag = onDismissDrag
         let index = min(max(session.index, 0), max(session.companies.count - 1, 0))
         _frame = State(initialValue: StoryFrame(companies: session.companies, index: index, card: .performance))
     }
@@ -75,8 +81,6 @@ struct StoryViewer: View {
         .simultaneousGesture(dragGesture)
         .overlay(alignment: .top) { toast }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .scaleEffect(1 - min(max(dragOffset.height, 0), 400) / 2000)
-        .offset(y: dragOffset.height)
         .environment(\.openCompany, { company in openNested(company) })
         .task(id: company.code) {
             cache.data(for: company.code).start()
@@ -286,12 +290,14 @@ struct StoryViewer: View {
     }
 
     private var dragGesture: some Gesture {
-        DragGesture(minimumDistance: 15)
+        // 下へのスワイプ中はストーリー自体が指に付いて動き縮むので、画面の座標で測る。
+        DragGesture(minimumDistance: 15, coordinateSpace: .global)
             .onChanged { value in
                 let dx = value.translation.width
                 let dy = value.translation.height
-                if dy > 0, dy > abs(dx), scrollAtTop {
-                    dragOffset = CGSize(width: 0, height: dy)
+                if dismissing || (dy > 0 && dy > abs(dx) && scrollAtTop) {
+                    dismissing = true
+                    onDismissDrag(value.translation)
                 } else if !stack.isEmpty, !chartScrolls, dx > 0, dx > abs(dy) {
                     dragOffset = CGSize(width: dx, height: 0)
                 } else if dragOffset != .zero {
@@ -302,10 +308,14 @@ struct StoryViewer: View {
                 let dx = value.translation.width
                 let dy = value.translation.height
                 let pageWidth = max(width, 1)
-                if dy > 110, dy > abs(dx), scrollAtTop {
-                    // 指で下げた分は戻しながら、ホーム側でアイコンへ縮める（フェードはしない）。
-                    withAnimation(.smooth(duration: 0.34)) { dragOffset = .zero }
-                    onClose()
+                if dismissing {
+                    dismissing = false
+                    // 十分に下げた・勢いよく払ったら、指を離した位置からアイコンへ縮めて閉じる。足りなければ全画面へ戻す。
+                    if dy > 110 || value.predictedEndTranslation.height > 320 {
+                        onClose()
+                    } else {
+                        onDismissDrag(nil)
+                    }
                     return
                 }
                 if !stack.isEmpty, !chartScrolls, dx > max(90, pageWidth * 0.3), dx > abs(dy) {
