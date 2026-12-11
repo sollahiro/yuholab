@@ -78,6 +78,9 @@ struct StoryHomeView: View {
     private static let scrimMax = 0.8
     /// 下へのスワイプで、いちばん下げたときのストーリーの透明度。
     private static let dragFade = 0.45
+    /// 開く・閉じる動きの長さ（秒）。滑らかさより速さを取って短くしている。
+    private static let openDuration = 0.22
+    private static let closeDuration = 0.2
 
     private static let railIconSize: CGFloat = 72
     private static let gridIconSize: CGFloat = 64
@@ -416,7 +419,7 @@ struct StoryHomeView: View {
             story = StorySession(companies: companies, index: index, source: source)
         }
         DispatchQueue.main.async {
-            withAnimation(reduceMotion ? .linear(duration: 0.01) : .smooth(duration: 0.36)) {
+            withAnimation(reduceMotion ? .linear(duration: 0.01) : .snappy(duration: Self.openDuration)) {
                 cardRect = nil
                 cardCorner = 0
                 scrimOpacity = Self.scrimMax
@@ -427,7 +430,7 @@ struct StoryHomeView: View {
                 transaction.disablesAnimations = true
                 withTransaction(transaction) { hero = nil }
             }
-            withAnimation(reduceMotion ? .linear(duration: 0.01) : .easeOut(duration: 0.3)) {
+            withAnimation(reduceMotion ? .linear(duration: 0.01) : .easeOut(duration: Self.openDuration * 0.8)) {
                 cardOpacity = 1
             }
         }
@@ -512,7 +515,7 @@ struct StoryHomeView: View {
             cardOpacity = 1 - progress * Self.dragFade
         } else {
             // 下げ足りなかったので、全画面へ戻す。
-            withAnimation(.spring(duration: 0.32, bounce: 0.18)) {
+            withAnimation(.spring(duration: 0.24, bounce: 0.15)) {
                 dismissDrag = .zero
                 scrimOpacity = Self.scrimMax
                 cardOpacity = 1
@@ -549,9 +552,9 @@ struct StoryHomeView: View {
             hero = iconImageFrame(source: story.source, code: current.code).map { StoryHero(company: current, from: $0) }
             heroProgress = 1
         }
-        let duration = reduceMotion ? 0.01 : 0.36
+        let duration = reduceMotion ? 0.01 : Self.closeDuration
         // ストーリーは縮みながら透明になっていく。アイコンだけは透けずに戻る。
-        withAnimation(.smooth(duration: duration)) {
+        withAnimation(.snappy(duration: duration)) {
             cardRect = target
             cardCorner = target.width / 2
             scrimOpacity = 0
