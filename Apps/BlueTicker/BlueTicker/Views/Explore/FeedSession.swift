@@ -40,32 +40,3 @@ final class FeedSession {
         }
     }
 }
-
-/// 左上の白抜きロゴ。アセット `YuhoLabLogo`（SVG。元ファイルの影フィルタは外してある）。読めないときは文字で出す。
-struct YuhoLabLogo: View {
-    /// ナビゲーションバー（44pt）いっぱいに近い高さ。SVG の viewBox は字の外接矩形に詰めてある。
-    static let height: CGFloat = 42
-    /// viewBox の縦横比（1382 × 389）。幅も固定し、ツールバーに縮められないようにする。
-    static let aspectRatio: CGFloat = 1382 / 389
-
-    var height: CGFloat = YuhoLabLogo.height
-
-    var body: some View {
-        Group {
-            if let image = UIImage(named: "YuhoLabLogo") {
-                Image(uiImage: image)
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: height * Self.aspectRatio, height: height)
-                    .fixedSize()
-            } else {
-                Text("有報LAB")
-                    .font(.headline.weight(.heavy))
-            }
-        }
-        .foregroundStyle(Theme.text)
-        .accessibilityLabel("有報LAB")
-        .accessibilityAddTraits(.isHeader)
-    }
-}

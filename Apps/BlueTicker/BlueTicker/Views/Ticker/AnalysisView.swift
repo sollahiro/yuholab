@@ -293,8 +293,8 @@ private struct AnalysisCardChromeKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// `false` のとき、分析カードの余白と背景を付けない（グラフと表を 1 枚のカードにまとめる全画面表示用）。
-    fileprivate var analysisCardChrome: Bool {
+    /// `false` のとき、分析カードの余白と背景を付けない（グラフと表を 1 枚のカードにまとめる全画面表示と、iPhone のストーリー用）。
+    var analysisCardChrome: Bool {
         get { self[AnalysisCardChromeKey.self] }
         set { self[AnalysisCardChromeKey.self] = newValue }
     }

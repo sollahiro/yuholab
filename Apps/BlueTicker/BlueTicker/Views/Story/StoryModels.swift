@@ -2,9 +2,34 @@ import SwiftUI
 
 /// ストーリーで開く会社の並び。最近の有報のレール・リスト・検索のどこから開いたかで中身が変わる。
 struct StorySession: Identifiable, Equatable {
+    /// ストーリーを開いたアイコンの場所。閉じるときは、ここのアイコンへ縮んで戻る。
+    enum Source: Equatable {
+        case rail
+        case list
+        case other
+    }
+
     var id = UUID()
     var companies: [CompanyRef]
     var index: Int
+    var source: Source = .other
+}
+
+/// ホームのアイコンの画面上の位置（グローバル座標）。スクロールのたびに書き換わるので、観測しない入れ物に置く。
+final class StoryIconFrames {
+    private var frames: [String: CGRect] = [:]
+
+    func set(_ frame: CGRect, source: StorySession.Source, code: String) {
+        frames["\(source)|\(code)"] = frame
+    }
+
+    func remove(source: StorySession.Source, code: String) {
+        frames["\(source)|\(code)"] = nil
+    }
+
+    func frame(source: StorySession.Source, code: String) -> CGRect? {
+        frames["\(source)|\(code)"]
+    }
 }
 
 /// ストーリーのカード。並びは銘柄ページの縦の並びと同じ。
@@ -279,10 +304,16 @@ struct StoryAvatarTile: View {
     var unread: Bool
     var caption: String
     var size: CGFloat = 72
+    /// 丸いアイコンの画面上の位置を知らせる。ストーリーを閉じるときの戻り先に使う。
+    var onIconFrame: ((CGRect?) -> Void)?
 
     var body: some View {
         VStack(spacing: 5) {
             StoryRingIcon(company: company, unread: unread, size: size)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    onIconFrame?(frame)
+                }
+                .onDisappear { onIconFrame?(nil) }
             Text(Format.displayName(company.name, fallback: company.code))
                 .font(.caption)
                 .foregroundStyle(Theme.text)
