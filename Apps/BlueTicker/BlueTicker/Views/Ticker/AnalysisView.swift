@@ -474,7 +474,7 @@ private enum ChartMath {
 // MARK: - 業績
 
 /// 売上高と純利益の棒。売上高は左軸、純利益は右軸（0 の位置は共通）。
-private struct PerformanceSection: View {
+struct PerformanceSection: View {
     var years: [FinancialsYear]
     var currency: String?
 
@@ -646,7 +646,7 @@ private struct YearSnapBehavior: ScrollTargetBehavior {
 
 /// 事業利益の推移。年ごとの事業利益の棒の間に前年差の浮き棒を置く。前年差をダブルタップすると
 /// 同じグラフの中で、前年度・今年度の事業利益が両端に寄り、間が要因のウォーターフォールに変わる。
-private struct BusinessProfitSection: View {
+struct BusinessProfitSection: View {
     var years: [FinancialsYear]
     var currency: String?
     /// ダブルタップで拡大している前年差の年。
@@ -720,6 +720,8 @@ private struct BusinessProfitSection: View {
             ProfitBridgeExplainer()
                 .presentationDetents([.large])
         }
+        // 要因分解を開いている間は、グラフが横にスライドする。ストーリーの左右スワイプ（会社送り）を止める合図。
+        .preference(key: ChartScrollsHorizontallyKey.self, value: expandedYearID != nil)
     }
 
     private func collapse() {
@@ -1279,7 +1281,7 @@ private struct PerShareCharts: View {
 // MARK: - 経営効率
 
 /// ROE と ROIC の推移を 1 枚の折れ線に重ね、その下に EPS・ROE のグラフを置く。
-private struct ManagementEfficiencySection: View {
+struct ManagementEfficiencySection: View {
     var code: String
     var years: [FinancialsYear]
     var currency: String?
@@ -1385,7 +1387,7 @@ private struct ManagementEfficiencySection: View {
 // MARK: - 労働生産性
 
 /// 従業員数の推移（棒・左軸）と、従業員 1 人あたり売上高の推移（折れ線・右軸）を 1 枚に重ねる。
-private struct ProductivitySection: View {
+struct ProductivitySection: View {
     var years: [FinancialsYear]
     var currency: String?
 
@@ -1517,7 +1519,7 @@ private struct ProductivitySection: View {
 
 /// フリーCF から現金増減までのウォーターフォールと、現金残高の増減（期末の現金の棒・正味現金の折れ線）。
 /// 値は CF の符号（収入が正、支出が負）。換算差額とその他の現金増減は「その他」にまとめる。
-private struct CashAllocationSection: View {
+struct CashAllocationSection: View {
     var years: [FinancialsYear]
     var currency: String?
     var body: some View {

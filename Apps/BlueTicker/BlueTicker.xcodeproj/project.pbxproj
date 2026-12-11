@@ -19,9 +19,9 @@
 		AA0000000000000000000009 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000009 /* RootView.swift */; };
 		AA0000000000000000000010 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000010 /* SettingsView.swift */; };
 		AA0000000000000000000012 /* CompanyRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000012 /* CompanyRowView.swift */; };
-		AA0000000000000000000013 /* TopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000013 /* TopView.swift */; };
-		AA0000000000000000000015 /* WatchlistView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000015 /* WatchlistView.swift */; };
-		AA0000000000000000000016 /* TickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000016 /* TickerView.swift */; };
+		AA0000000000000000000013 /* FeedSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000013 /* FeedSession.swift */; };
+		AA0000000000000000000015 /* ListReorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000015 /* ListReorder.swift */; };
+		AA0000000000000000000016 /* TickerParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000016 /* TickerParts.swift */; };
 		AA0000000000000000000017 /* OverviewText.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000017 /* OverviewText.swift */; };
 		AA0000000000000000000018 /* AnalysisView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000018 /* AnalysisView.swift */; };
 		AA0000000000000000000019 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000019 /* Assets.xcassets */; };
@@ -49,6 +49,9 @@
 		AA0000000000000000000103 /* DualTickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000103 /* DualTickerView.swift */; };
 		AA0000000000000000000104 /* RegularHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000104 /* RegularHomeView.swift */; };
 		AA0000000000000000000105 /* RegularListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000105 /* RegularListView.swift */; };
+		AA0000000000000000000201 /* StoryHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000201 /* StoryHomeView.swift */; };
+		AA0000000000000000000202 /* StoryViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000202 /* StoryViewer.swift */; };
+		AA0000000000000000000203 /* StoryModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000203 /* StoryModels.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -65,9 +68,9 @@
 		BB0000000000000000000009 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		BB0000000000000000000010 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		BB0000000000000000000012 /* CompanyRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanyRowView.swift; sourceTree = "<group>"; };
-		BB0000000000000000000013 /* TopView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopView.swift; sourceTree = "<group>"; };
-		BB0000000000000000000015 /* WatchlistView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistView.swift; sourceTree = "<group>"; };
-		BB0000000000000000000016 /* TickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TickerView.swift; sourceTree = "<group>"; };
+		BB0000000000000000000013 /* FeedSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedSession.swift; sourceTree = "<group>"; };
+		BB0000000000000000000015 /* ListReorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListReorder.swift; sourceTree = "<group>"; };
+		BB0000000000000000000016 /* TickerParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TickerParts.swift; sourceTree = "<group>"; };
 		BB0000000000000000000017 /* OverviewText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewText.swift; sourceTree = "<group>"; };
 		BB0000000000000000000018 /* AnalysisView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalysisView.swift; sourceTree = "<group>"; };
 		BB0000000000000000000019 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -99,6 +102,9 @@
 		BB0000000000000000000103 /* DualTickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DualTickerView.swift; sourceTree = "<group>"; };
 		BB0000000000000000000104 /* RegularHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegularHomeView.swift; sourceTree = "<group>"; };
 		BB0000000000000000000105 /* RegularListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegularListView.swift; sourceTree = "<group>"; };
+		BB0000000000000000000201 /* StoryHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryHomeView.swift; sourceTree = "<group>"; };
+		BB0000000000000000000202 /* StoryViewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryViewer.swift; sourceTree = "<group>"; };
+		BB0000000000000000000203 /* StoryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryModels.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -182,6 +188,7 @@
 				BB0000000000000000000010 /* SettingsView.swift */,
 				DD0000000000000000000007 /* Explore */,
 				DD0000000000000000000A01 /* Large */,
+				DD0000000000000000000B01 /* Story */,
 				DD0000000000000000000008 /* Ticker */,
 			);
 			path = Views;
@@ -191,8 +198,8 @@
 			isa = PBXGroup;
 			children = (
 				BB0000000000000000000012 /* CompanyRowView.swift */,
-				BB0000000000000000000013 /* TopView.swift */,
-				BB0000000000000000000015 /* WatchlistView.swift */,
+				BB0000000000000000000013 /* FeedSession.swift */,
+				BB0000000000000000000015 /* ListReorder.swift */,
 				4CCED69A305EDAFE003CAB8E /* HistoryView.swift */,
 			);
 			path = Explore;
@@ -201,7 +208,7 @@
 		DD0000000000000000000008 /* Ticker */ = {
 			isa = PBXGroup;
 			children = (
-				BB0000000000000000000016 /* TickerView.swift */,
+				BB0000000000000000000016 /* TickerParts.swift */,
 				BB0000000000000000000017 /* OverviewText.swift */,
 				BB0000000000000000000018 /* AnalysisView.swift */,
 				BB0000000000000000000083 /* BreakdownCards.swift */,
@@ -263,6 +270,16 @@
 				BB0000000000000000000105 /* RegularListView.swift */,
 			);
 			path = Large;
+			sourceTree = "<group>";
+		};
+		DD0000000000000000000B01 /* Story */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000000000000000000201 /* StoryHomeView.swift */,
+				BB0000000000000000000202 /* StoryViewer.swift */,
+				BB0000000000000000000203 /* StoryModels.swift */,
+			);
+			path = Story;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -338,6 +355,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AA0000000000000000000201 /* StoryHomeView.swift in Sources */,
+				AA0000000000000000000202 /* StoryViewer.swift in Sources */,
+				AA0000000000000000000203 /* StoryModels.swift in Sources */,
 				AA0000000000000000000001 /* BlueTickerApp.swift in Sources */,
 				AA0000000000000000000002 /* Theme.swift in Sources */,
 				AA0000000000000000000003 /* Format.swift in Sources */,
@@ -357,9 +377,9 @@
 				AA0000000000000000000021 /* VersionMarkFooter.swift in Sources */,
 				AA0000000000000000000010 /* SettingsView.swift in Sources */,
 				AA0000000000000000000012 /* CompanyRowView.swift in Sources */,
-				AA0000000000000000000013 /* TopView.swift in Sources */,
-				AA0000000000000000000015 /* WatchlistView.swift in Sources */,
-				AA0000000000000000000016 /* TickerView.swift in Sources */,
+				AA0000000000000000000013 /* FeedSession.swift in Sources */,
+				AA0000000000000000000015 /* ListReorder.swift in Sources */,
+				AA0000000000000000000016 /* TickerParts.swift in Sources */,
 				AA0000000000000000000017 /* OverviewText.swift in Sources */,
 				AA0000000000000000000018 /* AnalysisView.swift in Sources */,
 				AA0000000000000000000032 /* ZeroAxisFill.swift in Sources */,
