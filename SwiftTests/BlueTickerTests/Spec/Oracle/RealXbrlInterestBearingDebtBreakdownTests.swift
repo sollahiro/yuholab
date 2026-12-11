@@ -1242,6 +1242,85 @@ private struct AllInterestBearingIBDDecider: InterestBearingDebtDeciding {
 
     // MARK: - helpers
 
+    /// 明細表「その他有利子負債」の内訳と1年内リースを含めた有利子負債（/financials が読む値）。
+    /// 期待値は有報の有利子負債の記載（明細表の行の和）。明細表の表示単位までの丸めは許す。
+    /// source: code=9009 fy_end=2026-03-31 doc_id=S100YL5Y page=105 field=interest_bearing_debt
+    /// source: code=5388 fy_end=2026-03-31 doc_id=S100YLG9 page=75 field=interest_bearing_debt
+    /// source: code=6282 fy_end=2026-03-31 doc_id=S100YLBX page=107 field=interest_bearing_debt
+    /// source: code=7771 fy_end=2026-03-31 doc_id=S100YKSP page=54 field=interest_bearing_debt
+    @Test func otherInterestBearingDebtInScheduleIsCounted() async throws {
+        let cases: [(String, Double, Double)] = [
+            // 有報 p.19 有利子負債 400,096 百万円（その他有利子負債: CP 23,000、鉄道・運輸機構長期未払金
+            // 2,979 + 27,700。預り保証金 8 は含めない）
+            ("S100YL5Y", 400_096_000_000, 5_000_000),
+            // その他有利子負債: 割賦未払金 11,504 + 長期未払金（割賦）126,025 千円、リース 20,175 + 14,540 千円
+            ("S100YLG9", 172_245_000, 5_000),
+            // その他有利子負債（営業保証金）482 百万円
+            ("S100YLBX", 2_305_000_000, 2_000_000),
+            // １年以内に返済予定のリース債務 8,038 千円を含む
+            ("S100YKSP", 2_696_951_000, 5_000),
+        ]
+        for (docID, expected, tolerance) in cases {
+            guard await Self.ensureAvailable(docID) else { continue }
+            let dir = Self.xbrlDir(docID)
+            let canonical = await BreakdownFinancialsResolver.financialsCanonicalInterestBearingDebt(xbrlDir: dir)
+            let total = canonical.total ?? -1
+            if abs(total - expected) > tolerance || canonical.method != "breakdown.interest_bearing_debt" {
+                let detail = await Self.diagnostics(docID)
+                Issue.record("\(docID) total=\(canonical.total.map { String(format: "%.0f", $0) } ?? "nil") method=\(canonical.method)\n\(detail)")
+            }
+        }
+    }
+
+    /// 明細表の当期が全行「−」（前期のリース債務 5 百万円だけ）なら有利子負債は 0（null ではない）。
+    /// source: code=1866 fy_end=2026-03-31 doc_id=S100YM22 page=90 field=interest_bearing_debt
+    @Test func scheduleWithOnlyPriorBalanceIsZeroDebt() async throws {
+        guard await Self.ensureAvailable("S100YM22") else { return }
+        let canonical = await BreakdownFinancialsResolver.financialsCanonicalInterestBearingDebt(
+            xbrlDir: Self.xbrlDir("S100YM22"))
+        if canonical.total != 0 {
+            let detail = await Self.diagnostics("S100YM22")
+            Issue.record("total=\(canonical.total.map { String(format: "%.0f", $0) } ?? "nil") method=\(canonical.method)\n\(detail)")
+        }
+    }
+
+    /// 失敗時に出す明細表の行と軸の結果（期待値と食い違ったときの原因を CI ログで読むため）。
+    private static func diagnostics(_ docID: String) async -> String {
+        let dir = xbrlDir(docID)
+        var lines: [String] = []
+        if let parsed = BorrowingsSchedule.extractRows(xbrlDir: dir) {
+            lines.append("schedule total=\(parsed.totalCurrent.map { String(format: "%.0f", $0) } ?? "nil") prior=\(parsed.totalPrior.map { String(format: "%.0f", $0) } ?? "nil")")
+            for row in parsed.rows {
+                lines.append("  sched label=\(row.sourceLabel ?? row.label) heading=\(row.stackHeading ?? "-") cur=\(row.current.map { String(format: "%.0f", $0) } ?? "nil") prior=\(row.prior.map { String(format: "%.0f", $0) } ?? "nil")")
+            }
+        } else {
+            lines.append("schedule: none")
+        }
+        let inputs = InterestBearingDebtBreakdown.inputs(xbrlDir: dir)
+        for row in inputs.balanceSheet {
+            lines.append("  bs label=\(row.labelRaw) tag=\(row.tag ?? "-") preset=\(row.presetClass.map { "\($0)" } ?? "nil") cur=\(row.closing.map { String(format: "%.0f", $0) } ?? "nil")")
+        }
+        for row in inputs.schedule {
+            lines.append("  cand label=\(row.labelRaw) preset=\(row.presetClass.map { "\($0)" } ?? "nil") other=\(row.otherInterestBearing) cur=\(row.closing.map { String(format: "%.0f", $0) } ?? "nil")")
+        }
+        let resolution = await InterestBearingDebtBreakdown.resolve(inputs: inputs, decider: nil, docID: docID)
+        switch resolution {
+        case .resolved(let payload, let audit):
+            lines.append("axis needs_review=\(payload.needsReview) warnings=\(payload.warnings)")
+            for row in payload.rows {
+                lines.append("  axis label=\(row.labelRaw) src=\(row.debtSource ?? "-") cur=\(row.closing.map { String(format: "%.0f", $0) } ?? "nil") in=\(row.inTotal.map { "\($0)" } ?? "-") ex=\(row.excludedReason ?? "-")")
+            }
+            lines.append("audit " + audit.sentences.joined(separator: " | "))
+        case .notApplicable(let reason):
+            lines.append("axis notApplicable \(reason)")
+        case .unavailable:
+            lines.append("axis unavailable")
+        }
+        let legacy = IBDExtractor.extractCanonical(xbrlDir: dir)
+        lines.append("legacy total=\(legacy.total.map { String(format: "%.0f", $0) } ?? "nil") method=\(legacy.method)")
+        return lines.joined(separator: "\n")
+    }
+
     private func resolve(
         _ docID: String, decider: (any InterestBearingDebtDeciding)?,
         inputs: IBDInputs? = nil

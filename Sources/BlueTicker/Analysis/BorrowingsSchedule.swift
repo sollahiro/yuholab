@@ -25,7 +25,8 @@ enum BorrowingsSchedule {
         /// 表の流動／非流動の区分見出し（値の無い「流動負債」「非流動負債」行）の下にある行の区分
         /// （"current" / "non_current"）。区分見出しが無ければ nil（ラベルから推定しない）。
         var sectionMaturity: String? = nil
-        /// 同一セルに縦積みされた内訳行の見出し（「その他有利子負債」）。見出しの無い行は nil。
+        /// 同一セルに縦積みされた内訳行の見出し（「その他有利子負債」）、または値の無い独立した
+        /// 「…有利子負債」見出し行の下の行の見出し。見出しの無い行は nil。
         /// 内訳のラベルだけでは分類が決まらないとき、会社が見出しで示した区分を使う。
         var stackHeading: String? = nil
     }
@@ -317,6 +318,9 @@ enum BorrowingsSchedule {
         var rawRows: [RawRow] = []
         var totalCurrent: Double?
         var totalPrior: Double?
+        // 値の無い独立した見出し行「その他有利子負債」の下の行に、見出しを持たせる（縦積みセルの
+        // 見出しと同じ扱い）。次の値なし行か合計で終わる。
+        var regionHeading: String?
 
         rowLoop: for row in rows {
             guard let cells = (try? row.select("td, th"))?.array(), cells.count >= 3 else { continue }
@@ -349,7 +353,7 @@ enum BorrowingsSchedule {
                     // 無関係な行を「自分の子」と誤認させないよう `isVerticalStackItem` で区別する。
                     rawRows.append(RawRow(
                         label: label, indent: .infinity, current: current, prior: prior, rate: rate,
-                        isVerticalStackItem: true, stackHeading: i > 0 ? heading : nil))
+                        isVerticalStackItem: true, stackHeading: (i > 0 ? heading : nil) ?? regionHeading))
                 }
                 continue
             }
@@ -376,9 +380,13 @@ enum BorrowingsSchedule {
             // 消えていた（値のある行が丸ごと欠落するバグ）。値なし行も indent 付きの RawRow として
             // 残し、内訳を持つカテゴリ小計として除外されなかった場合のみ、後段（component化時）で
             // 値なしとして最終的に落とす。
+            if current == nil && prior == nil {
+                regionHeading = label.contains("有利子負債") ? label : nil
+            }
             rawRows.append(RawRow(
                 label: label, indent: indentLevel(of: labelPs.first), current: current, prior: prior, rate: rate,
-                isVerticalStackItem: false))
+                isVerticalStackItem: false,
+                stackHeading: (current != nil || prior != nil) ? regionHeading : nil))
         }
 
         // カテゴリ小計（内訳がぶら下がる行）を除外し、二重計上を防ぐ。
@@ -1662,8 +1670,12 @@ enum BorrowingsSchedule {
     static func extract(xbrlDir: URL, accountingStandard: String) -> IBDResult? {
         guard let parsed = parseTable(xbrlDir: xbrlDir, includeLeaseOnlyNote: false) else { return nil }
         let components: [IBDComponentEntry] = parsed.rows.map { ($0.label, $0.current, $0.prior) }
+        // 前期にだけ残高があり当期は全行「−」の明細表は、当期の有利子負債が 0（1866 S100YM22:
+        // 前期のリース債務 5 が当期に無くなった）。null にせず 0 を返す。
+        let currentIsAllDash = parsed.totalCurrent == nil && parsed.totalPrior != nil
+            && !parsed.rows.isEmpty && parsed.rows.allSatisfy { $0.current == nil }
         return IBDResult(
-            total: parsed.totalCurrent,
+            total: currentIsAllDash ? 0 : parsed.totalCurrent,
             priorTotal: parsed.totalPrior,
             components: components,
             method: "borrowings_schedule",
