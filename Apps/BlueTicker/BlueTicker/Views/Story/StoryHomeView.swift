@@ -125,11 +125,14 @@ struct StoryHomeView: View {
                 rail
                 sectionHeader("リスト") { EmptyView() }
                 watchSection
+                // 開発ラボとバージョン表記は Debug だけ。アーカイブ（Release）では出さない。
                 #if DEBUG
                     debugLab
+                    VersionMarkFooter()
+                        .padding(.top, 16)
+                #else
+                    Color.clear.frame(height: 24)
                 #endif
-                VersionMarkFooter()
-                    .padding(.top, 16)
             }
             .padding(.top, 8)
             .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin in
