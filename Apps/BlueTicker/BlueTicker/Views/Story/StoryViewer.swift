@@ -13,6 +13,13 @@ struct StoryViewer: View {
     var onClose: () -> Void
     /// 下へのスワイプで閉じかけているときの指の移動量。nil で元に戻す。枠の縮みはホーム側で描く。
     var onDismissDrag: (CGSize?) -> Void
+    /// 見出しの会社アイコンを隠す（開閉の間、ホームのアイコンがここへ移ってくるので二重に見せない）。
+    var hideHeaderIcon: Bool
+    /// 見出しの会社アイコンの位置（ストーリーの座標。縮めたり動かしたりする前の位置）。
+    var onHeaderIconFrame: (CGRect) -> Void
+
+    /// 見出しのアイコンの位置を測る座標の名前。
+    static let coordinateSpaceName = "StoryViewer"
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -47,13 +54,17 @@ struct StoryViewer: View {
         read: StoryReadState,
         onCurrentChange: @escaping (CompanyRef) -> Void,
         onClose: @escaping () -> Void,
-        onDismissDrag: @escaping (CGSize?) -> Void
+        onDismissDrag: @escaping (CGSize?) -> Void,
+        hideHeaderIcon: Bool,
+        onHeaderIconFrame: @escaping (CGRect) -> Void
     ) {
         self.feedItems = feedItems
         self.read = read
         self.onCurrentChange = onCurrentChange
         self.onClose = onClose
         self.onDismissDrag = onDismissDrag
+        self.hideHeaderIcon = hideHeaderIcon
+        self.onHeaderIconFrame = onHeaderIconFrame
         let index = min(max(session.index, 0), max(session.companies.count - 1, 0))
         _frame = State(initialValue: StoryFrame(companies: session.companies, index: index, card: .performance))
     }
@@ -70,6 +81,8 @@ struct StoryViewer: View {
                 .id(company.code)
                 .transition(reduceMotion ? .opacity : .push(from: direction))
         }
+        // 見出しのアイコンの位置は、横スライドの前の座標で測る。
+        .coordinateSpace(.named(Self.coordinateSpaceName))
         // 元の会社へ戻る横スライドは中身だけを動かす。背景ごと動かすと、後ろのホームが見えてしまう。
         .offset(x: dragOffset.width)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -148,6 +161,12 @@ struct StoryViewer: View {
         let watchedNow = isWatched(company.code)
         return HStack(spacing: 10) {
             StoryCompanyIcon(company: shown, size: 36)
+                .opacity(hideHeaderIcon ? 0 : 1)
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .named(Self.coordinateSpaceName))
+                } action: { frame in
+                    onHeaderIconFrame(frame)
+                }
             VStack(alignment: .leading, spacing: 0) {
                 Text(Format.displayName(shown.name, fallback: shown.code))
                     .font(.subheadline.weight(.bold))
