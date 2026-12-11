@@ -657,7 +657,11 @@ private struct StorySearchView: View {
             onSelect(company)
         } label: {
             HStack {
-                CompanyRowView(company: company)
+                // 検索候補・最近見た会社のアイコンも、ホームやストーリーと同じ丸にする。
+                HStack(spacing: 12) {
+                    StoryCompanyIcon(company: company, size: 40)
+                    CompanyRowView(company: company, showsIcon: false)
+                }
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Theme.textMuted)
