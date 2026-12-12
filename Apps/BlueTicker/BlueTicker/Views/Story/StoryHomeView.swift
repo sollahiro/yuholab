@@ -589,7 +589,7 @@ struct StoryHomeView: View {
             }
         }
         let duration = reduceMotion ? 0.01 : Self.closeDuration
-        // ストーリーは縮みながら透明になっていく。アイコンだけは透けずに戻る。
+        // ストーリーは縮んでいき、最後に透明になる。アイコンだけは透けずに戻る。
         withAnimation(.snappy(duration: duration)) {
             cardRect = target
             cardCorner = target.width / 2
@@ -611,7 +611,8 @@ struct StoryHomeView: View {
             // 見終わった（既読になった）会社をレールの後ろへ。
             withAnimation(.snappy(duration: 0.3)) { rebuildRail() }
         }
-        withAnimation(reduceMotion ? .linear(duration: 0.01) : .easeIn(duration: duration * 0.9)) {
+        // 開くときと逆に、縮み始めは透けずに、最後の 4 割ほどで一気に透明になる。
+        withAnimation(reduceMotion ? .linear(duration: 0.01) : .easeIn(duration: duration * 0.4).delay(duration * 0.6)) {
             cardOpacity = 0
         }
         withAnimation(.snappy(duration: duration * 0.8)) {
