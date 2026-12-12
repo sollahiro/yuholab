@@ -18,6 +18,7 @@ struct StoryHomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     @State private var read = StoryReadState()
     /// レールの並び（銘柄コード）。既読の会社はストーリーを閉じたときに後ろへ回す（見ている間は並びを変えない）。
@@ -85,6 +86,8 @@ struct StoryHomeView: View {
     @State private var trayHidden = false
     /// リストを指で動かしているか、指を離したあと流れているか。
     @State private var homeScrolling = false
+    /// リストのスクロール位置（レールを出したときに先頭へ戻す）。
+    @State private var listPosition = ScrollPosition(edge: .top)
     /// これだけ引き上げる（引き下げる）とレールを隠し切る（出し切る）。それまでは遊び。
     private static let trayToggleDistance: CGFloat = 36
 
@@ -213,10 +216,14 @@ struct StoryHomeView: View {
                     )
                 )
             }
-            .scrollDisabled(draggingCode != nil)
+            // レールが出ている間はリストを動かさない（引き上げはレールを隠すだけ。リストの先頭の行が見えたまま隠れる）。
+            // VoiceOver ではリストを読み進められるよう、レールが出ていても動かせる。
+            .scrollDisabled(draggingCode != nil || (!trayHidden && !voiceOverEnabled))
+            .scrollPosition($listPosition)
             .scrollIndicators(.hidden)
-            // リストが短くても引き上げ・引き下げができるように、いつも弾ませる。
+            // リストが短くても、隠したあと先頭で引き下げられるように、いつも弾ませる。
             .scrollBounceBehavior(.always, axes: .vertical)
+            .simultaneousGesture(trayHideGesture)
             .onScrollPhaseChange { _, phase in homeScrolling = phase != .idle }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
                 trayScrolled(to: y)
@@ -249,21 +256,30 @@ struct StoryHomeView: View {
         .accessibilityHidden(trayHidden)
     }
 
-    /// リストを遊びの分だけ引き上げたらレールを隠し切り、隠したあとリストの先頭で遊びの分だけ引き下げたら出し切る。
-    /// 振動した時点で、指を離すのを待たずに最後まで動かす。
+    /// レールが出ている間、リストの上で遊びの分だけ上へ動かしたらレールを隠し切る。振動した時点で、指を離すのを待たずに最後まで動かす。
+    private var trayHideGesture: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .onChanged { value in
+                guard !trayHidden, draggingCode == nil else { return }
+                let dy = value.translation.height
+                guard dy < -Self.trayToggleDistance, abs(dy) > abs(value.translation.width) else { return }
+                setTrayHidden(true)
+            }
+    }
+
+    /// レールを隠したあと、リストの先頭で遊びの分だけ引き下げたら出し切る。振動した時点で、指を離すのを待たずに最後まで動かす。
     private func trayScrolled(to y: CGFloat) {
-        guard homeScrolling, draggingCode == nil else { return }
-        let hide: Bool
-        if !trayHidden, y > Self.trayToggleDistance {
-            hide = true
-        } else if trayHidden, y < -Self.trayToggleDistance {
-            hide = false
-        } else {
-            return
-        }
+        guard homeScrolling, draggingCode == nil, trayHidden, y < -Self.trayToggleDistance else { return }
+        setTrayHidden(false)
+    }
+
+    private func setTrayHidden(_ hide: Bool) {
+        guard hide != trayHidden else { return }
         ListHaptics.trayToggled()
         withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.28)) {
             trayHidden = hide
+            // レールを出したらリストは先頭から（出ている間はリストを動かさないので）。
+            if !hide { listPosition.scrollTo(edge: .top) }
         }
     }
 
