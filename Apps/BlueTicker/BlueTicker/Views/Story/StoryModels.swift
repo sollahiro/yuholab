@@ -231,6 +231,21 @@ final class StoryDataCache {
     }
 }
 
+/// ホームに出た会社の、ストーリーの最初のカード（財務と Overview）を開く前に読み込んでおく。
+/// 読み込んだ結果は API の応答キャッシュに入り、開いたときは `StoryCompanyData` がそこからすぐに出す。
+@MainActor
+final class StoryPrefetcher {
+    static let shared = StoryPrefetcher()
+
+    private var requested: Set<String> = []
+
+    func prefetch(code: String) {
+        guard !code.isEmpty, requested.insert(code).inserted else { return }
+        Task(priority: .utility) { _ = try? await APIClient.shared.waterfall(code: code) }
+        Task(priority: .utility) { _ = try? await APIClient.shared.overview(code: code) }
+    }
+}
+
 // MARK: - 丸いアイコン
 
 /// 丸い会社アイコン。ロゴがあれば白地にロゴ、無ければ水色の丸に社名の頭文字。
