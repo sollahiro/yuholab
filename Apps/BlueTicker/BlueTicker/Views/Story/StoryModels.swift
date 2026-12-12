@@ -55,7 +55,7 @@ enum StoryCardKind: Int, CaseIterable, Identifiable {
         case .efficiency: "資本効率"
         case .epsRoe: "EPSとROE"
         case .cashAllocation: "財務の健全性"
-        case .productivity: "従業員1人あたり"
+        case .productivity: "従業員数"
         case .shareholders: "株主構成"
         }
     }
