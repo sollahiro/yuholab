@@ -2130,7 +2130,7 @@ private struct ProfitBridgeChart: View {
     }
 
     private var domain: ClosedRange<Double> {
-        let values = bars.flatMap { [$0.start, $0.end] } + [0]
+        let values: [Double] = bars.flatMap { bar -> [Double] in [bar.start, bar.end] } + [0]
         let lower = values.min() ?? 0
         let upper = values.max() ?? 0
         let pad = max(upper - lower, 1) * 0.15
