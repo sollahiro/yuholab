@@ -43,7 +43,7 @@ stage 系統ごとにプロセスを分け、1 プロセスに `--stages` を詰
 
 守る順序と依存:
 
-- `sync` を最初に回す。新着書類の台帳（`edinet_documents`）が無いと、他の stage の対象が決まらない。
+- `sync` を最初に回す。新着書類の台帳（`edinet_documents`）が無いと、他の stage の対象が決まらない。`--from` を省略した `sync` は、高水位（`synced_through`）ではなく `--to` の 7 日前（`--lookback-days N` で変更、0 で無効）から取り直す。過去日の一覧が途中のスナップショットのまま入って後から書類が欠落する（2026-07-14 の午後の提出が丸ごと抜けた実例）のを、毎回の同期で拾うため。範囲内で `created` が 0 でなければ、その日は欠落していた（要調査）。7 日より古い欠落は `--from YYYY-MM-DD` で手動に取り直す（既存行は変えず、欠けた行だけ作る）。
 - `financials` は組立の最後。BPS / EPS を埋めるなら `statements` と `statement-notes`（`per_share_information,issued_shares_and_capital`）を先に回す。
 - `breakdowns` は時間がかかり、LLM（Jev）にも依存するので、他の stage と分けて回す。依存が無ければ別スロットでもよい。
 - `overviews` と `relations` は他 stage に依存しない。`--stages` 省略時の `ingest` には `overviews`・`relations`・`industry-kpis` は入らない（明示指定だけ）。`industry-kpis` は標準サイクルに載せない。

@@ -286,6 +286,25 @@ private func record(
         }
     }
 
+    @Test func documentSyncStartDateLooksBackFromToUnlessFromIsExplicit() {
+        // 高水位が to に近い → to の 7 日前から取り直す。
+        #expect(
+            documentSyncStartDate(resolved: "2026-12-10", explicitFrom: false, to: "2026-12-11", lookbackDays: 7)
+                == "2026-12-04")
+        // 高水位が再取得幅より古い（同期が止まっていた）→ 高水位から。
+        #expect(
+            documentSyncStartDate(resolved: "2026-11-01", explicitFrom: false, to: "2026-12-11", lookbackDays: 7)
+                == "2026-11-01")
+        // --from の明示指定はそのまま。
+        #expect(
+            documentSyncStartDate(resolved: "2026-12-10", explicitFrom: true, to: "2026-12-11", lookbackDays: 7)
+                == "2026-12-10")
+        // 0 日なら従来どおり。
+        #expect(
+            documentSyncStartDate(resolved: "2026-12-10", explicitFrom: false, to: "2026-12-11", lookbackDays: 0)
+                == "2026-12-10")
+    }
+
     @Test func resolveStartDatePrefersExplicitThenStateThenThrows() async throws {
         try await withMigratedApp { app in
             // 明示指定が最優先。

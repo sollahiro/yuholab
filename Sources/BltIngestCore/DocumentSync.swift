@@ -50,9 +50,12 @@ func runDocumentSync(
     db: Database,
     from: String?,
     to: String,
+    lookbackDays: Int = documentSyncDefaultLookbackDays,
     logger: Logger? = nil
 ) async throws -> DocumentSyncSummary {
-    let resolvedFrom = try await resolveStartDate(from: from, db: db, logger: logger)
+    let resolvedFrom = documentSyncStartDate(
+        resolved: try await resolveStartDate(from: from, db: db, logger: logger),
+        explicitFrom: !(from ?? "").isEmpty, to: to, lookbackDays: lookbackDays)
     let previousSyncedThrough = try await loadSyncedThrough(db: db, logger: logger)
     let fetchResult = await context.fetchDocumentsForSync(from: resolvedFrom, to: to)
     let excludedCodes = await context.foreignFilerCodes()
@@ -208,6 +211,23 @@ func computeDocumentSyncedThrough(
     return advanceTo
 }
 
+/// 既定の再取得幅（日）。`sync` の `--from` を省略したとき、synced_through より前でも `to` の N 日前から取り直す。
+/// 過去日の一覧が途中のスナップショットのまま DB に入ると（2026-07-14 の午後の提出が丸ごと欠落した実例）、
+/// 高水位が先へ進んだ後は誰も取り直さないため、毎回の同期で直近 N 日を見直して後から拾う。
+/// 日次の一覧は確定済みならローカルキャッシュから読むので EDINET への追加リクエストはほぼ無く、
+/// DB 側は既存行の読み取りと、欠落分の作成だけが増える（差分の無い行は更新しない）。
+public let documentSyncDefaultLookbackDays = 7
+
+/// 同期の開始日。`--from` の明示指定はそのまま使い、無いときは「synced_through」と「to の N 日前」の早い方。
+/// 欠落を拾った回は sync summary の `created` が 0 でなくなる（再取得幅の内側で作成が出たら要調査）。
+func documentSyncStartDate(
+    resolved: String, explicitFrom: Bool, to: String, lookbackDays: Int
+) -> String {
+    guard !explicitFrom, lookbackDays > 0, let back = daysBeforeISO(to, days: lookbackDays)
+    else { return resolved }
+    return min(resolved, back)
+}
+
 /// 現在の synced_through を読む（未作成なら nil）。
 func loadSyncedThrough(db: Database, logger: Logger? = nil) async throws -> String? {
     try await withDbRetry(logger: logger, context: "sync_state") {
@@ -292,7 +312,9 @@ func fillMissingListedSecCodes(
 
 /// `blt-ingest sync` の本体。DB へ接続してマイグレーションを適用し、同期を実行する。
 /// to 未指定なら UTC の当日。DATABASE_URL 未設定なら databaseUnavailable を投げる。
-public func runDocumentSyncCommand(from: String?, to: String?) async throws {
+public func runDocumentSyncCommand(
+    from: String?, to: String?, lookbackDays: Int = documentSyncDefaultLookbackDays
+) async throws {
     guard let context = await makeBltServerContext() else {
         throw DocumentSyncError.apiKeyMissing
     }
@@ -304,7 +326,8 @@ public func runDocumentSyncCommand(from: String?, to: String?) async throws {
     do {
         try await migrateBltSchema(app)
         let summary = try await runDocumentSync(
-            context: context, db: app.db, from: from, to: to ?? todayUTC(), logger: app.logger)
+            context: context, db: app.db, from: from, to: to ?? todayUTC(),
+            lookbackDays: lookbackDays, logger: app.logger)
         app.logger.notice(
             "書類同期 sync summary",
             metadata: [
