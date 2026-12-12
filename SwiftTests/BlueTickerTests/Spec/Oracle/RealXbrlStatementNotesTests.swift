@@ -1038,6 +1038,34 @@ import Testing
         #expect(items.allSatisfy { $0.unit == "yen_per_share" })
     }
 
+    // 当期の連結 EPS・BPS が `xsi:nil`（連結を作らなくなった会社）で、値が `CurrentYear…_NonConsolidatedMember`
+    // にだけある有報。従来は items が空で not_found になっていた。当期の提出会社の値で補う（2026-12-12 実XBRL確認）。
+    // source: code=8595 fy_end=2026-03-31 doc_id=S100YCOQ page=1 field=per_share_information
+    @Test(.enabled(if: cacheAvailable("S100YCOQ"), "XBRL cache S100YCOQ not available"))
+    func goldenPerShareCurrentConsolidatedNilFallsBackToNonConsolidatedJafco() throws {
+        let result = StatementNotesResolver.resolvePerShareInformation(xbrlDir: Self.xbrlDir("S100YCOQ"))
+        guard case .resolved(let payload, _, _) = result else {
+            Issue.record("expected .resolved, got \(result)")
+            return
+        }
+        let byTag = Dictionary(uniqueKeysWithValues: try #require(payload.items).map { ($0.tag, $0.value) })
+        #expect(byTag["eps"] == 123.65)
+        #expect(byTag["bps"] == 2548.70)
+    }
+
+    // source: code=8613 fy_end=2026-03-31 doc_id=S100YC95 page=1 field=per_share_information
+    @Test(.enabled(if: cacheAvailable("S100YC95"), "XBRL cache S100YC95 not available"))
+    func goldenPerShareCurrentConsolidatedNilFallsBackToNonConsolidatedMarusan() throws {
+        let result = StatementNotesResolver.resolvePerShareInformation(xbrlDir: Self.xbrlDir("S100YC95"))
+        guard case .resolved(let payload, _, _) = result else {
+            Issue.record("expected .resolved, got \(result)")
+            return
+        }
+        let byTag = Dictionary(uniqueKeysWithValues: try #require(payload.items).map { ($0.tag, $0.value) })
+        #expect(byTag["eps"] == 75.66)
+        #expect(byTag["bps"] == 773.66)
+    }
+
     @Test(.enabled(if: cacheAvailable("S100W3XJ"), "XBRL cache S100W3XJ not available"))
     func goldenPerShareFujifilmUSGAAP() throws {
         // US-GAAP BPSタグ EquityAttributableToOwnersOfParentPerShareUSGAAPSummaryOfBusinessResults。

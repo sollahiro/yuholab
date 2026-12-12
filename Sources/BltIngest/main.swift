@@ -75,7 +75,9 @@ do {
     } else if argv.count > 1, argv[1] == "sync" {
         try await runDocumentSyncCommand(
             from: optionValue("--from", in: argv),
-            to: optionValue("--to", in: argv)
+            to: optionValue("--to", in: argv),
+            lookbackDays: optionValue("--lookback-days", in: argv).flatMap(Int.init)
+                ?? documentSyncDefaultLookbackDays
         )
     } else if argv.count > 1, argv[1] == "ingest" {
         guard let targets = parseIngestTargets(optionValue("--stages", in: argv)) else {
