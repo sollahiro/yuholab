@@ -88,6 +88,8 @@ struct StoryHomeView: View {
     @State private var homeScrolling = false
     /// リストのスクロール位置（レールを出したときに先頭へ戻す）。
     @State private var listPosition = ScrollPosition(edge: .top)
+    /// リストの先頭より下へ引き下げている量（0 以下）。この分だけ中身を戻して、引き下げても行を動かさない。
+    @State private var listPullDown: CGFloat = 0
     /// これだけ引き上げる（引き下げる）とレールを隠し切る（出し切る）。それまでは遊び。
     private static let trayToggleDistance: CGFloat = 36
 
@@ -215,6 +217,8 @@ struct StoryHomeView: View {
                         onEnded: gestureEnded
                     )
                 )
+                // 先頭で引き下げても（弾んでも）リストの行は動かさない。引き下げた量はレールを出すかどうかにだけ使う。
+                .offset(y: listPullDown)
             }
             // レールが出ている間はリストを動かさない（引き上げはレールを隠すだけ。リストの先頭の行が見えたまま隠れる）。
             // VoiceOver ではリストを読み進められるよう、レールが出ていても動かせる。
@@ -226,6 +230,8 @@ struct StoryHomeView: View {
             .simultaneousGesture(trayHideGesture)
             .onScrollPhaseChange { _, phase in homeScrolling = phase != .idle }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
+                let pull = min(y, 0)
+                if pull != listPullDown { listPullDown = pull }
                 trayScrolled(to: y)
             }
         }
