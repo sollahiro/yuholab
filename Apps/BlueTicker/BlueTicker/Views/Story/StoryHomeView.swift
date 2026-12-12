@@ -78,6 +78,18 @@ struct StoryHomeView: View {
     /// ストーリーの見出しのアイコンの位置（ストーリーの座標）。測るまでは目安を使う。
     @State private var headerIconFrame = CGRect(x: 16, y: 21, width: 36, height: 36)
 
+    // レールの出し入れ（リストを引き上げるとレールが画面の外へ出て、引き下げると戻る）
+    /// レール（見出しと上の余白を含む）の高さ。ここまで上へスクロールするとリストだけになる。
+    @State private var trayHeight: CGFloat = 0
+    /// ホームの縦スクロールの位置（いちばん上が 0）。
+    @State private var homeScrollY: CGFloat = 0
+    /// ホームの縦スクロールの上の余白（ステータスバーの分）。
+    @State private var homeTopInset: CGFloat = 0
+    /// ホームの見える高さ（上下の余白を除く）。
+    @State private var homeVisibleHeight: CGFloat = 0
+    /// レールが画面の外へ出ているか。変わるたびに Haptic を鳴らす（スクロール中は `sensoryFeedback` が当てにならないので UIKit で鳴らす）。
+    @State private var trayHidden = false
+
     /// ストーリーを開いている間、後ろのホームを隠す幕の濃さ。開いている間と下へ下ろしている間はホームを見せない。
     private static let scrimMax = 1.0
     /// 開く・閉じる動きの長さ（秒）。滑らかさより速さを取って短くしている。
@@ -176,28 +188,38 @@ struct StoryHomeView: View {
 
     private var home: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                sectionHeader("最近有報を提出した企業") {
-                    if feed.isFirstLoading {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(Theme.textMuted)
-                            .accessibilityLabel("有報を読み込み中")
+            // 「リスト」の見出しは上に着いたらそこで止まり、リストだけがその下を縦にスクロールする。
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                VStack(alignment: .leading, spacing: 0) {
+                    sectionHeader("最近有報を提出した企業") {
+                        if feed.isFirstLoading {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(Theme.textMuted)
+                                .accessibilityLabel("有報を読み込み中")
+                        }
                     }
+                    rail
                 }
-                rail
-                sectionHeader("リスト") { EmptyView() }
-                watchSection
-                // 開発ラボとバージョン表記は Debug だけ。アーカイブ（Release）では出さない。
-                #if DEBUG
-                    debugLab
-                    VersionMarkFooter()
-                        .padding(.top, 16)
-                #else
-                    Color.clear.frame(height: 24)
-                #endif
+                .padding(.top, 8)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { trayHeight = $0 }
+                Section {
+                    watchSection
+                    // 開発ラボとバージョン表記は Debug だけ。アーカイブ（Release）では出さない。
+                    #if DEBUG
+                        debugLab
+                        VersionMarkFooter()
+                            .padding(.top, 16)
+                    #else
+                        Color.clear.frame(height: 24)
+                    #endif
+                } header: {
+                    sectionHeader("リスト") { EmptyView() }
+                        .background(Theme.shell.ignoresSafeArea(edges: .top))
+                }
             }
-            .padding(.top, 8)
+            // リストが短くても、レールを画面の外へ出せる長さを取る。
+            .frame(minHeight: homeVisibleHeight + trayHeight, alignment: .top)
             .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin in
                 contentOrigin = origin
             }
@@ -212,6 +234,26 @@ struct StoryHomeView: View {
         }
         .scrollDisabled(draggingCode != nil)
         .scrollIndicators(.hidden)
+        // 指を離したとき、レールが半端に見えている位置では止めず、出し切るか隠し切る。
+        .scrollTargetBehavior(
+            StoryTraySnapBehavior(trayHeight: trayHeight, topInset: homeTopInset, currentY: homeScrollY))
+        .onScrollGeometryChange(for: StoryHomeScroll.self) { geometry in
+            StoryHomeScroll(
+                y: geometry.contentOffset.y + geometry.contentInsets.top,
+                topInset: geometry.contentInsets.top,
+                visibleHeight: geometry.containerSize.height - geometry.contentInsets.top
+                    - geometry.contentInsets.bottom)
+        } action: { _, scroll in
+            homeScrollY = scroll.y
+            homeTopInset = scroll.topInset
+            homeVisibleHeight = max(scroll.visibleHeight, 0)
+            // レールの半分を越えたら出た／隠れたとみなす。
+            let hidden = trayHeight > 0 && scroll.y > trayHeight / 2
+            if hidden != trayHidden {
+                trayHidden = hidden
+                ListHaptics.trayToggled()
+            }
+        }
         .background(Theme.shell.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
     }
@@ -1028,6 +1070,38 @@ private struct StoryCardFrame: ViewModifier, Animatable {
         guard let fade, fade.upper > fade.lower else { return 1 }
         let value = (scale - fade.lower) / (fade.upper - fade.lower)
         return Double(min(max(value, 0), 1))
+    }
+}
+
+/// ホームの縦スクロールの位置と大きさ。
+private struct StoryHomeScroll: Equatable {
+    var y: CGFloat
+    var topInset: CGFloat
+    var visibleHeight: CGFloat
+}
+
+/// レールが半端に見えたまま止まらないようにする。止まる先がレールの途中なら、
+/// 上へ動かした指なら隠し切り（リストの見出しが上に着く）、下へ動かした指なら出し切る。
+private struct StoryTraySnapBehavior: ScrollTargetBehavior {
+    /// レールの高さ（いちばん上から「リスト」の見出しまで）。
+    var trayHeight: CGFloat
+    /// スクロールの上の余白。スクロール位置は余白の分だけ負から始まる。
+    var topInset: CGFloat
+    /// 今のスクロール位置（いちばん上が 0）。
+    var currentY: CGFloat
+
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        guard context.axes.contains(.vertical), trayHeight > 0 else { return }
+        let end = target.rect.minY + topInset
+        guard end > 0, end < trayHeight else { return }
+        let start = context.originalTarget.rect.minY + topInset
+        let hide: Bool
+        if abs(end - start) > 1 {
+            hide = end > start
+        } else {
+            hide = currentY > trayHeight / 2
+        }
+        target.rect.origin.y = (hide ? trayHeight : 0) - topInset
     }
 }
 
