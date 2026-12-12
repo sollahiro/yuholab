@@ -1,7 +1,8 @@
 import Charts
 import SwiftUI
 
-/// 銘柄の分析結果。業績・収益構造・セグメント・地域・経営効率・資金配分・労働生産性を縦に並べ、スクロールで見る。
+/// 銘柄の分析結果。売上高・純利益、事業利益の増減要因、セグメント、地域、資本効率、EPSとROE、財務の健全性、
+/// 従業員1人あたりを縦に並べ、スクロールで見る。
 /// 入力は Waterfall（`/waterfall`）。Summary の水準値に前年差を足した上位集合なので 1 本で足りる。
 /// 分析カードの並べ方。`.single` が現行（縦 1 列）。大画面だけ他を使う。
 enum AnalysisLayout {
@@ -70,7 +71,8 @@ struct AnalysisView: View {
                     PerformanceSection(years: years, currency: currency)
                     BusinessProfitSection(years: years, currency: currency)
                     BreakdownSections(model: breakdown)
-                    ManagementEfficiencySection(code: code, years: years, currency: currency, ratioName: ratioName)
+                    ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
+                    EpsRoeSection(code: code, years: years, currency: currency)
                     CashAllocationSection(years: years, currency: currency)
                     ProductivitySection(years: years, currency: currency)
                     MajorShareholdersCard(code: code)
@@ -86,60 +88,32 @@ struct AnalysisView: View {
                     }
                     VStack(spacing: Theme.cardContentInset) {
                         BusinessProfitSection(years: years, currency: currency)
-                        ManagementEfficiencySection(code: code, years: years, currency: currency, ratioName: ratioName)
-                            CashAllocationSection(years: years, currency: currency)
+                        ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
+                        EpsRoeSection(code: code, years: years, currency: currency)
+                        CashAllocationSection(years: years, currency: currency)
                     }
                 }
                 .padding(Theme.cardContentInset)
             case .waterfall:
                 let b = FullCardBuilder(years: years, currency: currency)
+                let rows = AnalysisTableRows(years: years, currency: currency)
                 // 全画面: グラフ（左）と数値の表（右）を 1 枚のカードにまとめ、同じ幅のカードを縦に並べる。
                 VStack(spacing: Theme.cardContentInset) {
-                    b.mergedCard(
-                        PerformanceSection(years: years, currency: currency),
-                        rows: [
-                            b.amountRow("売上高") { $0.sales },
-                            b.amountRow("営業利益") { $0.operatingProfit },
-                            b.amountRow("純利益") { $0.netProfit },
-                        ])
+                    b.mergedCard(PerformanceSection(years: years, currency: currency), rows: rows.performance)
                     b.mergedCard(
                         BusinessProfitSection(years: years, currency: currency),
-                        rows: [
-                            b.amountRow("事業利益") { $0.businessProfit },
-                            b.percentRow("利益率") { $0.businessProfitMargin },
-                            b.amountRow("前年差") { $0.businessProfitChange },
-                            b.amountRow("売上要因") { $0.salesChangeImpact },
-                            b.amountRow("利益率要因") { $0.grossMarginChangeImpact },
-                            b.amountRow("販管費要因") { $0.sgaChangeImpact },
+                        rows: rows.businessProfit + [
+                            rows.amount("売上要因") { $0.salesChangeImpact },
+                            rows.amount("利益率要因") { $0.grossMarginChangeImpact },
+                            rows.amount("販管費要因") { $0.sgaChangeImpact },
                         ])
                     BreakdownSections(model: breakdown)
                     b.mergedCard(
-                        ManagementEfficiencySection(code: code, years: years, currency: currency, ratioName: ratioName),
-                        rows: [
-                            b.percentRow("ROE") { $0.roe },
-                            b.percentRow(ratioName) { $0.roic },
-                            .init("EPS", unit: Format.currencyName(currency)) { year in
-                                year.eps.map { Format.groupedNumber($0, fractionDigits: 2) } ?? "—"
-                            },
-                        ])
-                    b.mergedCard(
-                        CashAllocationSection(years: years, currency: currency),
-                        rows: [
-                            b.amountRow("フリーCF") { $0.cfc },
-                            b.amountRow("現金の増減") { $0.cfCashChange },
-                            b.amountRow("ネットキャッシュ") { $0.netCash },
-                        ])
-                    b.mergedCard(
-                        ProductivitySection(years: years, currency: currency),
-                        rows: [
-                            .init("従業員数", unit: "人") { year in
-                                year.employees.map { Format.groupedNumber(Double($0)) } ?? "—"
-                            },
-                            b.amountRow("1人あたり売上高") { year in
-                                guard let sales = year.sales, let employees = year.employees, employees > 0 else { return nil }
-                                return sales / Double(employees)
-                            },
-                        ])
+                        ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName),
+                        rows: rows.efficiency(ratioName: ratioName))
+                    b.mergedCard(EpsRoeSection(code: code, years: years, currency: currency), rows: rows.epsRoe)
+                    b.mergedCard(CashAllocationSection(years: years, currency: currency), rows: rows.cashAllocation)
+                    b.mergedCard(ProductivitySection(years: years, currency: currency), rows: rows.productivity)
                     MajorShareholdersCard(code: code)
                 }
                 .padding(Theme.cardContentInset)
@@ -182,7 +156,7 @@ private struct FullCardBuilder {
 
     /// 全画面の 1 枚。左にグラフ（既存のカード）、右に数値の表を、1 枚のカードにまとめる。
     func mergedCard<Chart: View, Extra: View>(
-        _ chart: Chart, rows: [NumberTableCard.Row], @ViewBuilder tableExtra: () -> Extra = { EmptyView() }
+        _ chart: Chart, rows: [AnalysisTableRow], @ViewBuilder tableExtra: () -> Extra = { EmptyView() }
     ) -> some View {
         let extra = tableExtra()
         return HStack(alignment: .top, spacing: 28) {
@@ -199,44 +173,14 @@ private struct FullCardBuilder {
         .frame(maxWidth: .infinity, alignment: .leading)
         .bltCardSurface()
     }
-
-    func amountRow(_ label: String, _ value: @escaping (FinancialsYear) -> Double?) -> NumberTableCard.Row {
-        let scale = Format.commonScale(for: years.map(value), currency: currency)
-        return .init(label, unit: scale?.unit ?? "") { year in
-            guard let scale else { return "—" }
-            return Format.scaledYen(value(year), scale: scale)
-        }
-    }
-
-    func percentRow(_ label: String, _ value: @escaping (FinancialsYear) -> Double?) -> NumberTableCard.Row {
-        .init(label, unit: "%") { Format.percent(value($0), includeUnit: false) }
-    }
-
-    func timesRow(_ label: String, _ value: @escaping (FinancialsYear) -> Double?) -> NumberTableCard.Row {
-        .init(label, unit: "倍") { Format.times(value($0), includeUnit: false) }
-    }
-
 }
 
 // MARK: - 数値の表（全画面）
 
 /// グラフの横に置く数値の表。年を列、項目を行にする。単位は項目名の下に小さく出し、数値は数字だけにして狭い幅に収める。
 private struct NumberTableCard: View {
-    struct Row: Identifiable {
-        var label: String
-        var unit: String
-        var value: (FinancialsYear) -> String
-        var id: String { label }
-
-        init(_ label: String, unit: String, value: @escaping (FinancialsYear) -> String) {
-            self.label = label
-            self.unit = unit
-            self.value = value
-        }
-    }
-
     var years: [FinancialsYear]
-    var rows: [Row]
+    var rows: [AnalysisTableRow]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -282,6 +226,149 @@ private struct NumberTableCard: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// 数値の表の 1 項目。全画面の表（年が列）とストーリーの表（年が行）で共通に使う。
+struct AnalysisTableRow: Identifiable {
+    var label: String
+    var unit: String
+    var value: (FinancialsYear) -> String
+    var id: String { label }
+
+    init(_ label: String, unit: String, value: @escaping (FinancialsYear) -> String) {
+        self.label = label
+        self.unit = unit
+        self.value = value
+    }
+}
+
+/// カードごとの数値の表の項目。全画面の表とストーリーの表で同じ項目を出す。
+struct AnalysisTableRows {
+    var years: [FinancialsYear]
+    var currency: String?
+
+    /// 売上高・純利益。
+    var performance: [AnalysisTableRow] {
+        [
+            amount("売上高") { $0.sales },
+            amount("純利益") { $0.netProfit },
+            percent("純利益率") { Format.netProfitMargin($0) },
+        ]
+    }
+
+    /// 事業利益の増減要因。
+    var businessProfit: [AnalysisTableRow] {
+        [
+            amount("事業利益") { $0.businessProfit },
+            percent("利益率") { $0.businessProfitMargin },
+            amount("前年差") { $0.businessProfitChange },
+        ]
+    }
+
+    /// 資本効率。銀行は ROIC の代わりに RORA。
+    func efficiency(ratioName: String) -> [AnalysisTableRow] {
+        [percent("ROE") { $0.roe }, percent(ratioName) { $0.roic }]
+    }
+
+    /// EPSとROE。
+    var epsRoe: [AnalysisTableRow] {
+        [
+            .init("EPS", unit: Format.currencyName(currency)) { year in
+                year.eps.map { Format.groupedNumber($0, fractionDigits: 2) } ?? "—"
+            },
+            amount("純利益") { $0.netProfit },
+            percent("ROE") { $0.roe },
+        ]
+    }
+
+    /// 財務の健全性。
+    var cashAllocation: [AnalysisTableRow] {
+        [amount("フリーCF") { $0.cfc }, amount("ネットキャッシュ") { $0.netCash }]
+    }
+
+    /// 従業員1人あたり。
+    var productivity: [AnalysisTableRow] {
+        [
+            .init("従業員数", unit: "人") { year in
+                year.employees.map { Format.groupedNumber(Double($0)) } ?? "—"
+            },
+            amount("1人あたり売上高") { year in
+                guard let sales = year.sales, let employees = year.employees, employees > 0 else { return nil }
+                return sales / Double(employees)
+            },
+        ]
+    }
+
+    /// 金額の項目。全年度で共通の単位（兆円・億円など）にそろえる。
+    func amount(_ label: String, _ value: @escaping (FinancialsYear) -> Double?) -> AnalysisTableRow {
+        let scale = Format.commonScale(for: years.map(value), currency: currency)
+        return .init(label, unit: scale?.unit ?? "") { year in
+            guard let scale else { return "—" }
+            return Format.scaledYen(value(year), scale: scale)
+        }
+    }
+
+    func percent(_ label: String, _ value: @escaping (FinancialsYear) -> Double?) -> AnalysisTableRow {
+        .init(label, unit: "%") { Format.percent(value($0), includeUnit: false) }
+    }
+}
+
+/// カードの下に置く数値の表（ストーリー）。年を行（新しい年が上）、項目を列にする。最新年は太字、マイナスは赤。
+struct YearValueTable: View {
+    var years: [FinancialsYear]
+    var rows: [AnalysisTableRow]
+    /// 表に出す年数（新しい方から）。
+    var limit = 5
+
+    private var shownYears: [FinancialsYear] {
+        Array(Format.chronological(years).filter { $0.fyEnd != nil }.suffix(limit).reversed())
+    }
+
+    var body: some View {
+        if !rows.isEmpty, !shownYears.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("数値")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(Theme.text)
+                Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 7) {
+                    GridRow {
+                        Text("年度")
+                            .gridColumnAlignment(.leading)
+                        ForEach(rows) { row in
+                            VStack(alignment: .trailing, spacing: 0) {
+                                Text(row.label)
+                                Text(row.unit.isEmpty ? " " : row.unit)
+                                    .font(.caption2)
+                                    .foregroundStyle(Theme.idleTab)
+                            }
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(Theme.textMuted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    ForEach(Array(shownYears.enumerated()), id: \.element.id) { index, year in
+                        Divider().overlay(Color.white.opacity(0.08))
+                        GridRow {
+                            Text(Format.fy(year.fyEnd))
+                                .foregroundStyle(Theme.textMuted)
+                            ForEach(rows) { row in
+                                let text = row.value(year)
+                                Text(text)
+                                    .foregroundStyle(text.hasPrefix("-") ? Theme.negative : Theme.text)
+                            }
+                        }
+                        .font(index == 0 ? .caption.monospacedDigit().bold() : .caption.monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("数値の表")
         }
     }
 }
@@ -471,7 +558,7 @@ private enum ChartMath {
     }
 }
 
-// MARK: - 業績
+// MARK: - 売上高・純利益
 
 /// 売上高と純利益の棒。売上高は左軸、純利益は右軸（0 の位置は共通）。
 struct PerformanceSection: View {
@@ -479,7 +566,7 @@ struct PerformanceSection: View {
     var currency: String?
 
     var body: some View {
-        AnalysisCard(title: "業績") {
+        AnalysisCard(title: "売上高・純利益") {
             if years.contains(where: { $0.sales != nil || $0.netProfit != nil }) {
                 chart
                 ChartLegend(items: [
@@ -624,7 +711,7 @@ struct PerformanceSection: View {
     }
 }
 
-// MARK: - 収益構造
+// MARK: - 事業利益の増減要因
 
 /// 横スクロールの止まる位置が年の区切り（前年度・今年度の棒が両端に来る位置）に近いときだけ、その位置へ吸着する。
 /// それ以外は指を離した位置の流れのまま止まる。
@@ -692,7 +779,7 @@ struct BusinessProfitSection: View {
     }
 
     var body: some View {
-        AnalysisCard(title: "収益構造", onInfo: { showsInfo = true }) {
+        AnalysisCard(title: "事業利益の増減要因", onInfo: { showsInfo = true }) {
             AnalysisSubheading(text: "事業利益の推移")
             if years.contains(where: { $0.businessProfit != nil }) {
                 // 縦軸は左端に固定し、右のグラフだけを横にスライドさせる。
@@ -1109,10 +1196,22 @@ struct BusinessProfitSection: View {
     }
 }
 
-// MARK: - 1株あたり利益と株数
+// MARK: - EPSとROE
 
-/// 経営効率カードに置く。EPS（棒・左軸）と ROE（折れ線・右軸）を重ねる。
+/// EPSとROE。EPS（棒・左軸）と ROE（折れ線・右軸）を重ねる。
 /// EPS の伸びが、利益の増加（ROE の上昇）によるのか、株数の減少（自社株消却）によるのかを見比べる。
+struct EpsRoeSection: View {
+    var code: String
+    var years: [FinancialsYear]
+    var currency: String?
+
+    var body: some View {
+        AnalysisCard(title: "EPSとROE") {
+            PerShareCharts(code: code, years: years, currency: currency)
+        }
+    }
+}
+
 private struct PerShareFigure: Identifiable {
     var title: String
     var value: Double
@@ -1160,7 +1259,6 @@ private struct PerShareCharts: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if years.contains(where: { $0.eps != nil }) {
-                AnalysisSubheading(text: "EPSとROE")
                 epsRoeChart
                 ChartLegend(items: [
                     LegendItem(
@@ -1173,6 +1271,8 @@ private struct PerShareCharts: View {
                         detail: years.last { $0.roe != nil }.map { Format.percent($0.roe, digits: 2) }),
                 ])
                 perShareFigures
+            } else {
+                AnalysisNote(text: "EPS の開示がありません。")
             }
         }
         .task(id: code) {
@@ -1278,18 +1378,17 @@ private struct PerShareCharts: View {
     }
 }
 
-// MARK: - 経営効率
+// MARK: - 資本効率
 
-/// ROE と ROIC の推移を 1 枚の折れ線に重ね、その下に EPS・ROE のグラフを置く。
+/// 資本効率。ROE と ROIC（銀行は RORA）の推移を 1 枚の折れ線に重ねる。
 struct ManagementEfficiencySection: View {
-    var code: String
     var years: [FinancialsYear]
     var currency: String?
     /// 銀行は「RORA」、それ以外は「ROIC」（API キーはどちらも `roic`）。
     var ratioName: String = "ROIC"
 
     var body: some View {
-        AnalysisCard(title: "経営効率") {
+        AnalysisCard(title: "資本効率") {
             AnalysisSubheading(text: "ROE・\(ratioName)の推移")
             if years.contains(where: { $0.roic != nil || $0.roe != nil }) {
                 ratioChart
@@ -1303,7 +1402,6 @@ struct ManagementEfficiencySection: View {
                     )
                 })
             }
-            PerShareCharts(code: code, years: years, currency: currency)
         }
     }
 
@@ -1384,7 +1482,7 @@ struct ManagementEfficiencySection: View {
     }
 }
 
-// MARK: - 労働生産性
+// MARK: - 従業員1人あたり
 
 /// 従業員数の推移（棒・左軸）と、従業員 1 人あたり売上高の推移（折れ線・右軸）を 1 枚に重ねる。
 struct ProductivitySection: View {
@@ -1395,7 +1493,7 @@ struct ProductivitySection: View {
     private var hasSalesPerEmployee: Bool { years.contains { Self.salesPerEmployee($0) != nil } }
 
     var body: some View {
-        AnalysisCard(title: "労働生産性") {
+        AnalysisCard(title: "従業員1人あたり") {
             if hasEmployees || hasSalesPerEmployee {
                 chart
                 ChartLegend(items: [
@@ -1515,15 +1613,14 @@ struct ProductivitySection: View {
     }
 }
 
-// MARK: - 資金配分
+// MARK: - 財務の健全性
 
-/// フリーCF から現金増減までのウォーターフォールと、現金残高の増減（期末の現金の棒・正味現金の折れ線）。
-/// 値は CF の符号（収入が正、支出が負）。換算差額とその他の現金増減は「その他」にまとめる。
+/// 財務の健全性。フリーCF とネットキャッシュの推移を棒で並べる。
 struct CashAllocationSection: View {
     var years: [FinancialsYear]
     var currency: String?
     var body: some View {
-        AnalysisCard(title: "資金配分") {
+        AnalysisCard(title: "財務の健全性") {
             AnalysisSubheading(text: "フリーCF・ネットキャッシュの推移")
             if years.contains(where: { $0.netCash != nil || $0.cfc != nil }) {
                 balanceChart

@@ -38,7 +38,7 @@ struct StoryViewer: View {
     @State private var dismissing = false
     /// 下へ一定以上下ろして、指を離す前に閉じ始めた。このあとの指の動きは無視する。
     @State private var dismissCommitted = false
-    /// 収益構造の要因分解が横にスライドしている間は、左右のスワイプで会社を送らない。
+    /// 事業利益の増減要因が横にスライドしている間は、左右のスワイプで会社を送らない。
     @State private var chartScrolls = false
     /// 会社を送るときに、次の画面が入ってくる向き。
     @State private var direction: Edge = .trailing
@@ -519,22 +519,32 @@ private struct StoryCardContent: View {
     private func financialCard(_ response: FinancialsResponse) -> some View {
         let years = Format.chronological(response.years)
         let currency = response.currency ?? Format.latestYear(response.years)?.currency
-        switch kind {
-        case .performance:
-            PerformanceSection(years: years, currency: currency)
-        case .businessProfit:
-            BusinessProfitSection(years: years, currency: currency)
-        case .efficiency:
-            // 銀行は API の `roic` が RORA。キーは同じでラベルだけ変える。
-            ManagementEfficiencySection(
-                code: company.code, years: years, currency: currency,
-                ratioName: response.sector == "銀行業" ? "RORA" : "ROIC")
-        case .cashAllocation:
-            CashAllocationSection(years: years, currency: currency)
-        case .productivity:
-            ProductivitySection(years: years, currency: currency)
-        case .segment, .region, .shareholders:
-            EmptyView()
+        // 銀行は API の `roic` が RORA。キーは同じでラベルだけ変える。
+        let ratioName = response.sector == "銀行業" ? "RORA" : "ROIC"
+        let rows = AnalysisTableRows(years: years, currency: currency)
+        VStack(alignment: .leading, spacing: 20) {
+            switch kind {
+            case .performance:
+                PerformanceSection(years: years, currency: currency)
+                YearValueTable(years: years, rows: rows.performance)
+            case .businessProfit:
+                BusinessProfitSection(years: years, currency: currency)
+                YearValueTable(years: years, rows: rows.businessProfit)
+            case .efficiency:
+                ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
+                YearValueTable(years: years, rows: rows.efficiency(ratioName: ratioName))
+            case .epsRoe:
+                EpsRoeSection(code: company.code, years: years, currency: currency)
+                YearValueTable(years: years, rows: rows.epsRoe)
+            case .cashAllocation:
+                CashAllocationSection(years: years, currency: currency)
+                YearValueTable(years: years, rows: rows.cashAllocation)
+            case .productivity:
+                ProductivitySection(years: years, currency: currency)
+                YearValueTable(years: years, rows: rows.productivity)
+            case .segment, .region, .shareholders:
+                EmptyView()
+            }
         }
     }
 }

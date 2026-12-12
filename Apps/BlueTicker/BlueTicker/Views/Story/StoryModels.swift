@@ -39,6 +39,7 @@ enum StoryCardKind: Int, CaseIterable, Identifiable {
     case segment
     case region
     case efficiency
+    case epsRoe
     case cashAllocation
     case productivity
     case shareholders
@@ -47,24 +48,25 @@ enum StoryCardKind: Int, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .performance: "業績"
-        case .businessProfit: "収益構造"
+        case .performance: "売上高・純利益"
+        case .businessProfit: "事業利益の増減要因"
         case .segment: "セグメント別売上高"
         case .region: "地域別売上高"
-        case .efficiency: "経営効率"
-        case .cashAllocation: "資金配分"
-        case .productivity: "労働生産性"
+        case .efficiency: "資本効率"
+        case .epsRoe: "EPSとROE"
+        case .cashAllocation: "財務の健全性"
+        case .productivity: "従業員1人あたり"
         case .shareholders: "株主構成"
         }
     }
 
-    /// カードの上に会社の Overview を出すか。経営効率から後ろのカードでは出さない。
+    /// カードの上に会社の Overview を出すか。資本効率から後ろのカードでは出さない。
     var showsOverview: Bool {
         rawValue < StoryCardKind.efficiency.rawValue
     }
 }
 
-/// 子のグラフが横にスライドしている間（収益構造の要因分解）は `true`。
+/// 子のグラフが横にスライドしている間（事業利益の増減要因）は `true`。
 /// ストーリーはこの間、左右のスワイプで会社を送らない（グラフのスライドと取り合うため）。
 struct ChartScrollsHorizontallyKey: PreferenceKey {
     static let defaultValue = false
