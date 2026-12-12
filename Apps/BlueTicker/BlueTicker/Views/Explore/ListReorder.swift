@@ -23,6 +23,11 @@ enum ListHaptics {
     static func delete() {
         heavy.impactOccurred()
     }
+
+    /// ホームのレールが画面の外へ出た・戻った。
+    static func trayToggled() {
+        impact.impactOccurred()
+    }
 }
 
 /// スクロール領域（`UIScrollView`）に長押しの認識器を直接付ける。
