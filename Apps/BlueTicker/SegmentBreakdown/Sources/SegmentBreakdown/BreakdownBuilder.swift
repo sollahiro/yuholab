@@ -386,6 +386,19 @@ struct SegmentSummaryRow: Equatable, Identifiable {
     var id: String { key }
 }
 
+/// 1 年分の内訳の表の 1 行（棒をタップして選んだ年）。
+struct BreakdownColumnRow: Equatable, Identifiable {
+    var key: String
+    var label: String
+    var colorIndex: Int
+    var value: Double
+    /// その年の正の区分の合計に対する構成比（0...1）。マイナスの区分と、合計が 0 以下の年は nil。
+    var share: Double?
+    var mark: BreakdownMark
+
+    var id: String { key }
+}
+
 struct ShareSummaryRow: Equatable, Identifiable {
     var key: String
     var label: String
@@ -425,6 +438,30 @@ enum BreakdownSummary {
             SegmentSummaryRow(
                 key: item.key, label: item.label, colorIndex: -1, value: 0, yoy: nil,
                 profit: profitByKey[item.key], margin: nil, mark: .noSales)
+        }
+        return rows + empty
+    }
+
+    /// `index` の年の行。並びは最新期の表（`segmentRows`）と同じく棒の順。
+    /// 売上が 0 の区分は棒が無くても末尾に残す（利益は出るため）。範囲外の年は空。
+    static func columnRows(
+        columns: [BreakdownColumnInput], layout: BreakdownLayout, index: Int
+    ) -> [BreakdownColumnRow] {
+        guard columns.indices.contains(index), layout.bars.indices.contains(index) else { return [] }
+        let column = columns[index]
+        let total = column.items.filter { $0.value > 0 }.reduce(0) { $0 + $1.value }
+        let items = Dictionary(column.items.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        let rows: [BreakdownColumnRow] = layout.bars[index].compactMap { bar in
+            guard let item = items[bar.key] else { return nil }
+            return BreakdownColumnRow(
+                key: bar.key, label: bar.label, colorIndex: bar.colorIndex, value: item.value,
+                share: total > 0 && item.value >= 0 ? item.value / total : nil, mark: bar.mark)
+        }
+        let shown = Set(rows.map(\.key))
+        let empty = column.items.filter { $0.value == 0 && !shown.contains($0.key) }.map { item in
+            BreakdownColumnRow(
+                key: item.key, label: item.label, colorIndex: -1, value: 0, share: total > 0 ? 0 : nil,
+                mark: .noSales)
         }
         return rows + empty
     }
