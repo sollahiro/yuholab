@@ -58,7 +58,7 @@ struct StoryHomeView: View {
     @State private var cardRect: CGRect?
     /// 枠の角の丸み（画面上の pt）。
     @State private var cardCorner: CGFloat = 0
-    /// 枠の不透明度。アイコンに吸い込まれる最後の一瞬だけ下げる。
+    /// 枠の不透明度。開くときに透明から不透明にする（閉じるときの透け方は枠の大きさで決める。`closeFade`）。
     @State private var cardOpacity: Double = 1
     /// 後ろのホームを暗くする幕の濃さ。
     @State private var scrimOpacity: Double = 0
@@ -66,6 +66,8 @@ struct StoryHomeView: View {
     @State private var dismissDrag: CGSize = .zero
     /// 閉じるアニメーションの最中。
     @State private var isClosing = false
+    /// 閉じるとき、枠がこの幅の比（全画面に対する）まで縮んだら透け始め、`upper`〜`lower` の間で消える。
+    @State private var closeFade: StoryCardFrame.Fade?
 
     /// 開閉の間だけ、ホームのアイコンが縁から抜け出して、ストーリーの見出しのアイコンへ移る（閉じるときは逆）。
     @State private var hero: StoryHero?
@@ -122,7 +124,8 @@ struct StoryHomeView: View {
                 .id(story.id)
                 .modifier(
                     StoryCardFrame(
-                        rect: currentCardRect, corner: currentCardCorner, screen: screenFrame, insets: screenInsets)
+                        rect: currentCardRect, corner: currentCardCorner, screen: screenFrame, insets: screenInsets,
+                        fade: closeFade)
                 )
                 .opacity(cardOpacity)
                 .allowsHitTesting(!isClosing)
@@ -557,6 +560,10 @@ struct StoryHomeView: View {
             cardCorner = currentCardCorner
             cardRect = currentCardRect
             dismissDrag = .zero
+            // 透けずに縮み、アイコンの大きさに近づいたらほぼ消えている（縮む動きに合わせて透ける）。
+            let full = fullCardRect.width
+            let end = target.width / max(full, 1)
+            closeFade = StoryCardFrame.Fade(upper: max(end + 0.3, 0.45), lower: end + 0.06)
             // 見出しのアイコンはストーリーから離れず、縮んでいくストーリーと同じ動きで、同時にホームのアイコンの位置へ入る。
             hero = iconImageFrame(source: story.source, code: current.code).map {
                 StoryHero(company: current, from: $0)
@@ -586,15 +593,12 @@ struct StoryHomeView: View {
                 cardCorner = 0
                 cardOpacity = 1
                 scrimOpacity = 0
+                closeFade = nil
                 isClosing = false
             }
             storyCompany = nil
             // 見終わった（既読になった）会社をレールの後ろへ。
             withAnimation(.snappy(duration: 0.3)) { rebuildRail() }
-        }
-        // 開くときと逆に、縮み始めは透けずに、最後の 4 割ほどで一気に透明になる。
-        withAnimation(reduceMotion ? .linear(duration: 0.01) : .easeIn(duration: duration * 0.4).delay(duration * 0.6)) {
-            cardOpacity = 0
         }
     }
 
@@ -969,10 +973,17 @@ private struct StorySearchView: View {
 /// ストーリーの枠。全画面のストーリーを、`rect`（グローバル座標、安全領域の外まで含む）の位置と大きさへ
 /// 縦横同じ倍率で縮め、角を丸めて切り抜く。開く・閉じる・下へのスワイプの動きはすべてこの枠で描く。
 private struct StoryCardFrame: ViewModifier, Animatable {
+    /// 枠の幅の比（全画面に対する）が `upper` から `lower` へ縮む間に、不透明から透明になる。
+    struct Fade: Equatable {
+        var upper: CGFloat
+        var lower: CGFloat
+    }
+
     var rect: CGRect
     var corner: CGFloat
     var screen: CGRect
     var insets: EdgeInsets
+    var fade: Fade? = nil
 
     var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat>> {
         get {
@@ -1010,6 +1021,13 @@ private struct StoryCardFrame: ViewModifier, Animatable {
             }
             .scaleEffect(scale, anchor: anchor)
             .offset(x: rect.midX - full.midX, y: rect.midY - full.midY)
+            .opacity(opacity(scale: scale))
+    }
+
+    private func opacity(scale: CGFloat) -> Double {
+        guard let fade, fade.upper > fade.lower else { return 1 }
+        let value = (scale - fade.lower) / (fade.upper - fade.lower)
+        return Double(min(max(value, 0), 1))
     }
 }
 
