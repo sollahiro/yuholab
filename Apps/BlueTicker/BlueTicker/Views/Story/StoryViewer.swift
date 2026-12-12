@@ -528,7 +528,7 @@ private struct StoryCardContent: View {
                 PerformanceSection(years: years, currency: currency)
                 YearValueTable(years: years, rows: rows.performance)
             case .businessProfit:
-                BusinessProfitSection(years: years, currency: currency)
+                BusinessProfitSection(years: years, currency: currency, terms: ProfitTerms(sector: response.sector))
                 YearValueTable(years: years, rows: rows.businessProfit)
             case .efficiency:
                 ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)

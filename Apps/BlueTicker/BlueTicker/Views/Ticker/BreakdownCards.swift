@@ -274,7 +274,7 @@ private struct SingleSegmentCard: View {
             Text("単一セグメント")
                 .font(.headline)
                 .foregroundStyle(Theme.text)
-            AnalysisNote(text: "この会社は報告セグメントが1つ（または省略）のため、セグメント別の内訳はありません。")
+            AnalysisNote(text: "報告セグメントは1つです。")
         }
     }
 }
@@ -286,17 +286,17 @@ private struct RegionOmittedCard: View {
     private var note: String {
         switch reason {
         case "unavailable":
-            return "地域別売上高は未取得です。"
+            return "まだ取り込んでいません。"
         case "same_as_segment":
-            return "有価証券報告書では、地域ごとの情報はセグメント情報と同じとして省略されています。セグメント別売上高をご覧ください。"
+            return "セグメント別売上高と同じです。"
         case "domestic_dominant_90pct":
-            return "本邦の外部顧客への売上高が連結売上高の90%を超えるため、有価証券報告書では地域ごとの売上高を開示していません。"
+            return "国内売上が9割超のため開示なし。"
         case "region_not_disclosed":
-            return "顧客の地域別に売上・収益を把握することが困難なため、有価証券報告書では地域ごとの売上高を開示していません。"
+            return "地域別の集計が難しいため開示なし。"
         case "no_country_over_10pct":
-            return "一国の売上高が連結売上高の10%を超える国がないため、有価証券報告書では地域ごとの売上高を開示していません。"
+            return "売上の1割を超える国がないため開示なし。"
         default:
-            return "本邦以外の外部顧客への売上高がないため、有価証券報告書では地域ごとの売上高を開示していません。"
+            return "海外売上がないため開示なし。"
         }
     }
 
@@ -381,17 +381,9 @@ private struct SegmentCard: View {
             YearTables(count: model.columns.count, selected: selectedIndex) { index in
                 SegmentYearTable(model: model, index: index)
             }
-            if model.salesBasis == "bank" {
-                AnalysisNote(
-                    text: "同社は売上高に代えて、セグメント別の業務粗利益を開示しています。")
+            if model.layout.hasNegative {
+                AnalysisNote(text: "マイナスの区分は0から下向きに積んでいます。")
             }
-            // 表示の切り替えでカードの高さが変わらないよう、注記はどちらの表示でも同じ文にする。
-            AnalysisNote(
-                text: "棒は外部売上（\(model.layout.unitName)）。100%表示は各年の合計を100%にした構成比です。"
-                    + (model.layout.hasNegative
-                        ? "マイナスの区分は 0 から下向きに積み、折れ線と棒の上の数字は区分の合計（マイナスを差し引いた値）です。"
-                        : "")
-                    + "棒をタップすると、その年度の内訳を表に出します。利益はセグメント利益（消去・全社を除く）です。")
         }
     }
 }
@@ -460,6 +452,9 @@ private struct SegmentYearTable: View {
 
     private var profits: [String: Double] { model.profitsByColumn[label] ?? [:] }
 
+    /// 銀行はセグメント別に業務粗利益を開示するので、表の見出しもそれに合わせる。
+    private var salesTitle: String { model.salesBasis == "bank" ? "業務粗利益" : "売上高" }
+
     private var salesColumn: AmountColumn {
         AmountColumn(values: model.columns.flatMap { $0.items.map(\.value) })
     }
@@ -477,7 +472,7 @@ private struct SegmentYearTable: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(label)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(sales.unit.isEmpty ? "売上高" : "売上高（\(sales.unit)）")
+                Text(sales.unit.isEmpty ? salesTitle : "\(salesTitle)（\(sales.unit)）")
                     .frame(width: salesWidth, alignment: .trailing)
                 Text("構成比").frame(width: shareWidth, alignment: .trailing)
                 Text(profitColumn.unit.isEmpty ? "利益" : "利益（\(profitColumn.unit)）")
@@ -550,13 +545,25 @@ private struct RegionCard: View {
             YearTables(count: model.columns.count, selected: selectedIndex) { index in
                 RegionYearTable(model: model, index: index)
             }
-            AnalysisNote(
-                text: "棒は地域別売上高（\(model.layout.unitName)）。100%表示は各年の合計を100%にした構成比です。"
-                    + "棒をタップすると、その年度の内訳を表に出します。地域の分け方は年度によって変わることがあります。")
             if model.columns.contains(where: \.isMissingYear) {
-                AnalysisNote(text: "灰色の棒は、地域別の内訳が無い年の連結売上高です。")
+                MissingYearLegend()
             }
         }
+    }
+}
+
+/// 灰色の棒の凡例。地域別の内訳が無い年は、連結売上高を灰色で出す。
+private struct MissingYearLegend: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(Theme.textMuted.opacity(0.55))
+                .frame(width: 10, height: 10)
+            Text("内訳なし（連結売上高）")
+                .font(.caption)
+                .foregroundStyle(Theme.textMuted)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
