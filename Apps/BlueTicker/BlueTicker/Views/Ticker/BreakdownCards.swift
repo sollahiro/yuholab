@@ -504,7 +504,8 @@ private struct SegmentYearTable: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(sales.text(total))
                     .frame(width: salesWidth, alignment: .trailing)
-                Text(shareText(total > 0 ? 1 : nil))
+                // 合計の構成比（100%）は出さない。列の幅だけ取って、ほかの列をそろえる。
+                Text("")
                     .frame(width: shareWidth, alignment: .trailing)
                 Text(shown.isEmpty ? "—" : profitColumn.text(shown.reduce(0, +)))
                     .foregroundStyle(BreakdownFormat.signColor(shown.isEmpty ? nil : shown.reduce(0, +), neutralPositive: true))
@@ -613,7 +614,8 @@ private struct RegionYearTable: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(sales.text(total))
                     .frame(width: salesWidth, alignment: .trailing)
-                Text(shareText(total > 0 ? 1 : nil))
+                // 合計の構成比（100%）は出さない。列の幅だけ取って、ほかの列をそろえる。
+                Text("")
                     .frame(width: shareWidth, alignment: .trailing)
             }
             .font(.footnote.monospacedDigit().bold())
