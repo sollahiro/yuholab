@@ -432,7 +432,8 @@ struct StoryHomeView: View {
                 transaction.disablesAnimations = true
                 withTransaction(transaction) { hero = nil }
             }
-            withAnimation(reduceMotion ? .linear(duration: 0.01) : .easeOut(duration: Self.openDuration * 0.8)) {
+            // 広がりきるより先に不透明になる（広がる時間の 4 割ほど）。
+            withAnimation(reduceMotion ? .linear(duration: 0.01) : .easeOut(duration: Self.openDuration * 0.4)) {
                 cardOpacity = 1
             }
         }
