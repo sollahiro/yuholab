@@ -231,12 +231,29 @@ final class StoryDataCache {
     }
 }
 
+/// ホームに出た会社の、ストーリーの最初のカード（財務と Overview）を開く前に読み込んでおく。
+/// 読み込んだ結果は API の応答キャッシュに入り、開いたときは `StoryCompanyData` がそこからすぐに出す。
+@MainActor
+final class StoryPrefetcher {
+    static let shared = StoryPrefetcher()
+
+    private var requested: Set<String> = []
+
+    func prefetch(code: String) {
+        guard !code.isEmpty, requested.insert(code).inserted else { return }
+        Task(priority: .utility) { _ = try? await APIClient.shared.waterfall(code: code) }
+        Task(priority: .utility) { _ = try? await APIClient.shared.overview(code: code) }
+    }
+}
+
 // MARK: - 丸いアイコン
 
 /// 丸い会社アイコン。ロゴがあれば白地にロゴ、無ければ水色の丸に社名の頭文字。
 struct StoryCompanyIcon: View {
     var company: CompanyRef
     var size: CGFloat
+    /// 先に読み込んであるロゴ。新しく描くアイコン（開閉で移るアイコン）が、読み込みを待つ間に空の丸にならないようにする。
+    var preloaded: CompanyIcon? = nil
 
     @State private var icon: CompanyIcon?
     @State private var finished = false
@@ -246,7 +263,7 @@ struct StoryCompanyIcon: View {
 
     var body: some View {
         ZStack {
-            if let icon {
+            if let icon = icon ?? preloaded {
                 Color.white
                 Image(uiImage: icon.image)
                     .resizable()
