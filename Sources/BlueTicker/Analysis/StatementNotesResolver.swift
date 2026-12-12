@@ -488,12 +488,20 @@ enum StatementNotesResolver {
         let instantFS = fieldSetFromInstant(allTagElements)
 
         var items: [StatementLineItem] = []
+        // 推移（`_NonConsolidatedMember` への補完を含む）。当期の連結値が `xsi:nil`（連結を作らなくなった会社。
+        // JAFCO 8595・ケアサービス 2425・丸三証券 8613・日本製麻 3306 の最新有報）のとき、items は
+        // 当期の提出会社の値で補う。連結の値があるときは従来どおり連結を優先する。
+        let history = PerShareExtractor.history(
+            tagElements: allTagElements, ifrsBps: resolveEquityPerShareIFRSMislabeledSeries(xbrlDir: xbrlDir))
+        let current = history?.first { $0.yearsAgo == 0 }
 
-        if let eps = PerShareExtractor.extract(durationFS: durationFS, tagElements: allTagElements).eps {
+        if let eps = PerShareExtractor.extract(durationFS: durationFS, tagElements: allTagElements).eps
+            ?? current?.eps
+        {
             items.append(
                 StatementLineItem(tag: "eps", label: "１株当たり当期純利益", value: eps, unit: "yen_per_share", order: nil))
         }
-        if let diluted = resolveItem(durationFS, tags: Xbrl.dilutedEpsTags).current {
+        if let diluted = resolveItem(durationFS, tags: Xbrl.dilutedEpsTags).current ?? current?.dilutedEps {
             items.append(
                 StatementLineItem(
                     tag: "diluted_eps", label: "潜在株式調整後１株当たり当期純利益", value: diluted,
@@ -507,7 +515,7 @@ enum StatementNotesResolver {
             items.append(
                 StatementLineItem(
                     tag: "bps", label: "１株当たり株主資本", value: bps, unit: "yen_per_share", order: nil))
-        } else if let bps = resolveItem(instantFS, tags: Xbrl.netAssetsPerShareTags).current {
+        } else if let bps = resolveItem(instantFS, tags: Xbrl.netAssetsPerShareTags).current ?? current?.bps {
             items.append(
                 StatementLineItem(tag: "bps", label: "１株当たり純資産額", value: bps, unit: "yen_per_share", order: nil))
         }
@@ -515,8 +523,6 @@ enum StatementNotesResolver {
         guard !items.isEmpty else {
             return .notApplicable(reason: statementNoteNotApplicableNotFound)
         }
-        let history = PerShareExtractor.history(
-            tagElements: allTagElements, ifrsBps: resolveEquityPerShareIFRSMislabeledSeries(xbrlDir: xbrlDir))
         var hash = items.sorted { $0.tag < $1.tag }.map { "\($0.tag)=\($0.value)" }.joined(separator: ",")
         if let history {
             hash += ";h=" + history.map {

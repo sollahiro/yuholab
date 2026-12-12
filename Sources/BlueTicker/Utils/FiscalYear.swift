@@ -71,6 +71,14 @@ func calculateFiscalYear(fyEnd: String?) -> Int? {
     return month < 12 ? year - 1 : year
 }
 
+/// YYYY-MM-DD の N 日前を YYYY-MM-DD で返す。失敗時は nil。
+public func daysBeforeISO(_ dateStr: String, days: Int) -> String? {
+    guard let date = parseDateString(dateStr),
+          let prev = utcCalendar.date(byAdding: .day, value: -days, to: date)
+    else { return nil }
+    return formatDateString(prev)
+}
+
 /// YYYY-MM-DD の前日を YYYY-MM-DD で返す。失敗時は nil。
 public func dayBeforeISO(_ dateStr: String) -> String? {
     guard let date = parseDateString(dateStr),
