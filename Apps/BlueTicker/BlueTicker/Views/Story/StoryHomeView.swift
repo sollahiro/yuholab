@@ -71,13 +71,13 @@ struct StoryHomeView: View {
     @State private var hero: StoryHero?
     /// 移るアイコンの進み具合。0 はホームのアイコンの位置、1 はストーリーの見出しの位置。
     @State private var heroProgress: CGFloat = 1
+    /// 見ている会社のロゴ。移るアイコンに最初から絵を出すため、先に読み込んでおく。
+    @State private var storyIcon: (code: String, icon: CompanyIcon)?
     /// ストーリーの見出しのアイコンの位置（ストーリーの座標）。測るまでは目安を使う。
     @State private var headerIconFrame = CGRect(x: 16, y: 21, width: 36, height: 36)
 
-    /// 後ろのホームを暗くする幕の、全画面のときの濃さ。
-    private static let scrimMax = 0.8
-    /// 下へのスワイプで、いちばん下げたときのストーリーの透明度。
-    private static let dragFade = 0.45
+    /// ストーリーを開いている間、後ろのホームを隠す幕の濃さ。開いている間と下へ下ろしている間はホームを見せない。
+    private static let scrimMax = 1.0
     /// 開く・閉じる動きの長さ（秒）。滑らかさより速さを取って短くしている。
     private static let openDuration = 0.16
     private static let closeDuration = 0.12
@@ -100,7 +100,7 @@ struct StoryHomeView: View {
                 .zIndex(1)
             }
             if story != nil {
-                // ストーリーの後ろのホームを暗くする幕。枠が縮むほど薄くなる。
+                // ストーリーの後ろのホームを隠す黒い幕。開く途中は出さず、閉じるときに薄くなってホームが見えてくる。
                 Color.black
                     .opacity(scrimOpacity)
                     .ignoresSafeArea()
@@ -138,7 +138,8 @@ struct StoryHomeView: View {
                     card: hero.card ?? currentCardRect,
                     full: fullCardRect,
                     origin: screenFrame.origin,
-                    progress: heroProgress
+                    progress: heroProgress,
+                    preloaded: storyIcon?.code == hero.company.code ? storyIcon?.icon : nil
                 )
                 .allowsHitTesting(false)
                 .transition(.identity)
@@ -149,6 +150,12 @@ struct StoryHomeView: View {
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { screenInsets = $0 }
         .animation(.easeInOut(duration: 0.2), value: searchPresented)
         .task { await feed.refresh() }
+        .task(id: storyCompany?.code) {
+            guard let company = storyCompany else { return }
+            if let icon = await CompanyIconLoader.shared.icon(code: company.code, preferredURL: company.iconURL) {
+                storyIcon = (company.code, icon)
+            }
+        }
         .onAppear {
             if railCodes.isEmpty { rebuildRail() }
             WatchedCompany.repairSortOrderIfNeeded(watched)
@@ -265,6 +272,8 @@ struct StoryHomeView: View {
                             .frame(width: Self.railIconSize + 4)
                         }
                         .buttonStyle(.plain)
+                        // 画面に出た会社は、開く前に最初のカードの分を読み込んでおく。
+                        .onAppear { StoryPrefetcher.shared.prefetch(code: item.code) }
                         .accessibilityLabel(
                             "\(Format.displayName(company.name, fallback: company.code))、"
                                 + "\(StoryRail.shortDate(item.submittedAt))提出\(unread ? "" : "、既読")")
@@ -317,6 +326,7 @@ struct StoryHomeView: View {
                         .onTapGesture {
                             open(watched.map(CompanyRef.init), at: index, from: .list)
                         }
+                        .onAppear { StoryPrefetcher.shared.prefetch(code: item.code) }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(
                             "\(Format.displayName(company.name, fallback: company.code))、\(item.code)"
@@ -422,13 +432,16 @@ struct StoryHomeView: View {
             withAnimation(reduceMotion ? .linear(duration: 0.01) : .snappy(duration: Self.openDuration)) {
                 cardRect = nil
                 cardCorner = 0
-                scrimOpacity = Self.scrimMax
                 heroProgress = 1
             } completion: {
                 // 見出しのアイコンに重なったら、移ってきたアイコンを見出しのアイコンに置き換える。
+                // 開いている間は後ろを幕で隠す（開く途中ではホームを暗くしない。全画面になってからなので見た目は変わらない）。
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
-                withTransaction(transaction) { hero = nil }
+                withTransaction(transaction) {
+                    hero = nil
+                    if !isClosing { scrimOpacity = Self.scrimMax }
+                }
             }
             // 広がりきるより先に不透明になる（広がる時間の 4 割ほど）。
             withAnimation(reduceMotion ? .linear(duration: 0.01) : .easeOut(duration: Self.openDuration * 0.4)) {
@@ -508,18 +521,12 @@ struct StoryHomeView: View {
     private func dismissDragChanged(_ translation: CGSize?) {
         guard !isClosing else { return }
         if let translation {
+            // 下げている間、ストーリーは透けず、後ろは黒い幕のまま（ホームは閉じ始めてから見せる）。
             dismissDrag = translation
-            let full = fullCardRect
-            let progress = min(max(translation.height, 0) / max(full.height * 0.5, 1), 1)
-            scrimOpacity = Self.scrimMax * (1 - progress * 0.6)
-            // 下げるほど透けて、後ろのホームが見える。
-            cardOpacity = 1 - progress * Self.dragFade
         } else {
             // 下げ足りなかったので、全画面へ戻す。アイコンは見出しに付いたまま一緒に戻る。
             withAnimation(.spring(duration: 0.15, bounce: 0.1)) {
                 dismissDrag = .zero
-                scrimOpacity = Self.scrimMax
-                cardOpacity = 1
             }
         }
     }
@@ -542,6 +549,7 @@ struct StoryHomeView: View {
         let current = storyCompany ?? story.companies[min(max(story.index, 0), story.companies.count - 1)]
         let target = iconCardRect(source: story.source, code: current.code) ?? fallbackCardRect(scale: 0.14)
         isClosing = true
+        let fromDrag = dismissDrag != .zero
         // 指で下げた位置を起点に固定してから縮める（いったん全画面へ戻さない）。
         var transaction = Transaction()
         transaction.disablesAnimations = true
@@ -549,18 +557,24 @@ struct StoryHomeView: View {
             cardCorner = currentCardCorner
             cardRect = currentCardRect
             dismissDrag = .zero
-            // 見出しのアイコンは縮んでいくストーリーにぎりぎりまで付いていき、消える直前に離れてホームのアイコンの位置へ移る。
+            // 見出しのアイコンはストーリーから離れず、縮んでいくストーリーと同じ動きで、同時にホームのアイコンの位置へ入る。
             hero = iconImageFrame(source: story.source, code: current.code).map {
                 StoryHero(company: current, from: $0)
             }
             heroProgress = 1
         }
         let duration = reduceMotion ? 0.01 : Self.closeDuration
+        // 下へのスワイプで閉じるときは、離した瞬間から丸へ向かって縮み始めるよう、出だしの速い動きにする。
+        let shrink: Animation = fromDrag ? .easeOut(duration: duration) : .snappy(duration: duration)
+        // 後ろの黒い幕は縮み始めと同時に薄くなり、すぐにホームが見えてくる（真っ黒のまま縮むコマを作らない）。
+        withAnimation(reduceMotion ? .linear(duration: 0.01) : .easeOut(duration: duration * 0.6)) {
+            scrimOpacity = 0
+        }
         // ストーリーは縮んでいき、最後に透明になる。アイコンだけは透けない。
-        withAnimation(.snappy(duration: duration)) {
+        withAnimation(shrink) {
             cardRect = target
             cardCorner = target.width / 2
-            scrimOpacity = 0
+            heroProgress = 0
         } completion: {
             var transaction = Transaction()
             transaction.disablesAnimations = true
@@ -581,10 +595,6 @@ struct StoryHomeView: View {
         // 開くときと逆に、縮み始めは透けずに、最後の 4 割ほどで一気に透明になる。
         withAnimation(reduceMotion ? .linear(duration: 0.01) : .easeIn(duration: duration * 0.4).delay(duration * 0.6)) {
             cardOpacity = 0
-        }
-        // ストーリーが透明になり始めるのと同時に、アイコンだけ離れて元の丸へ移る。
-        withAnimation(reduceMotion ? .linear(duration: 0.01) : .easeInOut(duration: duration * 0.4).delay(duration * 0.6)) {
-            heroProgress = 0
         }
     }
 
@@ -1023,6 +1033,7 @@ private struct StoryHeroIcon: View, Animatable {
     var full: CGRect
     var origin: CGPoint
     var progress: CGFloat
+    var preloaded: CompanyIcon?
 
     var animatableData: AnimatablePair<CGFloat, AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat>> {
         get { AnimatablePair(progress, AnimatablePair(AnimatablePair(card.midX, card.midY), card.width)) }
@@ -1045,7 +1056,7 @@ private struct StoryHeroIcon: View, Animatable {
         let y = from.midY + (headerY - from.midY) * progress
         let size = from.width + (headerSize - from.width) * progress
         let base = max(from.width, header.width, 1)
-        StoryCompanyIcon(company: company, size: base)
+        StoryCompanyIcon(company: company, size: base, preloaded: preloaded)
             .scaleEffect(size / base)
             .position(x: x - origin.x, y: y - origin.y)
     }
