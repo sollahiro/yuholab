@@ -81,8 +81,6 @@ struct StoryHomeView: View {
     /// 開く・閉じる動きの長さ（秒）。滑らかさより速さを取って短くしている。
     private static let openDuration = 0.16
     private static let closeDuration = 0.12
-    /// 下へスワイプし始めたとき、アイコンが元の丸へ戻る（やめたときに見出しへ戻る）長さ。
-    private static let heroReturnDuration = 0.1
 
     private static let railIconSize: CGFloat = 72
     private static let gridIconSize: CGFloat = 64
@@ -510,23 +508,6 @@ struct StoryHomeView: View {
     private func dismissDragChanged(_ translation: CGSize?) {
         guard !isClosing else { return }
         if let translation {
-            if dismissDrag == .zero, let story, !story.companies.isEmpty {
-                // 下ろし始めた時点で、見出しのアイコンは画面から離れ、元の丸へまっすぐ戻る。
-                let current = storyCompany ?? story.companies[min(max(story.index, 0), story.companies.count - 1)]
-                if hero == nil, let from = iconImageFrame(source: story.source, code: current.code) {
-                    var transaction = Transaction()
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) {
-                        hero = StoryHero(company: current, from: from, card: fullCardRect)
-                        heroProgress = 1
-                    }
-                }
-                if hero != nil {
-                    withAnimation(reduceMotion ? .linear(duration: 0.01) : .snappy(duration: Self.heroReturnDuration)) {
-                        heroProgress = 0
-                    }
-                }
-            }
             dismissDrag = translation
             let full = fullCardRect
             let progress = min(max(translation.height, 0) / max(full.height * 0.5, 1), 1)
@@ -534,21 +515,11 @@ struct StoryHomeView: View {
             // 下げるほど透けて、後ろのホームが見える。
             cardOpacity = 1 - progress * Self.dragFade
         } else {
-            // 下げ足りなかったので、全画面へ戻す。アイコンも見出しへ戻る。
+            // 下げ足りなかったので、全画面へ戻す。アイコンは見出しに付いたまま一緒に戻る。
             withAnimation(.spring(duration: 0.15, bounce: 0.1)) {
                 dismissDrag = .zero
                 scrimOpacity = Self.scrimMax
                 cardOpacity = 1
-            }
-            guard hero != nil else { return }
-            withAnimation(reduceMotion ? .linear(duration: 0.01) : .snappy(duration: Self.heroReturnDuration)) {
-                heroProgress = 1
-            } completion: {
-                // また下ろし始めていたら、そのまま離れたアイコンを使う。
-                guard dismissDrag == .zero, !isClosing, heroProgress == 1 else { return }
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { hero = nil }
             }
         }
     }
@@ -578,18 +549,14 @@ struct StoryHomeView: View {
             cardCorner = currentCardCorner
             cardRect = currentCardRect
             dismissDrag = .zero
-            // 見出しのアイコンが抜け出して、ホームのアイコンの位置へ戻る。縮んでいくストーリーには付いていかず、
-            // 閉じ始めたときの見出しの位置から、ストーリーより少し早くまっすぐ戻る。
-            // 下ろし始めた時点で離れていれば、そのまま戻り続ける。
-            if hero == nil {
-                hero = iconImageFrame(source: story.source, code: current.code).map {
-                    StoryHero(company: current, from: $0, card: currentCardRect)
-                }
-                heroProgress = 1
+            // 見出しのアイコンは縮んでいくストーリーにぎりぎりまで付いていき、消える直前に離れてホームのアイコンの位置へ移る。
+            hero = iconImageFrame(source: story.source, code: current.code).map {
+                StoryHero(company: current, from: $0)
             }
+            heroProgress = 1
         }
         let duration = reduceMotion ? 0.01 : Self.closeDuration
-        // ストーリーは縮んでいき、最後に透明になる。アイコンだけは透けずに戻る。
+        // ストーリーは縮んでいき、最後に透明になる。アイコンだけは透けない。
         withAnimation(.snappy(duration: duration)) {
             cardRect = target
             cardCorner = target.width / 2
@@ -615,7 +582,8 @@ struct StoryHomeView: View {
         withAnimation(reduceMotion ? .linear(duration: 0.01) : .easeIn(duration: duration * 0.4).delay(duration * 0.6)) {
             cardOpacity = 0
         }
-        withAnimation(.snappy(duration: duration * 0.8)) {
+        // ストーリーが透明になり始めるのと同時に、アイコンだけ離れて元の丸へ移る。
+        withAnimation(reduceMotion ? .linear(duration: 0.01) : .easeInOut(duration: duration * 0.4).delay(duration * 0.6)) {
             heroProgress = 0
         }
     }
@@ -1040,7 +1008,7 @@ private struct StoryHero {
     var company: CompanyRef
     /// ホームのアイコン（縁の内側の丸）の画面上の位置。
     var from: CGRect
-    /// 見出しの位置を写すストーリーの枠を固定するとき（閉じるとき）。nil なら動いている枠に付いていく（開くとき）。
+    /// 見出しの位置を写すストーリーの枠を固定するとき。nil なら動いている枠に付いていく。
     var card: CGRect? = nil
 }
 
