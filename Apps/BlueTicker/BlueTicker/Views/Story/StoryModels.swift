@@ -252,6 +252,8 @@ final class StoryPrefetcher {
 struct StoryCompanyIcon: View {
     var company: CompanyRef
     var size: CGFloat
+    /// 先に読み込んであるロゴ。新しく描くアイコン（開閉で移るアイコン）が、読み込みを待つ間に空の丸にならないようにする。
+    var preloaded: CompanyIcon? = nil
 
     @State private var icon: CompanyIcon?
     @State private var finished = false
@@ -261,7 +263,7 @@ struct StoryCompanyIcon: View {
 
     var body: some View {
         ZStack {
-            if let icon {
+            if let icon = icon ?? preloaded {
                 Color.white
                 Image(uiImage: icon.image)
                     .resizable()
