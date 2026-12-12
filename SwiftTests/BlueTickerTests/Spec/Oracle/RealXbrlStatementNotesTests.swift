@@ -1040,6 +1040,7 @@ import Testing
 
     // 当期の連結 EPS・BPS が `xsi:nil`（連結を作らなくなった会社）で、値が `CurrentYear…_NonConsolidatedMember`
     // にだけある有報。従来は items が空で not_found になっていた。当期の提出会社の値で補う（2026-12-12 実XBRL確認）。
+    // source: code=8595 fy_end=2026-03-31 doc_id=S100YCOQ page=1 field=per_share_information
     @Test(.enabled(if: cacheAvailable("S100YCOQ"), "XBRL cache S100YCOQ not available"))
     func goldenPerShareCurrentConsolidatedNilFallsBackToNonConsolidatedJafco() throws {
         let result = StatementNotesResolver.resolvePerShareInformation(xbrlDir: Self.xbrlDir("S100YCOQ"))
@@ -1052,6 +1053,7 @@ import Testing
         #expect(byTag["bps"] == 2548.70)
     }
 
+    // source: code=8613 fy_end=2026-03-31 doc_id=S100YC95 page=1 field=per_share_information
     @Test(.enabled(if: cacheAvailable("S100YC95"), "XBRL cache S100YC95 not available"))
     func goldenPerShareCurrentConsolidatedNilFallsBackToNonConsolidatedMarusan() throws {
         let result = StatementNotesResolver.resolvePerShareInformation(xbrlDir: Self.xbrlDir("S100YC95"))
