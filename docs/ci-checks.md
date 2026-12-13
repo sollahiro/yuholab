@@ -101,7 +101,7 @@ same filter so the suites run only once and it never downloads XBRL. Print the f
 
 ## Golden-change rules (`golden-rules.sh`)
 
-For each golden file the PR touches (deletions skip the note rule):
+For each golden file the PR touches (deleting a file, or only deleting lines from one with nothing added, skips the note rule):
 
 1. **Source note.** Write it next to the changed row (as a comment in Swift), or in the
    message of a commit that touches the file. One block must have all five keys:

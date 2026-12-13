@@ -1592,7 +1592,7 @@ enum InterestBearingDebtBreakdown {
 
 // MARK: - OpenRouter デサイダ
 
-/// 行分類と近似重複判定の OpenRouter 実装（`OpenRouterCapexProseDecider` と同型）。
+/// 行分類と近似重複判定の OpenRouter 実装。
 /// エラー・応答欠測は selected nil（呼び出し元が `.unavailable` として再試行する）。
 struct OpenRouterInterestBearingDebtDecider: InterestBearingDebtDeciding {
     let client: any DecisionsCompleting

@@ -1,5 +1,5 @@
 // 本文 iXBRL（PublicDoc/*.htm）の表を行・セルに分け、セルに付いた ix:nonFraction を読む小道具。
-// 未タグ行の補完（`EmployeesUntaggedRowFill` / `CapexOverviewUntaggedRowFill`）が共有する。
+// 未タグ行の補完（`EmployeesUntaggedRowFill`）が使う。
 
 import Foundation
 

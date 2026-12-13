@@ -122,7 +122,6 @@ import Testing
             statementCacheVersion,
             perShareInformationNoteCacheVersion,
             issuedSharesAndCapitalNoteCacheVersion,
-            capitalExpendituresOverviewBreakdownCacheVersion,
             borrowingsScheduleNoteCacheVersion,
             leaseLiabilitiesNoteCacheVersion,
             employeesBreakdownCacheVersion,

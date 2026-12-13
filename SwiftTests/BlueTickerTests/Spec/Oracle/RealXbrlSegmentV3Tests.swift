@@ -1,4 +1,4 @@
-// segment-v3 の実 XBRL 回帰。トヨタ S100Y8NY は設備投資セルと資産セルの生円。
+// segment-v3 の実 XBRL 回帰。トヨタ S100Y8NY はセグメントキーと丸め幅の扱い。
 // 丸め幅の差額は差額行に出さない。キャッシュが無いときは SKIP。
 
 import Foundation
@@ -55,12 +55,6 @@ import Testing
         else { return nil }
         let segment = BreakdownNormalizer.publishingAsSegment(normalized)
         let facts = reportable.facts
-        let capitalExpenditures = BreakdownNormalizer.normalizeCapitalExpenditures(
-            facts: facts, labelsByTag: labels, memberParents: memberParents)
-        let noncurrent = BreakdownNormalizer.normalizeNoncurrentAssetAdditions(
-            facts: facts, labelsByTag: labels, memberParents: memberParents)
-        let overview = BreakdownNormalizer.normalizeCapitalExpendituresOverview(
-            facts: facts, labelsByTag: labels, memberParents: memberParents)
         let externalResolution = SegmentExternalSales.resolve(
             facts: facts,
             consolidatedSales: BreakdownFinancialsResolver.financialsCanonicalSales(xbrlDir: dir),
@@ -78,8 +72,6 @@ import Testing
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return SegmentV3.assemble(
             segment: payload(from: segment),
-            capitalExpenditures: capitalExpenditures, noncurrentAssetAdditions: noncurrent,
-            overview: overview, overviewTotal: nil,
             external: external, externalSalesBasis: externalResolution?.salesBasis,
             edinetCode: edinetCode, memberPrefixes: memberPrefixes,
             labelsByTag: labels)
@@ -160,58 +152,30 @@ import Testing
         #expect(difference?.profit == nil, "\(dump)")
     }
 
-    /// トヨタ: 自動車の設備投資は tagged 円。丸め幅の差額は差額行に出さない。
-    // source: code=7203 fy_end=2026-03-31 doc_id=S100Y8NY page=146 field=segment.capital_expenditures
-    @Test func toyotaKeepsRawYenAndOmitsRoundingDifference() async throws {
+    /// トヨタ: 自動車のセグメントキーを持ち、丸め幅の差額は差額行に出さない。
+    /// 設備投資セルの期待値は 2026-12 にセグメント別の設備投資を廃止したため削除した。
+    // source: code=7203 fy_end=2026-03-31 doc_id=S100Y8NY page=146 field=segment.capital_expenditures（期待値の削除）
+    @Test func toyotaOmitsRoundingDifference() async throws {
         guard await Self.ensureAvailable("S100Y8NY") else { return }
         let assembled = try #require(Self.assemble("S100Y8NY"))
         let automotive = try #require(
             assembled.rows.first { $0.labelRaw == "AutomotiveReportableSegmentMember" })
-        #expect(automotive.capitalExpenditures?.value == 2_453_641_000_000)
-        // source: code=7203 fy_end=2026-03-31 doc_id=S100Y8NY page=146 field=segment_assets（期待値を削除。2026-12 にセグメント資産を廃止したため。設備投資の期待値は不変）
         #expect(automotive.segmentKey?.contains(":ext:AutomotiveReportableSegmentMember") == true
             || automotive.segmentKey?.contains(":std:AutomotiveReportableSegmentMember") == true)
-        #expect(automotive.externalSales?.decimals != nil || automotive.capitalExpenditures?.decimals != nil)
         #expect(assembled.salesBasis == segmentSalesBasisExternal)
-        if let difference = assembled.rows.first(where: { $0.rowKind == breakdownRowKindDifference }) {
-            for (key, cell) in [
-                (segmentCellExternalSales, difference.externalSales),
-                (segmentCellCapitalExpenditures, difference.capitalExpenditures),
-            ] {
-                guard let cell else { continue }
-                let additive = assembled.rows
-                    .filter { $0.rowKind == "segment" || $0.rowKind == "reconciling" }
-                    .compactMap { row -> (Double, Int?)? in
-                        switch key {
-                        case segmentCellExternalSales:
-                            return row.externalSales.map { ($0.value, $0.decimals) }
-                        case segmentCellCapitalExpenditures:
-                            return row.capitalExpenditures.map { ($0.value, $0.decimals) }
-                        default:
-                            return nil
-                        }
-                    }
-                #expect(
-                    isSegmentRoundingGap(
-                        gap: cell.value, decimals: cell.decimals ?? additive.compactMap(\.1).min(),
-                        summedRowCount: additive.count) == false)
-                _ = key
-            }
+        let additive = assembled.rows
+            .filter { $0.rowKind == "segment" || $0.rowKind == "reconciling" }
+            .compactMap { row -> (Double, Int?)? in row.externalSales.map { ($0.value, $0.decimals) } }
+        if let difference = assembled.rows.first(where: { $0.rowKind == breakdownRowKindDifference }),
+            let cell = difference.externalSales
+        {
+            #expect(
+                isSegmentRoundingGap(
+                    gap: cell.value, decimals: cell.decimals ?? additive.compactMap(\.1).min(),
+                    summedRowCount: additive.count) == false)
         }
         if let gaps = assembled.roundingGaps {
-            for (key, gap) in gaps {
-                let additive = assembled.rows
-                    .filter { $0.rowKind == "segment" || $0.rowKind == "reconciling" }
-                    .compactMap { row -> (Double, Int?)? in
-                        switch key {
-                        case segmentCellExternalSales:
-                            return row.externalSales.map { ($0.value, $0.decimals) }
-                        case segmentCellCapitalExpenditures:
-                            return row.capitalExpenditures.map { ($0.value, $0.decimals) }
-                        default:
-                            return nil
-                        }
-                    }
+            for (key, gap) in gaps where key == segmentCellExternalSales {
                 #expect(
                     isSegmentRoundingGap(
                         gap: gap, decimals: additive.compactMap(\.1).min(),
@@ -224,8 +188,7 @@ import Testing
         #expect(rows.first?["amount"] == nil)
         let autoJSON = try #require(
             rows.first { $0["label_raw"] as? String == "AutomotiveReportableSegmentMember" })
-        let ce = try #require(autoJSON[segmentCellCapitalExpenditures] as? [String: Any])
-        #expect((ce["value"] as? NSNumber)?.int64Value == 2_453_641_000_000)
+        #expect(autoJSON["capital_expenditures"] == nil)
     }
 
     /// 銀行（sales_basis=bank）: セグメント表の業務粗利益を external_sales のセルに載せる。

@@ -123,6 +123,14 @@ branch g-nonote
 sed -i 's/"value":1/"value":2/' smoke/smoke_expected/1111_2025-03-31.json && manifest
 git add -A && git commit -qm "golden: fix A"
 expect 1 "golden: change without source note fails" $G
+branch g-delonly
+sed -i '/^@Suite/d' SwiftTests/BlueTickerTests/XGoldenTests.swift
+git add -A && git commit -qm "golden test: drop retired expectation"
+expect 0 "golden: deleting lines only (no additions) passes without a note" $G
+branch g-delmod
+sed -i 's/^@Suite struct XGoldenTests {}$/@Suite struct XGoldenTests { @Test func b() {} }/' SwiftTests/BlueTickerTests/XGoldenTests.swift
+git add -A && git commit -qm "golden test: change expectation"
+expect 1 "golden: changing a line without a note still fails" $G
 branch g-partial
 sed -i 's/"value":1/"value":2/' smoke/smoke_expected/1111_2025-03-31.json && manifest
 git add -A && git commit -qm "golden" -m "source: code=1111 doc_id=S100ABCD page=4"

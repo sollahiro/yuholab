@@ -22,25 +22,6 @@ enum CashFlowExtractor {
     }
 }
 
-struct CapexResult {
-    var current: Double?
-    var method: String
-    var tag: String?
-}
-
-/// 設備投資額（設備投資等の概要の総額）。CF の取得支出は使わない。
-/// 概要の XBRL タグが無いときは null（本文のみの書類は ingest が格納済み capex 軸の総額で置き換える）。
-enum CapexExtractor {
-
-    static func extract(fieldSet: FieldSet, accountingStandard: String) -> CapexResult {
-        let overview = resolveItem(fieldSet, tags: Xbrl.capexOverviewTags)
-        if let v = overview.current {
-            return CapexResult(current: v, method: "overview", tag: overview.tag)
-        }
-        return CapexResult(current: nil, method: "not_found", tag: nil)
-    }
-}
-
 struct ShareBuybackResult {
     var current: Double?
     var method: String
