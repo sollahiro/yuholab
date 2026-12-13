@@ -18,7 +18,7 @@ public enum FinancialsComputeResult: Sendable {
 
 /// Neon `company_financials.cache_version`。財務計算ロジックまたは本契約の意味変更時のみバンプ。
 /// `blueTickerVersion` とは独立。経緯は Git。
-public let companyFinancialsCacheVersion = "fin-v25"
+public let companyFinancialsCacheVersion = "fin-v26"
 
 /// financials read（REST）が 200 を返す最低計算バージョン番号（`fin-vN` の N）。
 /// **明示指定**であり、「現行から 2 つ前」のような機械オフセットではない。人手で上げる。
@@ -98,7 +98,8 @@ public func isCurrentFinancialsAssemblyFingerprint(_ stored: String?) -> Bool {
 // | eps | notes `per_share_information`（tag=eps） | StatementNotesResolver.financialsCanonicalEps | done |
 // | bps | notes `per_share_information`（tag=bps） | StatementNotesResolver.financialsCanonicalBps | done |
 // | issued_shares | notes `issued_shares_and_capital`（as_of_period_end） | StatementNotesResolver.financialsCanonicalIssuedShares | done |
-// | capex | 設備投資の総額 = breakdown overview XBRL タグのみ（CF の取得支出は使わず、取れなければ null）。概要が本文のみ（`capex_prose`）の書類は ingest が格納済み capex 軸の分母で置換 | BreakdownFinancialsResolver.financialsCanonicalCapex / applyingBreakdownCapexProseOverview | done |
+// | capex | statement CF 本表の固定資産の取得による支出（支出を正）。投資CFの有形固定資産・無形固定資産（合算行・ソフトウェアを含む）・投資不動産・探鉱・評価資産と開発・生産資産の取得 ＋ 賃貸・レンタル・リース用資産の取得（投資CF・営業CFとも）。長期前払費用・使用権資産・除却による支出・リース債権／リース投資資産は含めない。行が無ければ null（設備投資等の概要の総額は 2026-12 に廃止） | CapexDepreciationResolver.capex | done |
+// | depreciation | statement CF 本表の営業CFの減価償却費（標準タグ `DepreciationAndAmortizationOpeCF(IFRS)`、無ければ「減価償却」で始まる行）。無形固定資産・ソフトウェア・賃貸資産・リース車両等の償却を別行で開示する会社は足す（のれん・長期前払費用・顧客関連資産・コンテンツ等は足さない）。IFRS は使用権資産の減価償却を含む。行が無ければ null | CapexDepreciationResolver.depreciation | done |
 // | dividend_ss | statement SS 行（US-GAAP も HTML SS 合計列。減少額は負 → キャッシュアウト正） | StatementFinancialsResolver（#5c） | done |
 // | employees | breakdown `employees` 分母 | BreakdownFinancialsResolver.financialsCanonicalEmployees | done |
 // | rd | breakdown `research_and_development` 分母 | BreakdownFinancialsResolver.financialsCanonicalRd | done |
@@ -168,6 +169,7 @@ struct FinancialsYear: Codable, Sendable {
     var cfi: Double?
     var cfc: Double?
     var capex: Double?
+    var depreciation: Double?
     var buyback: Double?
     var rd: Double?
     var cfTreasuryStock: Double?
@@ -252,6 +254,7 @@ struct FinancialsYear: Codable, Sendable {
         case cfi
         case cfc
         case capex
+        case depreciation
         case buyback
         case rd
         case cfTreasuryStock = "cf_treasury_stock"
@@ -334,6 +337,7 @@ struct FinancialsYear: Codable, Sendable {
             case .cfi: try container.encode(cfi, forKey: key)
             case .cfc: try container.encode(cfc, forKey: key)
             case .capex: try container.encode(capex, forKey: key)
+            case .depreciation: try container.encode(depreciation, forKey: key)
             case .buyback: try container.encode(buyback, forKey: key)
             case .rd: try container.encode(rd, forKey: key)
             case .cfTreasuryStock: try container.encode(cfTreasuryStock, forKey: key)
@@ -423,6 +427,7 @@ extension FinancialsYear {
         cfi = raw.cfi
         cfc = calc.cfc
         capex = raw.capex
+        depreciation = raw.depreciation
         buyback = raw.buyback
         rd = raw.rd
         cfTreasuryStock = calc.cfTreasuryStock
@@ -471,6 +476,7 @@ extension FinancialsYear {
         raw.cfo = cfo
         raw.cfi = cfi
         raw.capex = capex
+        raw.depreciation = depreciation
         raw.buyback = buyback
         raw.rd = rd
         raw.eps = eps
@@ -632,7 +638,7 @@ let financialsUnits: [String: AmountUnit.Code] = {
         "interest_bearing_debt", "interest_expense", "total_assets", "current_assets",
         "non_current_assets", "ppe_total", "current_liabilities", "non_current_liabilities",
         "net_assets", "accounts_receivable", "inventory", "accounts_payable", "working_capital",
-        "cash_equivalents", "net_cash", "cfo", "cfi", "cfc", "capex", "buyback", "rd",
+        "cash_equivalents", "net_cash", "cfo", "cfi", "cfc", "capex", "depreciation", "buyback", "rd",
         "cf_treasury_stock", "dividend_ss", "dividend_paid_cf",
         "cff", "cf_debt_change", "cf_dividends_parent", "cf_buyback", "cf_other_financing",
         "cf_fx_effect", "cf_cash_change", "cf_other_cash_change",

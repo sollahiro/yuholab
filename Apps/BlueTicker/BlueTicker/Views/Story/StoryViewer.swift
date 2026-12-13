@@ -591,9 +591,12 @@ private struct StoryCardContent: View {
             case .efficiency:
                 ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
                 YearValueTable(years: years, rows: rows.efficiency(ratioName: ratioName))
-            case .epsRoe:
-                EpsRoeSection(code: company.code, years: years, currency: currency)
-                YearValueTable(years: years, rows: rows.epsRoe)
+            case .epsNetProfit:
+                EpsNetProfitSection(code: company.code, years: years, currency: currency)
+                YearValueTable(years: years, rows: rows.epsNetProfit)
+            case .capexDepreciation:
+                CapexDepreciationSection(years: years, currency: currency)
+                YearValueTable(years: years, rows: rows.capexDepreciation)
             case .cashAllocation:
                 CashAllocationSection(years: years, currency: currency)
                 YearValueTable(years: years, rows: rows.cashAllocation)

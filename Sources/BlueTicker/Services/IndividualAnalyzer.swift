@@ -162,10 +162,9 @@ struct IndividualAnalyzer {
         raw.parentEquity = statementMain?.parentEquity.map { $0 / millionYen }
         raw.cfo = statementMain?.cfo.map { $0 / millionYen }
         raw.cfi = statementMain?.cfi.map { $0 / millionYen }
-        // 設備投資: 設備投資等の概要の総額。CF の取得支出は使わず、タグが無ければ nil
-        raw.capex = BreakdownFinancialsResolver.financialsCanonicalCapex(
-            xbrlDir: xbrlDir, accountingStandard: accountingStandard
-        ).value.map { $0 / millionYen }
+        // 設備投資と減価償却費: CF 本表の行（`CapexDepreciationResolver`）。行が無ければ nil
+        raw.capex = statementMain?.capex.map { $0 / millionYen }
+        raw.depreciation = statementMain?.depreciation.map { $0 / millionYen }
         raw.rd = BreakdownFinancialsResolver.financialsCanonicalRd(xbrlDir: xbrlDir)
             .map { $0 / millionYen }
         raw.buyback = statementMain?.buyback.map { $0 / millionYen }
