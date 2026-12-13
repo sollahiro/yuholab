@@ -158,7 +158,9 @@ public enum Api {
     /// v5（2026-10-28）: waterfall から ROE・ROIC の前年差の要因分解（`roe_delta` / `roe_*_effect` /
     /// `roic_delta` / `roic_*_effect`）を外した。ROE のデュポン3要素（`net_margin` / `asset_turnover` /
     /// `financial_leverage`）は残す。
-    static let financialsSchemaVersion = 5
+    /// v6（2026-12-13）: `capex` を設備投資等の概要の総額から CF 本表の固定資産の取得による支出へ替え、
+    /// `depreciation`（CF 本表の減価償却費）を足した。
+    static let financialsSchemaVersion = 6
 
     /// 書類同期で DB へ取り込む書類種別（日次書類の全件 → DB。seed 種別に絞る）。
     /// 有報・半期・四半期＋訂正有報のみ。訂正四半期(150)・訂正半期(170) は意図的に含めない

@@ -1,0 +1,171 @@
+// financials の `capex`（設備投資）と `depreciation`（減価償却費）。正本は statement の CF 本表行。
+//
+// 設備投資 = 投資CFの固定資産の取得による支出（有形固定資産・無形固定資産・両者の合算行・投資不動産・
+// 石油ガスの探鉱・評価資産と開発・生産資産）＋ 賃貸・レンタル・リース用資産の取得（投資CF・営業CFのどちらに
+// 載っていても足す。貸すために買って自社の固定資産として持つものは設備投資）。
+// 長期前払費用・使用権資産・会員権・除却による支出・リース債権／リース投資資産（ファイナンス・リース）は含めない。
+// 減価償却費 = 営業CFの減価償却費行（標準タグ、無ければ「減価償却」で始まる行）に、
+// 無形固定資産・ソフトウェア・賃貸資産・リース車両などの償却を別行で開示する会社はその行を足す。のれん・長期前払費用・
+// 顧客関連資産・使用権資産だけの行・コンテンツ等の償却は足さない。
+// 値は円。設備投資は支出を正にする（CF の符号を反転）。行が無ければ nil（0 で埋めない）。
+
+import Foundation
+
+enum CapexDepreciationResolver {
+
+    // MARK: - 設備投資
+
+    /// 投資CFの固定資産取得の標準タグ（日本基準・IFRS）。ラベルによらず含める。
+    static let investingCapexTags: Set<String> = [
+        "PurchaseOfPropertyPlantAndEquipmentInvCF",
+        "PurchaseOfIntangibleAssetsInvCF",
+        "PurchaseOfPropertyPlantAndEquipmentAndIntangibleAssetsInvCF",
+        "PurchaseOfNoncurrentAssetsInvCF",
+        "PurchaseOfSoftwareInvCF",
+        "PaymentsForInvestmentsInRealEstatesInvCF",
+        "PurchaseOfPropertyPlantAndEquipmentInvCFIFRS",
+        "PurchaseOfIntangibleAssetsInvCFIFRS",
+        "PurchaseOfPropertyPlantAndEquipmentAndIntangibleAssetsInvCFIFRS",
+        "PurchaseOfNonCurrentAssetsInvCFIFRS",
+        "PurchaseOfInvestmentPropertyInvCFIFRS",
+    ]
+
+    /// 営業CFの賃貸・レンタル資産の取得の標準タグ。
+    static let operatingRentalAssetTags: Set<String> = [
+        "PurchaseOfLeasedAssetsOpeCFLEA",
+        "PurchaseOfAssetsForRentOpeCF",
+        "PurchaseOfRentalAssetsOpeCF",
+    ]
+
+    private static let capexAssetWords = [
+        "有形固定資産", "無形固定資産", "無形資産", "固定資産", "ソフトウェア", "ソフトウエア",
+        "投資不動産", "探鉱・評価資産", "開発・生産資産",
+    ]
+    private static let acquisitionWords = ["取得", "購入"]
+    private static let capexExcludedWords = [
+        "売却", "除却", "除去", "処分", "解体", "撤去", "廃却", "手付", "補助金", "収入",
+        "長期前払", "繰延", "会員権", "暗号", "使用権", "その他の固定資産", "投資その他", "投資等",
+        "有価証券", "金融", "子会社", "関係会社", "持分", "賃貸", "リース", "レンタル", "貸与",
+    ]
+    private static let rentalWords = ["賃貸", "レンタル", "貸与", "リース"]
+    private static let rentalAssetWords = ["資産", "機器", "端末", "車両", "機械", "不動産", "設備"]
+    private static let rentalExcludedWords = ["割賦", "利息", "解約", "売却", "除却", "原価"]
+    /// 投資CFの賃貸・リース資産の取得から外す語。リース債権・リース投資資産はファイナンス・リースの貸付で、
+    /// 固定資産の取得ではない。
+    private static let investingRentalExcludedWords = rentalExcludedWords + [
+        "債権", "投資資産", "ファイナンス", "使用権", "貸付", "回収", "収入", "手付", "前払",
+    ]
+
+    /// 設備投資（円、支出を正）。対象行が無ければ nil。
+    static func capex(cashFlow: [StatementLineItem]) -> Double? {
+        let rows = cashFlow.filter(isCapexLine)
+        guard !rows.isEmpty else { return nil }
+        return -rows.reduce(0) { $0 + $1.value }
+    }
+
+    static func isCapexLine(_ item: StatementLineItem) -> Bool {
+        guard !item.isTotal else { return false }
+        let label = stripBracketed(normalizedLabel(item.label), when: { _ in true })
+        if item.section == .investing {
+            if investingCapexTags.contains(item.tag) { return true }
+            if containsAny(label, capexAssetWords)
+                && containsAny(label, acquisitionWords)
+                && !containsAny(label, capexExcludedWords) { return true }
+            return containsAny(label, rentalWords)
+                && containsAny(label, rentalAssetWords)
+                && containsAny(label, acquisitionWords)
+                && !containsAny(label, investingRentalExcludedWords)
+        }
+        if item.section == .operating {
+            if operatingRentalAssetTags.contains(item.tag) { return true }
+            return containsAny(label, rentalWords)
+                && containsAny(label, rentalAssetWords)
+                && containsAny(label, acquisitionWords)
+                && !containsAny(label, rentalExcludedWords)
+        }
+        return false
+    }
+
+    // MARK: - 減価償却費
+
+    static let depreciationTags: Set<String> = [
+        "DepreciationAndAmortizationOpeCF",
+        "DepreciationAndAmortizationOpeCFIFRS",
+    ]
+
+    private static let extraAmortizationWords = [
+        "無形", "ソフトウ", "有形", "レンタル", "賃貸", "社用資産", "営業資産",
+    ]
+    private static let depreciationExcludedWords = [
+        "のれん", "前払", "繰延", "敷金", "保証金", "顧客", "技術", "商標", "特許", "契約関連",
+        "識別可能", "使用権", "売却原価", "核燃料", "原子力", "コンテンツ", "株式報酬", "未認識",
+        "貸付", "出資", "借地", "営業権", "サービス資産", "新株予約権", "特別損失",
+        "戻入", "除売却", "減損額",
+    ]
+
+    /// 減価償却費（円、正）。営業CFに減価償却費の行が無ければ nil。
+    static func depreciation(cashFlow: [StatementLineItem]) -> Double? {
+        let operating = cashFlow
+            .filter { $0.section == .operating && !$0.isTotal }
+            .sorted { ($0.order ?? Int.max) < ($1.order ?? Int.max) }
+        func label(_ item: StatementLineItem) -> String {
+            // 「減価償却費（リース車両除く）」のような除外注記だけ外す。
+            stripBracketed(normalizedLabel(item.label), when: { $0.contains("除") })
+        }
+        guard let mainIndex = operating.firstIndex(where: {
+            depreciationTags.contains($0.tag) || label($0).hasPrefix("減価償却")
+        }) else { return nil }
+        var total = operating[mainIndex].value
+        for (index, item) in operating.enumerated() where index != mainIndex {
+            let text = label(item)
+            let isAmortization = text.contains("減価償却")
+                || (text.contains("償却") && containsAny(text, extraAmortizationWords))
+            guard isAmortization, !containsAny(text, depreciationExcludedWords) else { continue }
+            total += item.value
+        }
+        return total
+    }
+
+    // MARK: - ラベル
+
+    private static func normalizedLabel(_ label: String?) -> String {
+        USGAAPHtml.stripSectionPrefix(label ?? "")
+    }
+
+    private static func containsAny(_ text: String, _ words: [String]) -> Bool {
+        words.contains { text.contains($0) }
+    }
+
+    private static let bracketPairs: [(Character, Character)] = [
+        ("（", "）"), ("(", ")"), ("＜", "＞"), ("<", ">"),
+    ]
+
+    /// 括弧書き（全角・半角の丸括弧と山括弧）のうち `when` が真の部分を外す。入れ子は外側ごと外す。
+    static func stripBracketed(_ text: String, when shouldStrip: (String) -> Bool) -> String {
+        var output = ""
+        var stack: [(close: Character, start: String.Index)] = []
+        var index = text.startIndex
+        var pending: [(range: Range<String.Index>, inner: String)] = []
+        while index < text.endIndex {
+            let ch = text[index]
+            if let pair = bracketPairs.first(where: { $0.0 == ch }) {
+                stack.append((pair.1, index))
+            } else if let top = stack.last, ch == top.close {
+                stack.removeLast()
+                if stack.isEmpty {
+                    let range = top.start..<text.index(after: index)
+                    let inner = String(text[text.index(after: top.start)..<index])
+                    pending.append((range, inner))
+                }
+            }
+            index = text.index(after: index)
+        }
+        var cursor = text.startIndex
+        for item in pending where shouldStrip(item.inner) {
+            output += text[cursor..<item.range.lowerBound]
+            cursor = item.range.upperBound
+        }
+        output += text[cursor...]
+        return output.trimmingCharacters(in: .whitespaces)
+    }
+}

@@ -190,15 +190,9 @@ public func runFactsIngestCommand(
                     overrideForce.codes),
                 logger: app.logger
             ) { code in
-                let computed = await context.computeFinancials(
-                    code: code, years: financialsIngestYears)
-                let edinet = await context.edinetCode(forListedCode: code) ?? ""
-                let matched = activeOverrides.filter {
-                    $0.edinetCode == edinet && $0.item == .capex
-                }
-                let withStored = await applyingStoredCapexProseOverview(
-                    to: computed, code: code, db: app.db)
-                return applyingManualCapexOverrides(to: withStored, overrides: matched)
+                // capex は CF 本表の取得支出（`CapexDepreciationResolver`）。設備投資等の概要の総額
+                // （本文由来の格納値・手動 capex 上書き）は基準が違うので載せない。
+                await context.computeFinancials(code: code, years: financialsIngestYears)
             }
             let coverage = try? await withDbRetry(logger: app.logger, context: "company_financials 集計") {
                 try await countServableCompanyFinancials(db: app.db)
