@@ -39,7 +39,8 @@ enum StoryCardKind: Int, CaseIterable, Identifiable {
     case segment
     case region
     case efficiency
-    case epsRoe
+    case epsNetProfit
+    case capexDepreciation
     case cashAllocation
     case productivity
     case shareholders
@@ -53,7 +54,8 @@ enum StoryCardKind: Int, CaseIterable, Identifiable {
         case .segment: "セグメント別売上高"
         case .region: "地域別売上高"
         case .efficiency: "資本効率"
-        case .epsRoe: "EPSとROE"
+        case .epsNetProfit: "EPSと純利益"
+        case .capexDepreciation: "設備投資と減価償却"
         case .cashAllocation: "財務の健全性"
         case .productivity: "従業員数"
         case .shareholders: "株主構成"
