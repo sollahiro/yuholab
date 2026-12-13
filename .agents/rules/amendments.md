@@ -8,6 +8,7 @@
 - `--doc-ids` は指定原本 120 を cache_version / needs_review に関係なく再計算する。艦隊の skip は変えない。
 - **TextBlock**: 訂正に同じ要素があればその本文で置き換える。無ければ原本。HTML 見出し抽出（filing-sections の honbun、US-GAAP 0105010 本表）は原本 HTML を読む。
 - 財務 high-water に 130 を含める（再計算トリガ）。読む ZIP は原本＋ overlay。
+- 財務 high-water が動いても、格納行の high-water より後に出たのが有報(120) だけで、`fin-vN`・組立指紋・年数が現行なら、新しい有報の年度だけを解いて格納行に足す（古い年度は解き直さず、Jev も呼ばない。窓から外れた年の前年差は全組立と同じく null）。格納行の high-water より後に 130 が出た会社、窓が格納行の書類＋それより新しい有報にならない会社は全組立（`planNewFinancialsYears`）。
 - 150 / 170 は対象外。専用キューや自動統合経路は作らない。
 - 対象会社-FY の再 ingest は `--doc-ids <原本120>`（`--codes` と併用可）。保持窓外でも指定 doc は残し、他 FY は purge しない。
 - ingest の訂正引き当ては in-flight の原本 `doc_id`（keep / `--doc-ids`）または証券コード（`--codes` / 会社単位ステージ）に限定し、その `edinet_code` の 130 だけ読む。全件 120/130 は読まない。回帰の直前値も当該原本パッケージの in-memory 状態だけ。
