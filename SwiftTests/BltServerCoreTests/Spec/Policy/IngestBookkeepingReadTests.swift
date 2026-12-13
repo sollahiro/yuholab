@@ -55,7 +55,7 @@ private func seedDocument(
 }
 
 private func packIssuer(_ row: IssuerHighWater) -> String {
-    "\(row.secCode ?? "")|\(row.edinetCode)|\(row.highWater ?? "")|\(row.newestAnnual ?? "")"
+    "\(row.secCode ?? "")|\(row.edinetCode)|\(row.highWater ?? "")|\(row.newestAnnual ?? "")|\(row.amendmentHighWater ?? "")"
 }
 
 @Suite struct IngestBookkeepingReadTests {
@@ -118,6 +118,9 @@ private func packIssuer(_ row: IssuerHighWater) -> String {
             let toyota = try #require(got.first { $0.edinetCode == "E00001" })
             #expect(toyota.highWater == "2025-09-18 15:00")
             #expect(toyota.newestAnnual == "2025-03-31|A120")
+            #expect(toyota.amendmentHighWater == "2025-09-18 15:00")
+            let sony = try #require(got.first { $0.edinetCode == "E00002" })
+            #expect(sony.amendmentHighWater == nil)
         }
     }
 

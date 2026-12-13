@@ -11,8 +11,11 @@ import SQLKit
 /// 発行体（sec_code × edinet_code の組）単位の集約行。`highWater` は
 /// `docTypes` ∩ 会社開示府令(010) の doc だけの `MAX(submit_date_time)`（無ければ nil）。
 /// `newestAnnual` は会社開示府令の有報(120) のうち period_end 最大の 1 件（`period_end|doc_id`、無ければ nil）。
+/// `amendmentHighWater` は会社開示府令の訂正有報(130) の `MAX(submit_date_time)`（無ければ nil）。
+/// 財務取り込みが、格納行の high-water より後に訂正有報が出たか（＝全組立が要るか）を見るのに使う。
 typealias IssuerHighWater = (
-    secCode: String?, edinetCode: String, highWater: String?, newestAnnual: String?
+    secCode: String?, edinetCode: String, highWater: String?, newestAnnual: String?,
+    amendmentHighWater: String?
 )
 
 /// 書類一覧の分類に使う列。テストのオラクルが DB 全表 `.all()` せずに同じ畳み込みを踏むため。
@@ -73,7 +76,9 @@ func foldIssuerHighWaterRows(
     for doc in documents {
         let key = "\(doc.secCode ?? "")\u{1F}\(doc.edinetCode)"
         var row = byIssuer[key]
-            ?? (secCode: doc.secCode, edinetCode: doc.edinetCode, highWater: nil, newestAnnual: nil)
+            ?? (
+                secCode: doc.secCode, edinetCode: doc.edinetCode, highWater: nil, newestAnnual: nil,
+                amendmentHighWater: nil)
         if byIssuer[key] == nil { order.append(key) }
         if let docType = doc.docTypeCode, docTypes.contains(docType),
             Api.isCompanyDisclosureOrdinance(doc.ordinanceCode),
@@ -87,6 +92,12 @@ func foldIssuerHighWaterRows(
         {
             let candidate = "\(periodEnd.prefix(10))|\(docID)"
             if candidate > (row.newestAnnual ?? "") { row.newestAnnual = candidate }
+        }
+        if doc.docTypeCode == Api.docTypeAmendment,
+            Api.isCompanyDisclosureOrdinance(doc.ordinanceCode),
+            doc.submitDateTime > (row.amendmentHighWater ?? "")
+        {
+            row.amendmentHighWater = doc.submitDateTime
         }
         byIssuer[key] = row
     }
@@ -106,7 +117,10 @@ func issuerHighWaterRows(
             MAX(CASE WHEN \(ident: "doc_type_code") = \(bind: Api.docTypeAnnualReport)
                     AND \(ident: "ordinance_code") = \(bind: Api.ordinanceCompanyDisclosure)
                     AND \(ident: "period_end") IS NOT NULL AND \(ident: "period_end") <> ''
-                THEN SUBSTR(\(ident: "period_end"), 1, 10) || '|' || \(ident: "doc_id") END) AS newest_annual
+                THEN SUBSTR(\(ident: "period_end"), 1, 10) || '|' || \(ident: "doc_id") END) AS newest_annual,
+            MAX(CASE WHEN \(ident: "doc_type_code") = \(bind: Api.docTypeAmendment)
+                    AND \(ident: "ordinance_code") = \(bind: Api.ordinanceCompanyDisclosure)
+                THEN \(ident: "submit_date_time") END) AS amendment_high_water
         FROM \(ident: EdinetDocument.schema)
         GROUP BY \(ident: "sec_code"), \(ident: "edinet_code")
         ORDER BY \(ident: "edinet_code"), \(ident: "sec_code")
@@ -116,7 +130,8 @@ func issuerHighWaterRows(
             try row.decode(column: "sec_code", as: String?.self),
             try row.decode(column: "edinet_code", as: String.self),
             try row.decode(column: "high_water", as: String?.self),
-            try row.decode(column: "newest_annual", as: String?.self)
+            try row.decode(column: "newest_annual", as: String?.self),
+            try row.decode(column: "amendment_high_water", as: String?.self)
         )
     }
 }

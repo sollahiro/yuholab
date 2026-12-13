@@ -1328,3 +1328,249 @@ private final class LogCapture: LogHandler, @unchecked Sendable {
         }
     }
 }
+
+// MARK: - 新しい有報の年度だけを足す組立
+
+/// フェイク計算器の呼び出し回数（@Sendable クロージャから数える）。
+private final class CallCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _full = 0
+    private var _append = 0
+    var full: Int { lock.withLock { _full } }
+    var append: Int { lock.withLock { _append } }
+    func addFull() { lock.withLock { _full += 1 } }
+    func addAppend() { lock.withLock { _append += 1 } }
+}
+
+/// 5 年度（2025..2021）・現行版の格納行を作る。
+private func seedCurrentRow(code: String, highWater: String, db: Database) async throws {
+    let pre = CompanyFinancials()
+    pre.id = code
+    pre.response = try makeResponse(code: code, years: 5)
+    pre.cacheVersion = companyFinancialsCacheVersion
+    pre.requestedYears = 5
+    pre.highWater = highWater
+    pre.assemblyFingerprint = financialsAssemblyFingerprint()
+    try await pre.create(on: db)
+}
+
+@Suite struct FinancialsIngestNewYearsTests {
+    @Test func newAnnualReportAppendsOnlyTheNewYear() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "S1", secCode: "72030", submitDateTime: "2025-06-20 09:00", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedCurrentRow(code: "7203", highWater: "2025-06-20 09:00", db: app.db)
+            try await seedDocument(
+                "S2", secCode: "72030", submitDateTime: "2026-06-19 15:00", periodEnd: "2026-03-31",
+                db: app.db)
+
+            let calls = CallCounter()
+            let summary = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil,
+                appendNewYears: { code, stored, _ in
+                    calls.addAppend()
+                    // 格納行が渡ること（最新は 2025）
+                    #expect(stored.newestFiscalYearEnd?.fyEnd == "2025-03-31")
+                    return (try? makeResponse(code: code, years: 5, newestYear: 2026))
+                        .map(FinancialsNewYearsResult.appended)
+                        ?? .needsFullRebuild(reason: "test")
+                }
+            ) { code in
+                calls.addFull()
+                return fakeSuccess(code: code, years: 5, newestYear: 2026)
+            }
+
+            #expect(calls.append == 1)
+            #expect(calls.full == 0)
+            #expect(summary.attempted == 1)
+            #expect(summary.stored == 1)
+            #expect(summary.appendedNewYears == 1)
+            let row = try #require(try await CompanyFinancials.find("7203", on: app.db))
+            #expect(row.highWater == "2026-06-19 15:00")
+            #expect(row.response.newestFiscalYearEnd?.fyEnd == "2026-03-31")
+        }
+    }
+
+    @Test func correctionAfterStoredHighWaterRebuildsAllYears() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "S1", secCode: "72030", submitDateTime: "2025-06-20 09:00", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedCurrentRow(code: "7203", highWater: "2025-06-20 09:00", db: app.db)
+            // 過去年度の訂正有報と、新しい有報の両方が出た
+            try await seedDocument(
+                "C1", secCode: "72030", docTypeCode: "130", submitDateTime: "2025-09-18 15:00",
+                db: app.db)
+            try await seedDocument(
+                "S2", secCode: "72030", submitDateTime: "2026-06-19 15:00", periodEnd: "2026-03-31",
+                db: app.db)
+
+            let calls = CallCounter()
+            let summary = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil,
+                appendNewYears: { _, _, _ in
+                    calls.addAppend()
+                    return .needsFullRebuild(reason: "test")
+                }
+            ) { code in
+                calls.addFull()
+                return fakeSuccess(code: code, years: 5, newestYear: 2026)
+            }
+
+            #expect(calls.append == 0)
+            #expect(calls.full == 1)
+            #expect(summary.appendedNewYears == 0)
+            #expect(summary.stored == 1)
+        }
+    }
+
+    @Test func correctionAlreadyCoveredByStoredHighWaterStillAppends() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "S1", secCode: "72030", submitDateTime: "2025-06-20 09:00", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedDocument(
+                "C1", secCode: "72030", docTypeCode: "130", submitDateTime: "2025-09-18 15:00",
+                db: app.db)
+            // 訂正有報は前回の全組立で読み済み（high-water に入っている）
+            try await seedCurrentRow(code: "7203", highWater: "2025-09-18 15:00", db: app.db)
+            try await seedDocument(
+                "S2", secCode: "72030", submitDateTime: "2026-06-19 15:00", periodEnd: "2026-03-31",
+                db: app.db)
+
+            let calls = CallCounter()
+            _ = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil,
+                appendNewYears: { code, _, _ in
+                    calls.addAppend()
+                    return (try? makeResponse(code: code, years: 5, newestYear: 2026))
+                        .map(FinancialsNewYearsResult.appended)
+                        ?? .needsFullRebuild(reason: "test")
+                }
+            ) { code in
+                calls.addFull()
+                return fakeSuccess(code: code, years: 5, newestYear: 2026)
+            }
+
+            #expect(calls.append == 1)
+            #expect(calls.full == 0)
+        }
+    }
+
+    @Test func fallsBackToFullRebuildWhenAppendDeclines() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "S1", secCode: "72030", submitDateTime: "2025-06-20 09:00", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedCurrentRow(code: "7203", highWater: "2025-06-20 09:00", db: app.db)
+            try await seedDocument(
+                "S2", secCode: "72030", submitDateTime: "2026-06-19 15:00", periodEnd: "2026-03-31",
+                db: app.db)
+
+            let calls = CallCounter()
+            let summary = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil,
+                appendNewYears: { _, _, _ in
+                    calls.addAppend()
+                    return .needsFullRebuild(reason: "unstored_document_not_newest")
+                }
+            ) { code in
+                calls.addFull()
+                return fakeSuccess(code: code, years: 5, newestYear: 2026)
+            }
+
+            #expect(calls.append == 1)
+            #expect(calls.full == 1)
+            #expect(summary.appendedNewYears == 0)
+            #expect(summary.stored == 1)
+        }
+    }
+
+    @Test func staleVersionRebuildsAllYearsEvenWithNewAnnualReport() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "S1", secCode: "72030", submitDateTime: "2025-06-20 09:00", periodEnd: "2025-03-31",
+                db: app.db)
+            let pre = CompanyFinancials()
+            pre.id = "7203"
+            pre.response = try makeResponse(code: "7203", years: 5)
+            pre.cacheVersion = "fin-v1"
+            pre.requestedYears = 5
+            pre.highWater = "2025-06-20 09:00"
+            pre.assemblyFingerprint = financialsAssemblyFingerprint()
+            try await pre.create(on: app.db)
+            try await seedDocument(
+                "S2", secCode: "72030", submitDateTime: "2026-06-19 15:00", periodEnd: "2026-03-31",
+                db: app.db)
+
+            let calls = CallCounter()
+            _ = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil,
+                appendNewYears: { _, _, _ in
+                    calls.addAppend()
+                    return .needsFullRebuild(reason: "test")
+                }
+            ) { code in
+                calls.addFull()
+                return fakeSuccess(code: code, years: 5, newestYear: 2026)
+            }
+
+            #expect(calls.append == 0)
+            #expect(calls.full == 1)
+        }
+    }
+
+    @Test func appendedResponseStillPassesShrinkGuard() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "S1", secCode: "72030", submitDateTime: "2025-06-20 09:00", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedCurrentRow(code: "7203", highWater: "2025-06-20 09:00", db: app.db)
+            try await seedDocument(
+                "S2", secCode: "72030", submitDateTime: "2026-06-19 15:00", periodEnd: "2026-03-31",
+                db: app.db)
+
+            // 差分組立が DB の最新有報（2026）を欠いた応答を返したら書かない
+            let summary = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil,
+                appendNewYears: { code, _, _ in
+                    (try? makeResponse(code: code, years: 5, newestYear: 2025))
+                        .map(FinancialsNewYearsResult.appended)
+                        ?? .needsFullRebuild(reason: "test")
+                }
+            ) { code in
+                fakeSuccess(code: code, years: 5, newestYear: 2026)
+            }
+
+            #expect(summary.refused == 1)
+            #expect(summary.stored == 0)
+            let row = try #require(try await CompanyFinancials.find("7203", on: app.db))
+            #expect(row.highWater == "2025-06-20 09:00")
+        }
+    }
+
+    @Test func newAnnualOnlyCandidateRules() {
+        let fp = financialsAssemblyFingerprint()
+        let v = companyFinancialsCacheVersion
+        func check(
+            stored: String? = "2025-06-20 09:00", current: String? = "2026-06-19 15:00",
+            amendment: String? = nil, requested: Int = 6, version: String? = nil,
+            fingerprint: String? = nil
+        ) -> Bool {
+            isNewAnnualOnlyCandidate(
+                storedHighWater: stored, currentHighWater: current, amendmentHighWater: amendment,
+                storedRequestedYears: requested, years: 6, storedCacheVersion: version ?? v,
+                storedAssemblyFingerprint: fingerprint ?? fp)
+        }
+        #expect(check())
+        #expect(check(amendment: "2025-06-20 09:00"))
+        #expect(!check(amendment: "2025-09-18 15:00"))
+        #expect(!check(stored: nil))
+        #expect(!check(current: nil))
+        #expect(!check(current: "2025-06-20 09:00"))
+        #expect(!check(requested: 5))
+        #expect(!check(version: "fin-v1"))
+        #expect(!check(fingerprint: "stale"))
+    }
+}
