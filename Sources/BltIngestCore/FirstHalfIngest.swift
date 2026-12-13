@@ -105,15 +105,19 @@ func groupFirstHalfDocuments(
 
 /// 格納行ごとの上期の状態（年度の fy_end と `h1_doc_id`、`latest_h1.doc_id`）。
 /// Postgres は JSONB から射影し、行全体（`response`）を転送しない。それ以外（テストの SQLite）は
-/// 行を読んで `FinancialsResponse.firstHalfState` で同じ形にする。
-func storedFirstHalfStates(db: Database) async throws -> [String: StoredFirstHalfState] {
+/// 上期の書類がある社（`codes`）の行だけを読んで `FinancialsResponse.firstHalfState` で同じ形にする。
+func storedFirstHalfStates(db: Database, codes: Set<String>) async throws -> [String: StoredFirstHalfState] {
     let sql = try requireSQLDatabase(db)
     guard sql.dialect.name == "postgresql" else {
-        let rows = try await CompanyFinancials.query(on: db).all()
         var states: [String: StoredFirstHalfState] = [:]
-        for row in rows {
-            guard let code = row.id else { continue }
-            states[code] = row.response.firstHalfState
+        let sortedCodes = codes.sorted()
+        for start in stride(from: 0, to: sortedCodes.count, by: 500) {
+            let chunk = Array(sortedCodes[start..<min(start + 500, sortedCodes.count)])
+            let rows = try await CompanyFinancials.query(on: db).filter(\.$id ~~ chunk).all()
+            for row in rows {
+                guard let code = row.id else { continue }
+                states[code] = row.response.firstHalfState
+            }
         }
         return states
     }
@@ -169,7 +173,7 @@ func runFirstHalfIngest(
     let states = try await withDbRetry(
         logger: logger, context: "上期の格納状態", onRetry: { unhealthyRetries += 1 }
     ) {
-        try await storedFirstHalfStates(db: db)
+        try await storedFirstHalfStates(db: db, codes: Set(documents.keys))
     }
 
     var skipped = 0

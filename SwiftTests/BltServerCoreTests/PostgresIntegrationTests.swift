@@ -142,7 +142,7 @@ import Vapor
                 try await storeCompanyFinancials(
                     existing: nil, code: code, years: 6, response: resp, highWater: nil, db: app.db)
             }
-            let projected = try await storedFirstHalfStates(db: app.db)
+            let projected = try await storedFirstHalfStates(db: app.db, codes: ["7201", "1301"])
             #expect(projected["7201"] == rows[0].1.firstHalfState)
             #expect(projected["1301"] == rows[1].1.firstHalfState)
             #expect(projected["7201"]?.latestDocID == "H26")
