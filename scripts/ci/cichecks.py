@@ -441,7 +441,10 @@ def cmd_golden_rules(ns) -> int:
             smoke_changed = True
         if s == "D":
             continue
-        if not (n in notes_in_commits or has_source_note("\n".join(added.get(n, [])))):
+        # 行を消すだけの変更（ファイルごとの削除と同じく、新しい値を入れていない）は出典メモを求めない。
+        # 件数の上限と checksums は下で見る。
+        deletion_only = s == "M" and not added.get(n)
+        if not (deletion_only or n in notes_in_commits or has_source_note("\n".join(added.get(n, [])))):
             failures.append(f"{n}: no source note (code=, fy_end=, doc_id=S100…, page=, field=) next to the change or in a commit message touching it")
         if is_golden_data(n):
             a, d = diff_counts(base, head, o, n)
