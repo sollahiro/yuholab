@@ -87,7 +87,7 @@ struct StoryHoldsAutoAdvanceKey: PreferenceKey {
 }
 
 /// 有報の既読。開いた会社の、フィードに載っている有報（docId）を既読にする。
-/// 新しい有報が出れば docId が変わるので、同じ会社でもまた未読になる。
+/// 新しい有報・半期報告書が出れば docId が変わるので、同じ会社でもまた未読になる。
 @MainActor
 @Observable
 final class StoryReadState {
@@ -127,7 +127,7 @@ final class StoryReadState {
 }
 
 enum StoryRail {
-    /// 1 社 1 つ（いちばん新しい有報）にして、未読を前・既読を後ろに並べる。それぞれの中はフィードの順（新しい順）。
+    /// 1 社 1 つ（いちばん新しい書類）にして、未読を前・既読を後ろに並べる。それぞれの中はフィードの順（新しい順）。
     @MainActor
     static func order(items: [FeedRSS.Item], read: StoryReadState) -> [String] {
         let latest = latestPerCompany(items)

@@ -134,9 +134,9 @@ public enum Api {
     // 有報セクション取り込み（BltServerCore）が有報のみを対象にするため public。
     public static let docTypeAnnualReport = "120"
     public static let docTypeAmendment = "130"    // 訂正有価証券報告書
-    static let docTypeQuarterlyReport = "140"
+    public static let docTypeQuarterlyReport = "140"
     static let docTypeAmendedQuarterlyReport = "150"
-    static let docTypeHalfYearReport = "160"
+    public static let docTypeHalfYearReport = "160"
     static let docTypeAmendedHalfYearReport = "170"
 
     /// 企業内容等の開示に関する内閣府令。会社の有報・訂正有報はこれ。
@@ -173,20 +173,17 @@ public enum Api {
 
     /// Feed が受け付ける書類種別。sync 済み集合と一致（DB に無い種別は返らない）。
     public static var feedAllowedDocTypes: Set<String> { documentSyncDocTypes }
-    /// Feed の `doc_type` 省略時。有報のみ。
-    public static let feedDefaultDocTypes = [docTypeAnnualReport]
+    /// Feed の `doc_type` 省略時。有報と半期報告書（訂正・四半期は含めない）。
+    public static let feedDefaultDocTypes = [docTypeAnnualReport, docTypeHalfYearReport]
 
     /// 財務取り込み（通期 company_financials）の high-water 鮮度判定が対象とする書類種別。
-    /// financials 組立が実際に消費する種別（会社有報＋訂正有報＋半期報告書、
-    /// 府令010）とだけ揃える。これ以外の新規提出（四半期・信託受益証券の 120 等）では
+    /// `EdinetDiscovery.buildDocumentIndexForCode` が実際に消費する種別（会社有報＋訂正有報、
+    /// 府令010）とだけ揃える。これ以外の新規提出（四半期・半期・信託受益証券の 120 等）では
     /// 通期の再計算をトリガーしない。BltServerCore（FinancialsIngest）から参照するため public。
-    ///
-    /// 半期報告書(160)も含める: financials は各年度と翌年度の上期（売上高・純利益）を持つので、
-    /// 新しい半期報告書の提出で再計算する。旧第2四半期報告書(140)は 2024 年に廃止済みで新規提出が無いので含めない。
+    /// 半期報告書(160)の上期は通期を組み直さず、financials-h1 取り込みが書類ごとに足す。
     public static let financialsFreshnessDocTypes: Set<String> = [
         docTypeAnnualReport,
         docTypeAmendment,
-        docTypeHalfYearReport,
     ]
 
     /// financials の上期（H1）を付ける通期の年度数（業績カードは5年度＋最新の上期）。

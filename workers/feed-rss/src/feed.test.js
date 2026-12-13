@@ -76,7 +76,7 @@ describe("refreshFeed", () => {
     assert.deepEqual(result, { written: true, count: 1 });
     assert.equal(queries.length, 2);
     assert.equal(queries[0].text, FEED_SQL);
-    assert.deepEqual(queries[0].params, [["120"], FEED_ITEM_LIMIT]);
+    assert.deepEqual(queries[0].params, [["120", "160"], FEED_ITEM_LIMIT]);
     assert.equal(queries[1].text, ICON_SQL);
     assert.deepEqual(queries[1].params, [["7203"]]);
 
@@ -180,19 +180,26 @@ describe("refreshFeed", () => {
     assert.ok(!body.includes("S100O09"));
   });
 
-  test("有報以外は載らない（RSS は 120 だけを問い合わせる）", async () => {
+  test("有報と半期報告書だけを問い合わせ、半期は半期報告書の見出しで載せる", async () => {
     const bucket = fakeBucket();
     const log = silentLog();
-    const { queries, runQuery } = fakeQuery([LISTED_ROW]);
+    const halfRow = {
+      ...LISTED_ROW,
+      doc_id: "S100HALF",
+      doc_type_code: "160",
+      doc_description: "半期報告書－第100期(令和8年4月1日－令和8年9月30日)",
+    };
+    const { queries, runQuery } = fakeQuery([halfRow, LISTED_ROW]);
 
     await refreshFeed({ env: makeEnv(bucket), runQuery, now: NOW, log });
 
-    assert.deepEqual(queries[0].params[0], ["120"]);
+    assert.deepEqual(queries[0].params[0], ["120", "160"]);
     const body = bucket.calls[0].body;
     assert.deepEqual(
       [...body.matchAll(/<category domain="edinet:doc_type">(\d+)<\/category>/g)].map((m) => m[1]),
-      ["120"]
+      ["160", "120"]
     );
+    assert.ok(body.includes(" 半期報告書</title>"));
   });
 
   test("クエリ失敗: put せず query_error", async () => {

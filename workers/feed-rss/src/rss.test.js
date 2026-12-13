@@ -224,8 +224,8 @@ describe("buildRss", () => {
     );
     assert.ok(xml.includes("<title>有報LAB — 直近提出書類</title>"));
     assert.ok(xml.includes("<link>https://yuholab.com</link>"));
-    assert.ok(xml.includes("有価証券報告書（120）のヘッドラインのみ"));
-    assert.ok(!/（130）|（140）|（160）/.test(xml));
+    assert.ok(xml.includes("有価証券報告書（120）と半期報告書（160）のヘッドラインのみ"));
+    assert.ok(!/（130）|（140）/.test(xml));
     assert.ok(xml.includes("<language>ja</language>"));
     assert.ok(xml.includes("<lastBuildDate>Sat, 10 Oct 2026 19:15:00 +0900</lastBuildDate>"));
     assert.ok(xml.includes("<ttl>1440</ttl>"));

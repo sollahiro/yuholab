@@ -30,7 +30,7 @@ export async function refreshFeed({ env, runQuery, now = new Date(), log = conso
   const cutoff = feedCutoffDateString(FEED_DAYS, now);
   let rows;
   try {
-    // 有報の新しい順に最大 FEED_ITEM_LIMIT 件を引き、窓（直近 FEED_DAYS 暦日）か直近 FEED_LATEST_MIN 件を残す。
+    // 有報・半期報告書の新しい順に最大 FEED_ITEM_LIMIT 件を引き、窓（直近 FEED_DAYS 暦日）か直近 FEED_LATEST_MIN 件を残す。
     const latestRows = await runQuery(FEED_SQL, [RSS_DOC_TYPES, FEED_ITEM_LIMIT]);
     rows = selectFeedRows(Array.isArray(latestRows) ? latestRows : [], cutoff, FEED_LATEST_MIN);
   } catch (error) {

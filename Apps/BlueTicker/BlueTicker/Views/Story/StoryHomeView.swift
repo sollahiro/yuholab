@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 /// iPhone（compact 幅）のホーム。タブバーは無く 1 画面。
-/// 上に「最近有報を提出した企業」のレール（丸いアイコンを横に並べ、未読は青の縁、既読はグレーの縁で後ろへ）、
+/// 上に「最近有報・半期報を提出した企業」のレール（丸いアイコンを横に並べ、未読は青の縁、既読はグレーの縁で後ろへ）、
 /// その下にリスト（4 列。長押しで並べ替え、下のゴミ箱へ離すと外す）、画面下に検索ボタン。
 /// アイコンをタップすると、その会社のストーリーを開く。
 struct StoryHomeView: View {
@@ -250,12 +250,12 @@ struct StoryHomeView: View {
     /// レール。隠すときは高さを 0 へ縮め、上から画面の外へ出ていくように見せる。
     private var tray: some View {
         VStack(alignment: .leading, spacing: 0) {
-            sectionHeader("最近有報を提出した企業") {
+            sectionHeader("最近有報・半期報を提出した企業") {
                 if feed.isFirstLoading {
                     ProgressView()
                         .controlSize(.small)
                         .tint(Theme.textMuted)
-                        .accessibilityLabel("有報を読み込み中")
+                        .accessibilityLabel("提出書類を読み込み中")
                 }
             }
             rail
@@ -315,12 +315,12 @@ struct StoryHomeView: View {
 
     // MARK: - レール
 
-    /// レールの会社（1 社 1 つ、いちばん新しい有報）。並びは `railCodes`。
+    /// レールの会社（1 社 1 つ、いちばん新しい書類）。並びは `railCodes`。
     private var railItems: [FeedRSS.Item] {
         let latest = StoryRail.latestPerCompany(feed.items)
         let byCode = Dictionary(latest.map { ($0.code, $0) }, uniquingKeysWith: { first, _ in first })
         let ordered = railCodes.compactMap { byCode[$0] }
-        // 並びを作ったあとに増えた会社は前に足す（新しい有報なので未読）。
+        // 並びを作ったあとに増えた会社は前に足す（新しい書類なので未読）。
         let known = Set(railCodes)
         return latest.filter { !known.contains($0.code) } + ordered
     }
@@ -330,7 +330,7 @@ struct StoryHomeView: View {
         let items = railItems
         if items.isEmpty {
             if !feed.isFirstLoading {
-                Text("まだ表示できる有報がありません")
+                Text("まだ表示できる書類がありません")
                     .font(.footnote)
                     .foregroundStyle(Theme.textMuted)
                     .padding(.horizontal, 16)
@@ -414,7 +414,7 @@ struct StoryHomeView: View {
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(
                             "\(Format.displayName(company.name, fallback: company.code))、\(item.code)"
-                                + (unread ? "、新しい有報あり" : ""))
+                                + (unread ? "、新しい提出書類あり" : ""))
                         .accessibilityAddTraits(.isButton)
                         .accessibilityAction(named: "リストから外す") { remove(item) }
                         // ドラッグ中の元の場所は空白にする（指に付いてくるアイコンは別に描く）。

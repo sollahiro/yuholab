@@ -329,6 +329,14 @@ public extension BltServerContext {
         }
     }
 
+    /// 上期（H1）取り込み: 半期報告書(160)・第2四半期報告書(140) 1 件の上期の売上高・純利益（円）を読む。
+    /// 通期の再計算はしない（`FirstHalfIncomeResolver`。決定論のみ）。ダウンロード失敗は `.failed`。
+    func readFirstHalfIncome(docID: String, docTypeCode: String) async -> FirstHalfIncomeReadResult {
+        guard let xbrlDir = await edinetClient.downloadDocument(docID) else { return .failed }
+        let values = FirstHalfIncomeResolver.resolve(xbrlDir: xbrlDir, docTypeCode: docTypeCode)
+        return .values(sales: values.sales, netProfit: values.netProfit)
+    }
+
     /// 上場ユニバース（東証上場）の 4 桁コード集合。有報セクション取り込みの対象選定に使う
     /// （EDINET 公式 CSV の「上場区分」から導出。roadmap の著作権判断参照）。
     func listedCompanyCodes() async -> Set<String> {

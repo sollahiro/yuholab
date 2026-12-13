@@ -16,12 +16,14 @@ struct IngestTargetTests {
                 == Set(IngestTarget.allCases).subtracting([.relations, .overviews]))
         #expect(parseIngestTargets(nil)?.contains(.relations) == false)
         #expect(parseIngestTargets(nil)?.contains(.overviews) == false)
+        #expect(parseIngestTargets(nil)?.contains(.financialsFirstHalf) == true)
         #expect(parseIngestTargets("overviews") == [.overviews])
     }
 
     @Test("単一対象を選択")
     func singleTarget() {
         #expect(parseIngestTargets("financials") == [.financials])
+        #expect(parseIngestTargets("financials-h1") == [.financialsFirstHalf])
         #expect(parseIngestTargets("filing-sections") == nil)  // 廃止済み
         #expect(parseIngestTargets("breakdowns") == [.breakdowns])
         #expect(parseIngestTargets("statements") == [.statements])
@@ -36,7 +38,7 @@ struct IngestTargetTests {
         #expect(parseIngestTargets("financials,filing-sections") == nil)
         #expect(
             parseIngestTargets(
-                "financials,breakdowns,statements,statement-notes,overviews,relations")
+                "financials,financials-h1,breakdowns,statements,statement-notes,overviews,relations")
                 == Set(IngestTarget.allCases))
     }
 

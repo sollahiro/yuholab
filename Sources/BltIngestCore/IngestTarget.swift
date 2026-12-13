@@ -8,6 +8,10 @@ import BlueTickerCore
 public enum IngestTarget: String, CaseIterable, Sendable {
     /// 通期財務サマリ（company_financials）。
     case financials
+    /// 上期（H1）の売上高・純利益（company_financials の年度 `h1_*` と封筒 `latest_h1`）。
+    /// 半期報告書(160)・第2四半期報告書(140)を書類ごとに読み、まだ読んでいない書類の分だけ格納行へ足す。
+    /// 通期は組み直さない。`financials` の後に回す。
+    case financialsFirstHalf = "financials-h1"
     /// 事業別・地域別内訳・決定論指標軸（company_breakdowns）。ingest は product_service→geography→...。
     /// 対象は上場全体（日経225は処理順の優先のみ）。REST/MCP read は全軸公開。
     case breakdowns

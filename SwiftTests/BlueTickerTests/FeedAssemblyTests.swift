@@ -58,7 +58,8 @@ private func rec(
         #expect(normalizedTickerCode(nil) == nil)
     }
 
-    @Test func parseDocTypesDropsUnknownAndDefaultsToAnnual() {
+    @Test func parseDocTypesDropsUnknownAndDefaultsToAnnualAndHalfYear() {
+        #expect(Api.feedDefaultDocTypes == ["120", "160"])
         #expect(parseFeedDocTypes(nil) == Api.feedDefaultDocTypes)
         #expect(parseFeedDocTypes("") == Api.feedDefaultDocTypes)
         #expect(parseFeedDocTypes("999") == Api.feedDefaultDocTypes)

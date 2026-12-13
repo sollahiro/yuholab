@@ -68,7 +68,7 @@ enum FirstHalfIncomeResolver {
     }
 }
 
-// MARK: - 通期行への付与
+// MARK: - 書類ごとの付与（financials-h1 取り込み）
 
 /// 決算期の期首〜期末が 12 か月（52・53 週決算を含む）か。決算期変更の年は上期を付けない。
 func isTwelveMonthFiscalPeriod(start: String?, end: String?) -> Bool {
@@ -77,38 +77,190 @@ func isTwelveMonthFiscalPeriod(start: String?, end: String?) -> Bool {
     return (357...372).contains(days)
 }
 
-/// 上期の値を通期行へ付け、最新の通期より後の年度の上期（あれば）を返す。
-///
-/// - 通期行には、同じ `fy_end` の上期を付ける。`fullYearFyEnds`（12 か月の年度）に無い年は付けない。
-/// - 売上高は 0 より大きく、通期の売上高以下のときだけ採る（定義の食い違いを表示しない）。
-/// - 最新の通期より後の年度の上期は、最も新しいもの 1 件だけを返す（売上高が 0 以下なら売上高は nil）。
-func applyFirstHalfIncome(
-    _ firstHalves: [FirstHalfIncome],
-    to years: inout [YearEntry],
-    fullYearFyEnds: Set<String>
-) -> FirstHalfIncome? {
-    var byFyEnd: [String: FirstHalfIncome] = [:]
-    for half in firstHalves where byFyEnd[half.fyEnd] == nil {
-        byFyEnd[half.fyEnd] = half
+/// 上期の書類の候補（`edinet_documents` の 1 行）。半期報告書(160)と第2四半期報告書(140)。
+public struct FirstHalfFiling: Sendable, Equatable {
+    public let docID: String
+    public let docTypeCode: String
+    public let periodStart: String?
+    public let periodEnd: String?
+    public let submitDateTime: String
+    public let docDescription: String?
+
+    public init(
+        docID: String, docTypeCode: String, periodStart: String?, periodEnd: String?,
+        submitDateTime: String, docDescription: String?
+    ) {
+        self.docID = docID
+        self.docTypeCode = docTypeCode
+        self.periodStart = periodStart
+        self.periodEnd = periodEnd
+        self.submitDateTime = submitDateTime
+        self.docDescription = docDescription
     }
-    for index in years.indices {
-        guard let fyEnd = years[index].fyEnd, fullYearFyEnds.contains(fyEnd),
-            let half = byFyEnd[fyEnd]
-        else { continue }
-        let fullYearSales = years[index].rawData.sales
-        years[index].rawData.h1Sales = firstHalfSales(half.sales, fullYearSales: fullYearSales)
-        years[index].rawData.h1NP = half.netProfit
-        if years[index].rawData.h1Sales != nil || years[index].rawData.h1NP != nil {
-            years[index].rawData.h1DocID = half.docID
+}
+
+/// 格納行のうち、上期の付与に要る部分（年度の fy_end と読んだ上期の書類、封筒の `latest_h1` の書類）。
+/// 本番は JSONB から SQL で射影し、行全体（`response`）を毎回は読まない。
+public struct StoredFirstHalfState: Sendable, Equatable {
+    public struct Year: Sendable, Equatable {
+        public let fyEnd: String
+        public let h1DocID: String?
+        public init(fyEnd: String, h1DocID: String?) {
+            self.fyEnd = fyEnd
+            self.h1DocID = h1DocID
         }
     }
-    let newestFullYear = years.compactMap(\.fyEnd).max() ?? ""
-    guard var latest = byFyEnd.values.filter({ $0.fyEnd > newestFullYear })
-        .max(by: { $0.fyEnd < $1.fyEnd })
-    else { return nil }
-    latest.sales = firstHalfSales(latest.sales, fullYearSales: nil)
-    guard latest.sales != nil || latest.netProfit != nil else { return nil }
-    return latest
+    public let years: [Year]
+    public let latestDocID: String?
+
+    public init(years: [Year], latestDocID: String?) {
+        self.years = years
+        self.latestDocID = latestDocID
+    }
+}
+
+/// 上期の書類 1 件の読み取り結果。金額は円。読めた値が無ければ両方 nil（書類は読めた）。
+public enum FirstHalfIncomeReadResult: Sendable, Equatable {
+    case values(sales: Double?, netProfit: Double?)
+    /// ダウンロードできなかった（次回また読む）。
+    case failed
+}
+
+/// 読む上期の書類 1 件と、付ける先（年度の fy_end。`isLatest` は最新の通期より後の年度＝封筒の `latest_h1`）。
+public struct FirstHalfTarget: Sendable, Equatable {
+    public let fyEnd: String
+    public let isLatest: Bool
+    public let filing: FirstHalfFiling
+}
+
+/// 格納行の年度と書類一覧から、まだ読んでいない上期の書類を年度ごとに選ぶ。
+///
+/// - 対象は格納済みの新しい `Api.firstHalfFullYears` 年度のうち 12 か月の年度と、最新の通期の翌年度。
+///   期首は有報(120)の period_start（`annualPeriodStarts`: fy_end → 期首）から取る。期首が分からない年度は外す。
+/// - 半期報告書(160): period_start が期首で、period_end が通期期末か上期末（EDINET の揺れ）。
+///   第2四半期報告書(140): period_end が上期末で、概要に「第2四半期」。訂正・補正は使わない。
+///   同じ年度に複数あれば提出の新しいもの。
+/// - その書類を既に読んだ年度（`h1_doc_id` / `latest_h1.doc_id` が同じ）は外す。
+public func firstHalfTargets(
+    stored: StoredFirstHalfState, annualPeriodStarts: [String: String], filings: [FirstHalfFiling]
+) -> [FirstHalfTarget] {
+    let years = stored.years
+        .map { (fyEnd: String($0.fyEnd.prefix(10)), docID: $0.h1DocID) }
+        .filter { !$0.fyEnd.isEmpty }
+        .sorted { $0.fyEnd > $1.fyEnd }
+    guard let newest = years.first else { return [] }
+
+    var periods: [(start: Date, end: Date, isLatest: Bool, applied: String?)] = []
+    for year in years.prefix(Api.firstHalfFullYears) {
+        guard let startString = annualPeriodStarts[year.fyEnd],
+            isTwelveMonthFiscalPeriod(start: startString, end: year.fyEnd),
+            let start = parseDateString(startString), let end = parseDateString(year.fyEnd)
+        else { continue }
+        periods.append((start, end, false, year.docID))
+    }
+    if let newestEnd = parseDateString(newest.fyEnd),
+        let nextStart = utcCalendar.date(byAdding: .day, value: 1, to: newestEnd),
+        let nextEnd = utcCalendar.date(byAdding: .year, value: 1, to: newestEnd)
+    {
+        periods.append((nextStart, nextEnd, true, stored.latestDocID))
+    }
+
+    var targets: [FirstHalfTarget] = []
+    for period in periods {
+        guard let halfEndDate = utcCalendar.date(byAdding: .month, value: 6, to: period.start)
+            .flatMap({ utcCalendar.date(byAdding: .day, value: -1, to: $0) })
+        else { continue }
+        let start = formatDateString(period.start)
+        let end = formatDateString(period.end)
+        let halfEnd = formatDateString(halfEndDate)
+        let matching = filings.filter {
+            isFirstHalfFiling($0, fiscalYearStart: start, fiscalYearEnd: end, halfEnd: halfEnd)
+        }
+        guard let chosen = matching.max(by: { $0.submitDateTime < $1.submitDateTime }),
+            chosen.docID != period.applied
+        else { continue }
+        targets.append(FirstHalfTarget(fyEnd: end, isLatest: period.isLatest, filing: chosen))
+    }
+    return targets
+}
+
+/// その年度の上期の書類か（`EdinetDiscovery.findHalfReportForFy` と同じ判定。提出時期の窓は見ない）。
+func isFirstHalfFiling(
+    _ filing: FirstHalfFiling, fiscalYearStart: String, fiscalYearEnd: String, halfEnd: String
+) -> Bool {
+    let description = filing.docDescription ?? ""
+    guard !description.contains("訂正"), !description.contains("補正") else { return false }
+    let periodStart = String((filing.periodStart ?? "").prefix(10))
+    let periodEnd = String((filing.periodEnd ?? "").prefix(10))
+    switch filing.docTypeCode {
+    case Api.docTypeHalfYearReport:
+        guard !periodStart.isEmpty || !periodEnd.isEmpty else { return false }
+        if !periodEnd.isEmpty && periodEnd != fiscalYearEnd && periodEnd != halfEnd { return false }
+        if !periodStart.isEmpty && periodStart != fiscalYearStart { return false }
+        return true
+    case Api.docTypeQuarterlyReport:
+        return periodEnd == halfEnd && description.contains("第2四半期")
+    default:
+        return false
+    }
+}
+
+extension FinancialsResponse {
+    /// 上期の書類 1 件の読み取り結果（円）を、年度の `h1_*` か封筒の `latest_h1` へ付ける。
+    /// 通期の値・他の年度には触れない。読めた値が無くても `h1_doc_id`（`latest_h1.doc_id`）は
+    /// 記録し、同じ書類を次回また読まない。
+    ///
+    /// - 売上高は 0 より大きく、通期の売上高以下のときだけ採る（定義の食い違いを表示しない）。
+    /// - `latest_h1` は最新の通期より後の年度のときだけ置く。
+    public mutating func applyFirstHalf(_ target: FirstHalfTarget, sales: Double?, netProfit: Double?) {
+        let salesMillions = sales.map { $0 / Financial.millionYen }
+        let netProfitMillions = netProfit.map { $0 / Financial.millionYen }
+        if target.isLatest {
+            guard target.fyEnd > (newestFiscalYearEnd?.fyEnd ?? "") else { return }
+            latestFirstHalf = FirstHalfIncome(
+                fyEnd: target.fyEnd, docID: target.filing.docID,
+                sales: firstHalfSales(salesMillions, fullYearSales: nil),
+                netProfit: netProfitMillions)
+            return
+        }
+        guard let index = years.firstIndex(where: { ($0.fyEnd ?? "").hasPrefix(target.fyEnd) }) else {
+            return
+        }
+        years[index].h1Sales = firstHalfSales(salesMillions, fullYearSales: years[index].sales)
+        years[index].h1NetProfit = netProfitMillions
+        years[index].h1DocId = target.filing.docID
+    }
+
+    /// 通期を組み立て直した行へ、格納行の上期を引き継ぐ（通期の再計算では上期の書類を読まない）。
+    /// 同じ fy_end の年度の `h1_*` と、なお最新の通期より後の年度の `latest_h1` だけを残す。
+    /// 通期になった年度の上期は次の financials-h1 取り込みが付け直す。
+    public mutating func carryOverFirstHalf(from stored: FinancialsResponse?) {
+        guard let stored else { return }
+        var storedByFyEnd: [String: FinancialsYear] = [:]
+        for year in stored.years {
+            guard let fyEnd = year.fyEnd, year.h1DocId != nil else { continue }
+            storedByFyEnd[String(fyEnd.prefix(10))] = year
+        }
+        for index in years.indices {
+            guard let fyEnd = years[index].fyEnd, let old = storedByFyEnd[String(fyEnd.prefix(10))]
+            else { continue }
+            years[index].h1Sales = firstHalfSales(old.h1Sales, fullYearSales: years[index].sales)
+            years[index].h1NetProfit = old.h1NetProfit
+            years[index].h1DocId = old.h1DocId
+        }
+        if let latest = stored.latestFirstHalf, latest.fyEnd > (newestFiscalYearEnd?.fyEnd ?? "") {
+            latestFirstHalf = latest
+        }
+    }
+
+    /// 上期の付与に要る部分の射影（SQL 射影の無い DB 用と、テストのオラクル）。
+    public var firstHalfState: StoredFirstHalfState {
+        StoredFirstHalfState(
+            years: years.compactMap { year in
+                year.fyEnd.map { StoredFirstHalfState.Year(fyEnd: $0, h1DocID: year.h1DocId) }
+            },
+            latestDocID: latestFirstHalf?.docID)
+    }
 }
 
 private func firstHalfSales(_ sales: Double?, fullYearSales: Double?) -> Double? {

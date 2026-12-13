@@ -209,6 +209,19 @@ public func runFactsIngestCommand(
                 servable: coverage?.servable, unservable: coverage?.unservable,
                 notApplicable: s4.notApplicable)
         }
+        if targets.contains(.financialsFirstHalf) {
+            // 上期取り込み: 半期報告書(160)・第2四半期報告書(140)を書類ごとに読み、まだ読んでいない
+            // 書類の分だけ格納行へ足す（通期は組み直さない）。financials の後に回す。
+            let h1 = try await runFirstHalfIngest(
+                db: app.db, limit: stageLimit, listedCodes: listed,
+                explicitCodes: financialsExplicitCodes, priorityCodes: priority, logger: app.logger
+            ) { filing in
+                await context.readFirstHalfIncome(docID: filing.docID, docTypeCode: filing.docTypeCode)
+            }
+            logIngestSummary(
+                app.logger, target: "financials-h1", attempted: h1.attempted, stored: h1.stored,
+                failed: h1.failed, skipped: h1.skipped)
+        }
         if targets.contains(.breakdowns) {
             // 内訳取り込み: product_service/geography・決定論指標軸ともに上場全体（`listed`。日経225=
             // `priority` は処理順の先頭寄せのみ）。`--codes` 時は全軸その集合。

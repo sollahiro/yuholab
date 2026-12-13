@@ -80,13 +80,14 @@ private let sample = """
     @Test func topFeedKeepsTenNewestAnnualReportsOutsideTheWindow() {
         let items = (0..<15).map { index in
             FeedRSS.Item(
-                docId: "S\(index)", code: "1000", name: "x", docType: index.isMultiple(of: 3) ? "160" : "120",
+                docId: "S\(index)", code: "1000", name: "x", docType: index.isMultiple(of: 3) ? "140" : (index == 1 ? "160" : "120"),
                 docTypeLabel: "", submittedAt: "2026-01-01 09:00", iconURL: nil)
         }
         let top = FeedRSS.topFeed(items, now: Date(timeIntervalSince1970: 1_793_000_000))
         #expect(top.count == FeedRSS.topFeedMinimum)
-        #expect(top.allSatisfy { $0.docType == "120" })
+        #expect(top.allSatisfy { $0.docType == "120" || $0.docType == "160" })
         #expect(top.first?.docId == "S1")
+        #expect(top.first?.docType == "160")
     }
 
     @Test func topFeedKeepsEveryAnnualReportInTheTwoWeekWindow() throws {

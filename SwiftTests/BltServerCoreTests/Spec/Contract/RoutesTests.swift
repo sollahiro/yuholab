@@ -681,12 +681,19 @@ private func send(
             #expect(status == .ok)
             #expect(json?["days"] as? Int == Api.feedUpdateDaysDefault)
             let items = json?["items"] as? [[String: Any]]
-            #expect(items?.compactMap { $0["doc_id"] as? String } == ["S-new", "S-old"])
+            // 既定は有報(120)と半期報告書(160)。
+            #expect(items?.compactMap { $0["doc_id"] as? String } == ["S-half", "S-new", "S-old"])
             let total = json?["total"] as? [String: Any]
             #expect(total?["day"] as? Int == 0)
-            #expect(total?["week"] as? Int == 2)
-            #expect(items?.first?["code"] as? String == "6758")
-            #expect(items?.first?["icon_url"] is NSNull)
+            #expect(total?["week"] as? Int == 3)
+            #expect(items?.first?["code"] as? String == "9984")
+
+            let annual = try await send(app, "/v1/feed/updates?limit=10&doc_type=120")
+            let annualItems = annual.json?["items"] as? [[String: Any]]
+            #expect(annualItems?.compactMap { $0["doc_id"] as? String } == ["S-new", "S-old"])
+            #expect((annual.json?["total"] as? [String: Any])?["week"] as? Int == 2)
+            #expect(annualItems?.first?["code"] as? String == "6758")
+            #expect(annualItems?.first?["icon_url"] is NSNull)
 
             let filtered = try await send(app, "/v1/feed/updates?doc_type=160")
             let half = filtered.json?["items"] as? [[String: Any]]

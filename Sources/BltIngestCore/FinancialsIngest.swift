@@ -114,9 +114,12 @@ func runFinancialsIngest(
             let computed = await compute(code)
             let newestAnnual = newestAnnualMap[code]
             switch computed {
-            case .success(let response):
+            case .success(let computedResponse):
                 try await buffer.add(context: "code=\(code)") { db in
                     let existing = try await CompanyFinancials.find(code, on: db)
+                    // 通期の組み直しでは上期の書類を読まない。格納行の上期（financials-h1 が足した分）を引き継ぐ。
+                    var response = computedResponse
+                    response.carryOverFirstHalf(from: existing?.response)
                     // 計算結果の最新 fy_end が格納済み行や DB の最新有報より古い（＝ローカル EDINET 年次インデックスが
                     // 最新有報を欠く）なら書かない。行全体を上書きし high_water まで進めると、欠落した FY が
                     // 以後 skip され続ける（2026-09-18 提出分の FY2026 が 12 社で消えた）。refused として数え、

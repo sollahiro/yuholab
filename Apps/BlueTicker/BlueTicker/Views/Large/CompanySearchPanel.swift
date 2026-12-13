@@ -154,7 +154,7 @@ struct CompanySearchPanel: View {
     }
 }
 
-/// 更新フィード（最近有報が更新された企業）を縦に並べる。右ペインの既定。
+/// 更新フィード（最近有報・半期報を提出した企業）を縦に並べる。右ペインの既定。
 struct FeedListPane: View {
     @Bindable var feed: FeedSession
     var onSelect: (CompanyRef) -> Void
@@ -163,7 +163,7 @@ struct FeedListPane: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("最近有報が更新された企業")
+                    Text("最近有報・半期報を提出した企業")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.textMuted)
                     Spacer(minLength: 8)
@@ -174,7 +174,7 @@ struct FeedListPane: View {
                 .padding(.horizontal, 4)
                 if feed.items.isEmpty {
                     if !feed.isFirstLoading {
-                        Text("まだ表示できる有報がありません")
+                        Text("まだ表示できる書類がありません")
                             .font(.footnote)
                             .foregroundStyle(Theme.textMuted)
                             .padding(.horizontal, 4)
