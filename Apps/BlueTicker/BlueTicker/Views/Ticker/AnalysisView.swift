@@ -1875,13 +1875,24 @@ private struct ProfitDefinitionBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            // 棒全体が売上高。上に棒の端から端までの括弧を引き、その上に売上高を出す。
             Text("\(terms.sales) \(format(sales))")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Theme.text)
+                .frame(maxWidth: .infinity)
             GeometryReader { proxy in
                 let width = proxy.size.width
                 let costEnd = width * CGFloat((sales - grossProfit) / sales)
                 VStack(alignment: .leading, spacing: 4) {
+                    // 売上高の範囲を示す括弧（棒の全体）。
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: 6))
+                        path.addLine(to: CGPoint(x: 0, y: 1))
+                        path.addLine(to: CGPoint(x: width - 2, y: 1))
+                        path.addLine(to: CGPoint(x: width - 2, y: 6))
+                    }
+                    .stroke(Theme.textMuted, lineWidth: 1)
+                    .frame(height: 6)
                     HStack(spacing: 0) {
                         ForEach(parts, id: \.name) { part in
                             RoundedRectangle(cornerRadius: 3)
@@ -1902,7 +1913,7 @@ private struct ProfitDefinitionBar: View {
                     .frame(height: 6)
                 }
             }
-            .frame(height: 38)
+            .frame(height: 48)
             Text("\(terms.grossProfit) \(format(grossProfit))")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Theme.text)
