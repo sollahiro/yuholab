@@ -137,7 +137,8 @@ struct AnalysisView: View {
             errorMessage = nil
         }
         do {
-            response = try await APIClient.shared.waterfall(code: code)
+            let loaded = try await APIClient.shared.waterfall(code: code)
+            response = await loaded.withHistoryEps()
             errorMessage = nil
         } catch APIClientError.http(let status, let message) where status == 404 {
             response = nil
