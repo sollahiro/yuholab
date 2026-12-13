@@ -63,7 +63,10 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
     var interestBearingDebt: Double?
     var cfo: Double?
     var cfi: Double?
+    /// 設備投資。CF 計算書の有形・無形固定資産などの取得による支出（正の値）。
     var capex: Double?
+    /// 減価償却費。CF 計算書（営業CF）の減価償却費の行。
+    var depreciation: Double?
     var employees: Int?
     var totalAssets: Double?
     var currentAssets: Double?
@@ -123,6 +126,7 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
         case cfo
         case cfi
         case capex
+        case depreciation
         case employees
         case totalAssets = "total_assets"
         case currentAssets = "current_assets"
