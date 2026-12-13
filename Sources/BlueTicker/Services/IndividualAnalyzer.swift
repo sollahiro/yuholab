@@ -101,7 +101,14 @@ struct IndividualAnalyzer {
         applyRoeDuPontToYears(&yearEntries)
         applyWorkingCapitalAndCCCToYears(&yearEntries)
 
+        // 上期（H1）の売上高・純利益。業績カードで通期を上期・下期に分けるためだけに読む。
+        let firstHalves = await fetchFirstHalfIncomes(code: code, annualDocs: targetDocs)
+        let latestFirstHalf = applyFirstHalfIncome(
+            firstHalves, to: &yearEntries,
+            fullYearFyEnds: twelveMonthFiscalYearEnds(targetDocs))
+
         var result = MetricsResult()
+        result.latestFirstHalf = latestFirstHalf
         result.code = code
         result.latestFyEnd = yearEntries.first?.fyEnd
         result.analysisYears = yearEntries.count
@@ -109,6 +116,43 @@ struct IndividualAnalyzer {
         result.years = yearEntries
         result.dataValid = !yearEntries.isEmpty
         return .result(result)
+    }
+
+    // MARK: - First Half (H1)
+
+    /// 直近 `Api.firstHalfFullYears` 年度と、その翌年度の上期の売上高・純利益（百万）。
+    /// 書類は `EdinetDiscovery.buildHalfYearDocumentIndexForCode`（訂正は使わない）。
+    private func fetchFirstHalfIncomes(
+        code: String, annualDocs: [[String: Any]]
+    ) async -> [FirstHalfIncome] {
+        let newestAnnual = annualDocs
+            .filter { ($0["docTypeCode"] as? String) == Api.docTypeAnnualReport }
+            .sorted { ($0["edinet_fy_end"] as? String ?? "") > ($1["edinet_fy_end"] as? String ?? "") }
+            .prefix(Api.firstHalfFullYears)
+        guard !newestAnnual.isEmpty else { return [] }
+        let halfDocs = await EdinetDiscovery.buildHalfYearDocumentIndexForCode(
+            code: code, client: edinetClient,
+            analysisYears: Api.firstHalfFullYears + 1,
+            prebuiltAnnualDocs: Array(newestAnnual))
+
+        struct SendableDoc: @unchecked Sendable { let value: [String: Any] }
+        let client = edinetClient
+        return await withBoundedTaskGroup(
+            items: halfDocs.map { SendableDoc(value: $0) },
+            limit: Api.xbrlProcessConcurrency
+        ) { d in
+            guard let docID = d.value["docID"] as? String,
+                let fyEnd = d.value["edinet_fy_end"] as? String,
+                let docType = d.value["docTypeCode"] as? String,
+                let xbrlDir = await client.downloadDocument(docID)
+            else { return nil }
+            let values = FirstHalfIncomeResolver.resolve(xbrlDir: xbrlDir, docTypeCode: docType)
+            guard values.sales != nil || values.netProfit != nil else { return nil }
+            return FirstHalfIncome(
+                fyEnd: fyEnd, docID: docID,
+                sales: values.sales.map { $0 / millionYen },
+                netProfit: values.netProfit.map { $0 / millionYen })
+        }
     }
 
     // MARK: - Document Processing
@@ -316,6 +360,17 @@ struct IndividualAnalyzer {
 }
 
 // MARK: - Testable helpers
+
+/// 期首〜期末が 12 か月の有報の `edinet_fy_end`。上期を付けてよい年度（決算期変更の年を除く）。
+func twelveMonthFiscalYearEnds(_ annualDocs: [[String: Any]]) -> Set<String> {
+    Set(annualDocs.compactMap { doc -> String? in
+        guard let fyEnd = doc["edinet_fy_end"] as? String,
+            isTwelveMonthFiscalPeriod(
+                start: doc["periodStart"] as? String, end: doc["periodEnd"] as? String)
+        else { return nil }
+        return fyEnd
+    })
+}
 
 /// 通期 financials の年次計算対象。訂正(130)は索引・high-water・XBRL 差替用で、年次行にしない。
 func financialsAnnualDocuments(_ docs: [[String: Any]]) -> [[String: Any]] {

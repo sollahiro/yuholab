@@ -177,13 +177,20 @@ public enum Api {
     public static let feedDefaultDocTypes = [docTypeAnnualReport]
 
     /// 財務取り込み（通期 company_financials）の high-water 鮮度判定が対象とする書類種別。
-    /// `EdinetDiscovery.buildDocumentIndexForCode` が実際に消費する種別（会社有報＋訂正有報、
+    /// financials 組立が実際に消費する種別（会社有報＋訂正有報＋半期報告書、
     /// 府令010）とだけ揃える。これ以外の新規提出（四半期・信託受益証券の 120 等）では
     /// 通期の再計算をトリガーしない。BltServerCore（FinancialsIngest）から参照するため public。
+    ///
+    /// 半期報告書(160)も含める: financials は各年度と翌年度の上期（売上高・純利益）を持つので、
+    /// 新しい半期報告書の提出で再計算する。旧第2四半期報告書(140)は 2024 年に廃止済みで新規提出が無いので含めない。
     public static let financialsFreshnessDocTypes: Set<String> = [
         docTypeAnnualReport,
         docTypeAmendment,
+        docTypeHalfYearReport,
     ]
+
+    /// financials の上期（H1）を付ける通期の年度数（業績カードは5年度＋最新の上期）。
+    static let firstHalfFullYears = 5
 
     /// filings 表示（CLI `filings`）で採用する書類種別。探索済み書類に対する表示フィルタで、
     /// 訂正を含む全 6 種の上位集合（書類同期 sync 用より広い。上の別セットと区別）。

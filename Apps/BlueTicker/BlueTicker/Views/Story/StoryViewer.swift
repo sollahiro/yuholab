@@ -577,8 +577,14 @@ private struct StoryCardContent: View {
         VStack(alignment: .leading, spacing: 20) {
             switch kind {
             case .performance:
-                PerformanceSection(years: years, currency: currency)
-                YearValueTable(years: years, rows: rows.performance)
+                // 通期 5 年度と、その後の上期だけの年度。
+                let performanceYears = PerformanceSection.shownYears(
+                    response.years, latestH1: response.latestH1, currency: currency)
+                PerformanceSection(years: performanceYears, currency: currency)
+                YearValueTable(
+                    years: performanceYears,
+                    rows: AnalysisTableRows(years: performanceYears, currency: currency).performance,
+                    limit: performanceYears.count)
             case .businessProfit:
                 BusinessProfitSection(years: years, currency: currency, terms: ProfitTerms(sector: response.sector))
                 YearValueTable(years: years, rows: rows.businessProfit)

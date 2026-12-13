@@ -41,6 +41,7 @@ XBRL → statement / breakdown（正本）
 | 銀行業の比率 | 銀行（IBD の銀行判定 `isBank` = statement Instant に `DepositsLiabilitiesBNK`、または EDINET コードリストの提出者業種が銀行業（ゆうちょ 7182）。bank components と同じ判定。保険・証券は対象外）は `net_cash` / `net_de` / `roic` / `nopat_margin` / `invested_capital_turnover` を null。預金を IBD に含めないため有利子負債ベースの比率は意味を持たない（2026-10-12 決定）。`interest_bearing_debt`（預金を除く）は残す。Waterfall の `net_cash_change` / `debt_change_impact` も null（`cash_change_impact` は残す）。キーは増やさない。例外として銀行の `roic` は RORA（親会社株主に帰属する当期純利益 ÷ 期末リスク・アセット、％）を入れる。RWA は MD&A の連結自己資本比率の表（`BankRiskWeightedAssets`、総所要自己資本額が 8%／4% に合わなければ null）。証券・保険は null のまま（2026-12-06） |
 | employees / rd | breakdown 軸の分母。financials はパススルー。PL 行は使わない |
 | 資金配分 | Waterfall 専用（Summary には出さない）。statement の CF 本表行から組む（`CashAllocationResolver`）。`cff`（財務CF合計）、`cf_debt_change`（借入金・社債・CP・リース負債の増減。BS の `interest_bearing_debt` 軸と同じくリース込み）、`cf_dividends_parent`（親会社株主への配当）、`cf_buyback`（自己株式の取得による支出。取得と処分を純額で 1 行にした書類はその行。処分による収入・子会社が持つ自己株式の取得は含めない。支払は負）、`cf_other_financing`（財務CF − 有利子負債の増減 − 配当 − 自己株式の取得。自己株式の処分による収入・非支配持分への配当などを含む）、`cf_fx_effect`（換算差額。行が無い書類は 0）、`cf_cash_change`（CF 本表の期末残高 − 期首残高）、`cf_other_cash_change`（現金増減 − 営業CF − 投資CF − 財務CF − 換算差額。連結範囲の変更・売却目的資産への振替など3区分の外の行）。符号は CF のまま（収入が正、支出が負）で、`cfc + cff + cf_fx_effect + cf_other_cash_change = cf_cash_change`。財務CFの行は 標準タグの一覧 → 会社拡張タグのラベル規則 → 決まらない行だけ Jev（区分だけ選ぶ。0.9・3 回一致。金額は返させない）の順で区分し、区分した行の和が財務CF合計に 行数 × 1百万円（百万円単位の行ごとの丸め）の範囲で一致したときだけ内訳を出す（未区分・不一致・キー無しは3つとも null）。銀行は内訳を null（`cff` / 換算差額 / 現金増減は残す）。US-GAAP は HTML 本表の区分が揃わないので全て null。Jev の判断は `company_financials.llm_audit.cashAllocationJev` |
+| 上期（H1） | 業績カードの上期・下期の積み上げ専用の例外（2026-12-13 決定。別テーブル・別 ingest は作らない）。各年度に `h1_sales` / `h1_net_profit` / `h1_doc_id`、封筒に最新の通期より後の年度の上期 `latest_h1`（無ければ null）。半期報告書(160)、2024-04 開始より前の年度は第2四半期報告書(140) の当期累計コンテキスト（160 `InterimDuration`、140 `CurrentYTDDuration`）だけを `FirstHalfIncomeResolver` が読む（タグ順は通期 Summary と同じ。前年同期・3か月は使わない）。直近5年度＋翌年度。12 か月でない年度（決算期変更）には付けない。上期売上が 0 以下か通期売上を超える年は売上だけ null。statement 正本は通らない。下期は通期 − 上期でクライアントが出す。半期報告書の提出でも high-water が進み再組立する（`Api.financialsFreshnessDocTypes`） |
 | ingest 依存 | 順序変更は採らない。同一 XBRL パスで resolver 直接呼び。正本 `cache_version` が変わったら `assembly_fingerprint` 不一致で financials を再組立する（`fin-vN` は上げない） |
 
 正本の原則: 水準値は正本 resolver の結果。statement は XBRL タグ（US-GAAP 本表は `USGAAPStatementHtml`。`USGAAPHtml` は仮想タグヘルパと Extractor 単体テスト用）。notes の表パースは notes 側。financials は選んで渡すだけ。goodwill / PPE 明細は Summary 置換対象外（正本 API）。
@@ -55,6 +56,7 @@ XBRL → statement / breakdown（正本）
 | statement パススルー | `Analysis/StatementFinancialsResolver.swift` |
 | IBD 組立 | `BreakdownFinancialsResolver.financialsCanonicalInterestBearingDebt` |
 | notes | `Analysis/StatementNotesResolver.swift` |
+| 上期（H1） | `Analysis/FirstHalfIncomeResolver.swift`（`applyFirstHalfIncome`） |
 | breakdown 分母 | `Analysis/BreakdownFinancialsResolver.swift`（sales / employees / rd） |
 
 ## 関連

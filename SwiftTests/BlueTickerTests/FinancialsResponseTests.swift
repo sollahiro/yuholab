@@ -25,6 +25,47 @@ import Testing
         #expect((resp["units"] as? [String: String])?["sales"] == "currency_amount")
         #expect((resp["units"] as? [String: String])?["roe"] == "percent")
         #expect((resp["years"] as? [[String: Any]])?.isEmpty == true)
+        #expect(resp["latest_h1"] is NSNull)
+    }
+
+    /// 上期（H1）: 年度の `h1_*` と封筒の `latest_h1` は、金額を基本単位の整数で返す。
+    @Test func firstHalfValuesAreBaseUnitsInYearsAndEnvelope() throws {
+        var result = try decodeResult(#"""
+        {"code":"7201","years":[
+          {"fy_end":"2025-03-31","FinancialPeriod":"FY",
+           "RawData":{"Sales":12633.2,"NP":-6708.5,"H1Sales":5982.1,"H1NP":19.2,"H1DocID":"S100UH1A"},
+           "CalculatedData":{}}
+        ]}
+        """#)
+        result.latestFirstHalf = FirstHalfIncome(
+            fyEnd: "2026-03-31", docID: "S100UH1B", sales: 5578.7, netProfit: -2219.1)
+        let resp = FinancialsResponse(
+            code: "7201", name: "日産自動車", sector: "輸送用機器", market: "プライム", result: result)
+
+        for object in [resp.jsonObject(), resp.summaryJsonObject(), resp.analysisJsonObject()] {
+            let year = try #require((object["years"] as? [[String: Any]])?.first)
+            #expect(year["h1_sales"] as? Double == 5_982_100_000)
+            #expect(year["h1_net_profit"] as? Double == 19_200_000)
+            #expect(year["h1_doc_id"] as? String == "S100UH1A")
+            let latest = try #require(object["latest_h1"] as? [String: Any])
+            #expect(latest["fy_end"] as? String == "2026-03-31")
+            #expect(latest["doc_id"] as? String == "S100UH1B")
+            #expect(latest["sales"] as? Double == 5_578_700_000)
+            #expect(latest["net_profit"] as? Double == -2_219_100_000)
+            let units = try #require(object["units"] as? [String: String])
+            #expect(units["h1_sales"] == "currency_amount")
+            #expect(units["h1_net_profit"] == "currency_amount")
+        }
+
+        // 格納（JSONB）往復で残り、上期の無い旧行は nil で読む。
+        let stored = try JSONDecoder().decode(
+            FinancialsResponse.self, from: JSONEncoder().encode(resp))
+        #expect(stored.latestFirstHalf == result.latestFirstHalf)
+        #expect(stored.years.first?.h1Sales == 5982.1)
+        let legacy = try JSONDecoder().decode(
+            FinancialsResponse.self,
+            from: Data(#"{"schema_version":5,"code":"1","name":"","sector":"","market":"","currency":"JPY","unit":"百万円","years":[]}"#.utf8))
+        #expect(legacy.latestFirstHalf == nil)
     }
 
     /// 金額は格納（百万）から基本単位の整数へ。通貨は年度ごとで、混在するとトップは null。

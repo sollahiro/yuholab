@@ -27,10 +27,28 @@ struct FinancialsResponse: Codable {
     /// キー → 単位コード（`currency_amount` は通貨の基本単位）。
     var units: [String: String]?
     var years: [FinancialsYear]
+    /// 最新の通期より後の年度で、上期だけ提出済みのもの。無ければ nil（古いサーバーはキー無し）。
+    var latestH1: FirstHalfAmounts?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case code, name, sector, market, currency, units, years
+        case latestH1 = "latest_h1"
+    }
+}
+
+/// ある年度の上期（期首から6か月の累計）。金額は通貨の基本単位。
+struct FirstHalfAmounts: Codable, Hashable {
+    var fyEnd: String
+    var docId: String?
+    var sales: Double?
+    var netProfit: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case fyEnd = "fy_end"
+        case docId = "doc_id"
+        case sales
+        case netProfit = "net_profit"
     }
 }
 
@@ -50,6 +68,11 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
     var operatingProfit: Double?
     var operatingMargin: Double?
     var netProfit: Double?
+    /// 同じ年度の上期（期首から6か月の累計）。下期 = 通期 − 上期。
+    var h1Sales: Double?
+    var h1NetProfit: Double?
+    /// アプリで足す、通期より後の上期だけの年度（売上高・純利益は上期の値）。応答には無い。
+    var isFirstHalfOnly = false
     var roic: Double?
     var roe: Double?
     var nopatMargin: Double?
@@ -110,6 +133,8 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
         case operatingProfit = "operating_profit"
         case operatingMargin = "operating_margin"
         case netProfit = "net_profit"
+        case h1Sales = "h1_sales"
+        case h1NetProfit = "h1_net_profit"
         case roic, roe
         case nopatMargin = "nopat_margin"
         case investedCapitalTurnover = "invested_capital_turnover"
