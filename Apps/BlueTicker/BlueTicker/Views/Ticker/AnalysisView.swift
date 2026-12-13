@@ -1418,8 +1418,25 @@ struct ManagementEfficiencySection: View {
                         detail: latest.map { "\(Format.percent(series.value($0), digits: 2))（\(Format.fy($0.fyEnd))）" }
                     )
                 })
+                if ratioName == "RORA" { roraNote }
             }
         }
+    }
+
+    /// 銀行だけに出す RORA の説明。ROIC の枠に RORA を出していることを読み手に伝える。
+    private var roraNote: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("RORA（リスク・アセット利益率）")
+                .font(.footnote.bold())
+                .foregroundStyle(Theme.text)
+            Text("純利益をリスク・アセット（損の出やすさで重みづけした貸出や有価証券など）で割った比率です。銀行業ではROICに代えて、RORAを表示しています。")
+                .font(.footnote)
+                .foregroundStyle(Theme.textMuted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Theme.textMuted.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     private enum RatioSeries: String, CaseIterable, Identifiable {
