@@ -1875,13 +1875,24 @@ private struct ProfitDefinitionBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            // 棒全体が売上高。上に棒の端から端までの括弧を引き、その上に売上高を出す。
             Text("\(terms.sales) \(format(sales))")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Theme.text)
+                .frame(maxWidth: .infinity)
             GeometryReader { proxy in
                 let width = proxy.size.width
                 let costEnd = width * CGFloat((sales - grossProfit) / sales)
                 VStack(alignment: .leading, spacing: 4) {
+                    // 売上高の範囲を示す括弧（棒の全体）。
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: 6))
+                        path.addLine(to: CGPoint(x: 0, y: 1))
+                        path.addLine(to: CGPoint(x: width - 2, y: 1))
+                        path.addLine(to: CGPoint(x: width - 2, y: 6))
+                    }
+                    .stroke(Theme.textMuted, lineWidth: 1)
+                    .frame(height: 6)
                     HStack(spacing: 0) {
                         ForEach(parts, id: \.name) { part in
                             RoundedRectangle(cornerRadius: 3)
@@ -1902,7 +1913,7 @@ private struct ProfitDefinitionBar: View {
                     .frame(height: 6)
                 }
             }
-            .frame(height: 38)
+            .frame(height: 48)
             Text("\(terms.grossProfit) \(format(grossProfit))")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Theme.text)
@@ -1970,9 +1981,10 @@ private struct GrossProfitArea: View {
 
     var body: some View {
         Canvas { context, size in
-            let left: CGFloat = 44
+            // 左は「66.6%」が太字でも切れない幅を取る。上は、粗利率の文字を上下にずらしても切れない余白。
+            let left: CGFloat = 56
             let right: CGFloat = 100
-            let top: CGFloat = 8
+            let top: CGFloat = 14
             let bottom: CGFloat = 22
             let plotWidth = size.width - left - right
             let plotHeight = size.height - top - bottom
@@ -2026,15 +2038,33 @@ private struct GrossProfitArea: View {
             }
             callout(terms.marginFactor, marginFactor, fromX: x(s1), atY: band.midY)
             callout(terms.salesFactor, salesFactor, fromX: max(x(s0), x(s1)), atY: max(band.maxY + 26, (y(m0) + base) / 2 + 14))
-            // 縦軸の粗利率と、下の売上。
+            // 縦軸の粗利率。前期はグレー、当期は白の太字。近くて重なるときは、高い方を上へ、低い方を下へ離す。
+            var priorY = y(m0)
+            var currentY = y(m1)
+            let labelGap: CGFloat = 14
+            if abs(currentY - priorY) < labelGap {
+                let middle = (currentY + priorY) / 2
+                let upper = middle - labelGap / 2
+                let lower = middle + labelGap / 2
+                if m1 >= m0 {
+                    currentY = upper
+                    priorY = lower
+                } else {
+                    currentY = lower
+                    priorY = upper
+                }
+            }
             ctx.draw(
                 Text(Format.percent(m0 * 100)).font(.caption2.monospacedDigit()).foregroundStyle(Theme.textMuted),
-                at: CGPoint(x: left - 5, y: y(m0)), anchor: .trailing)
+                at: CGPoint(x: left - 6, y: priorY), anchor: .trailing)
             ctx.draw(
                 Text(Format.percent(m1 * 100)).font(.caption2.monospacedDigit().bold()).foregroundStyle(Theme.text),
-                at: CGPoint(x: left - 5, y: y(m1) + (abs(y(m1) - y(m0)) < 12 ? (m1 > m0 ? -6 : 6) : 0)), anchor: .trailing)
+                at: CGPoint(x: left - 6, y: currentY), anchor: .trailing)
+            // 下の売上。粗利率と同じく、前期はグレー、当期は白の太字。
+            let salesLine = Text("\(terms.sales) \(format(s0)) → ").foregroundStyle(Theme.textMuted)
+                + Text(format(s1)).bold().foregroundStyle(Theme.text)
             ctx.draw(
-                Text("\(terms.sales) \(format(s0)) → \(format(s1))").font(.caption2).foregroundStyle(Theme.textMuted),
+                salesLine.font(.caption2.monospacedDigit()),
                 at: CGPoint(x: left + plotWidth / 2, y: base + 12), anchor: .center)
         }
         .frame(height: 190)

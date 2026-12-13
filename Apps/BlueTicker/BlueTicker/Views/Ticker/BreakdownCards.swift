@@ -381,6 +381,9 @@ private struct SegmentCard: View {
             YearTables(count: model.columns.count, selected: selectedIndex) { index in
                 SegmentYearTable(model: model, index: index)
             }
+            if model.salesBasis == "bank" {
+                AnalysisNote(text: "銀行のため、一般企業の売上高に代えて業務粗利益を表示しています。")
+            }
             if model.layout.hasNegative {
                 AnalysisNote(text: "マイナスの区分は0から下向きに積んでいます。")
             }
@@ -469,19 +472,21 @@ private struct SegmentYearTable: View {
         let total = rows.reduce(0) { $0 + $1.value }
         let shown = rows.compactMap { profits[$0.key] }
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 8) {
                 Text(label)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(sales.unit.isEmpty ? salesTitle : "\(salesTitle)（\(sales.unit)）")
+                Text(tableHeader(salesTitle, unit: sales.unit))
                     .frame(width: salesWidth, alignment: .trailing)
                 Text("構成比").frame(width: shareWidth, alignment: .trailing)
-                Text(profitColumn.unit.isEmpty ? "利益" : "利益（\(profitColumn.unit)）")
+                Text(tableHeader("利益", unit: profitColumn.unit))
                     .frame(width: profitWidth, alignment: .trailing)
             }
+            // 見出しは縮めず同じ大きさにそろえる。単位は名前の下の行に置く。
             .font(.caption)
             .foregroundStyle(Theme.textMuted)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .multilineTextAlignment(.trailing)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
             ForEach(rows) { row in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     SeriesLabel(label: row.label, colorIndex: row.colorIndex, mark: row.mark)
@@ -553,6 +558,11 @@ private struct RegionCard: View {
     }
 }
 
+/// 表の列見出し。単位があれば名前の下の行に「（十億円）」のように置く。
+private func tableHeader(_ name: String, unit: String) -> String {
+    unit.isEmpty ? name : "\(name)\n（\(unit)）"
+}
+
 /// 灰色の棒の凡例。地域別の内訳が無い年は、連結売上高を灰色で出す。
 private struct MissingYearLegend: View {
     var body: some View {
@@ -584,17 +594,19 @@ private struct RegionYearTable: View {
         let sales = AmountColumn(values: model.columns.flatMap { $0.items.map(\.value) })
         let total = rows.reduce(0) { $0 + $1.value }
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 8) {
                 Text(model.columns.indices.contains(index) ? model.columns[index].label : "")
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(sales.unit.isEmpty ? "売上高" : "売上高（\(sales.unit)）")
+                Text(tableHeader("売上高", unit: sales.unit))
                     .frame(width: salesWidth, alignment: .trailing)
                 Text("構成比").frame(width: shareWidth, alignment: .trailing)
             }
+            // 見出しは縮めず同じ大きさにそろえる。単位は名前の下の行に置く。
             .font(.caption)
             .foregroundStyle(Theme.textMuted)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .multilineTextAlignment(.trailing)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
             ForEach(rows) { row in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     SeriesLabel(label: row.label, colorIndex: row.colorIndex, mark: .none)
