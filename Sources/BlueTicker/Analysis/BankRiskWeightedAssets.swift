@@ -81,8 +81,9 @@ enum BankRiskWeightedAssets {
 
     /// ラベル直後の金額列。複数期の表は右端が当期。「前年比較／増減」の列がある表は右端が差なので 1 つ手前。
     /// 項目番号（"4" など、カンマも小数点も無い 1 桁）は金額ではないので捨てる。
+    /// ラベルと金額の間の丸数字の項目番号（みずほの「リスク・アセットの額 ⑥」）は読み飛ばす。
     private static func number(afterLabelPattern label: String, in window: String) -> LabeledNumber? {
-        let pattern = label + #"\s?(億円|百万円|千円)?((?: ?[△▲]?[0-9][0-9,]*(?:\.[0-9]+)?(?![0-9,.]))+)"#
+        let pattern = label + #"\s?(?:[①-⑳]\s?)?(億円|百万円|千円)?((?: ?[△▲]?[0-9][0-9,]*(?:\.[0-9]+)?(?![0-9,.]))+)"#
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let m = regex.firstMatch(in: window, range: NSRange(window.startIndex..., in: window)),
               let whole = Range(m.range, in: window),
@@ -107,7 +108,8 @@ enum BankRiskWeightedAssets {
     }
 
     private static func rwa(inWindow window: String) -> Double? {
-        guard let rwa = number(afterLabelPattern: #"リスク・?アセット(?:等)?の額"#, in: window), rwa.value > 0,
+        // 内訳の「信用リスク・アセットの額」は合計ではないので拾わない。
+        guard let rwa = number(afterLabelPattern: #"(?<!信用)リスク・?アセット(?:等)?の額"#, in: window), rwa.value > 0,
               let required = number(afterLabelPattern: #"総所要自己資本額(?:\(.*?\))?"#, in: window),
               let unit = rwa.unit ?? rwa.leadingUnit
         else { return nil }
