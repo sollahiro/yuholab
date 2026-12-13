@@ -4,6 +4,20 @@ import Testing
 @testable import BltServerCore
 
 @Suite struct CompanyIconCacheTests {
+    private actor Gate {
+        private var opened = false
+        private var waiters: [CheckedContinuation<Void, Never>] = []
+        func wait() async {
+            if opened { return }
+            await withCheckedContinuation { waiters.append($0) }
+        }
+        func open() {
+            opened = true
+            for w in waiters { w.resume() }
+            waiters = []
+        }
+    }
+
     private actor Counter {
         var calls = 0
         func hit() { calls += 1 }
@@ -11,16 +25,21 @@ import Testing
 
     @Test func slowFetchReturnsWithoutIconThenFillsLater() async {
         let cache = CompanyIconCache(ttl: 600, waitBudget: .milliseconds(50))
-        let started = Date()
+        let gate = Gate()
+        // 取得は gate が開くまで終わらない。待ち時間の上限で戻ってくること自体が「待たない」の検証
+        // （実時間の比較は負荷の高い CI で不安定なので使わない）。
         let first = await cache.urls(for: ["7203"]) { _ in
-            try? await Task.sleep(for: .milliseconds(400))
+            await gate.wait()
             return ["7203": "https://i/7203.png"]
         }
         #expect(first.isEmpty)
-        #expect(Date().timeIntervalSince(started) < 0.3)  // Neon の起動待ちを待たない
-        try? await Task.sleep(for: .milliseconds(600))
-        let second = await cache.urls(for: ["7203"]) { _ in nil }
-        #expect(second["7203"] == "https://i/7203.png")  // 裏の取得で埋まる
+        await gate.open()
+        var filled: [String: String] = [:]
+        for _ in 0..<200 where filled.isEmpty {  // 裏の取得が終わるまで最大約10秒
+            try? await Task.sleep(for: .milliseconds(50))
+            filled = await cache.urls(for: ["7203"]) { _ in nil }
+        }
+        #expect(filled["7203"] == "https://i/7203.png")  // 裏の取得で埋まる
     }
 
     @Test func failedFetchIsNotCachedAsNegative() async {
@@ -48,8 +67,11 @@ import Testing
             return ["7203": "https://i/new.png"]
         }
         #expect(served["7203"] == "https://i/old.png")  // 期限切れでも待たずに古い値
-        try? await Task.sleep(for: .milliseconds(300))
-        let after = await cache.urls(for: ["7203"]) { _ in nil }
+        var after: [String: String] = [:]
+        for _ in 0..<200 where after["7203"] != "https://i/new.png" {
+            try? await Task.sleep(for: .milliseconds(50))
+            after = await cache.urls(for: ["7203"]) { _ in nil }
+        }
         #expect(after["7203"] == "https://i/new.png")  // 後から更新される
     }
 
