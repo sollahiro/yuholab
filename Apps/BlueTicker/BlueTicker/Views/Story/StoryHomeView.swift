@@ -222,13 +222,21 @@ struct StoryHomeView: View {
             }
             // レールが出ている間はリストを動かさない（引き上げはレールを隠すだけ。リストの先頭の行が見えたまま隠れる）。
             // VoiceOver ではリストを読み進められるよう、レールが出ていても動かせる。
-            .scrollDisabled(draggingCode != nil || (!trayHidden && !voiceOverEnabled))
+            // 引き下げてレールを出した直後は、弾んで先頭へ戻り切るまで止めない（途中で止めると、ずれた位置のまま固まる）。
+            .scrollDisabled(draggingCode != nil || (!trayHidden && !voiceOverEnabled && !homeScrolling))
             .scrollPosition($listPosition)
             .scrollIndicators(.hidden)
             // リストが短くても、隠したあと先頭で引き下げられるように、いつも弾ませる。
             .scrollBounceBehavior(.always, axes: .vertical)
             .simultaneousGesture(trayHideGesture)
-            .onScrollPhaseChange { _, phase in homeScrolling = phase != .idle }
+            .onScrollPhaseChange { _, phase in
+                homeScrolling = phase != .idle
+                guard phase == .idle else { return }
+                // 止まった位置は先頭より上にはならない。引き下げた量が残っていると行が上へずれたままになるので消す。
+                if listPullDown != 0 { listPullDown = 0 }
+                // レールが出ている間は、リストを先頭に置く（VoiceOver では読み進めた位置のまま）。
+                if !trayHidden, !voiceOverEnabled { listPosition.scrollTo(edge: .top) }
+            }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
                 let pull = min(y, 0)
                 if pull != listPullDown { listPullDown = pull }
@@ -284,9 +292,9 @@ struct StoryHomeView: View {
         ListHaptics.trayToggled()
         withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.28)) {
             trayHidden = hide
-            // レールを出したらリストは先頭から（出ている間はリストを動かさないので）。
-            if !hide { listPosition.scrollTo(edge: .top) }
         }
+        // レールを出したらリストは先頭から。指で動かしている最中は止まってから先頭へ置く（`onScrollPhaseChange`）。
+        if !hide, !homeScrolling { listPosition.scrollTo(edge: .top) }
     }
 
     private func sectionHeader<Trailing: View>(
