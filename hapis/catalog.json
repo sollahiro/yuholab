@@ -226,7 +226,7 @@
           "in": "query",
           "required": false,
           "description": "Metric key. Default external_sales.",
-          "schema": { "type": "string", "enum": ["external_sales", "profit", "capital_expenditures", "noncurrent_asset_additions"] }
+          "schema": { "type": "string", "enum": ["external_sales", "profit"] }
         },
         {
           "name": "key",

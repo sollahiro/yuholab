@@ -256,18 +256,17 @@ public enum StatementNoteResolveResult: Sendable {
 /// - スカラー値の note は `value`/`unit` を使う
 /// - 表形式の note（EPS/BPS等・PPE明細・のれん明細）は `items` を使う
 ///   （`StatementLineItem` を再利用し、Statement 本体と表現を揃える）
-/// - 設備投資概要は `capexSegments`、発行済株式総数は `issuedSharesAsOf`（期末の離散タグ）。
+/// - 発行済株式総数は `issuedSharesAsOf`（期末の離散タグ）。
 ///   表パーサ廃止前の行が持つ `issued_shares_events` キーは読まない
 /// - 借入金等明細表は `borrowingsComponents`（当期首/当期末残高・平均利率、2026-08-02再設計。
 ///   単一値の `items` では平均利率を表現できないため専用型に切り出した）
 ///
-/// REST `note` JSON の `securities` / `policy_holding_summary` / `dividend_events` は
-/// 廃止した note_type のキー。残す注記でも常に null で出す（キー削除は breaking）。
+/// REST `note` JSON の `securities` / `policy_holding_summary` / `dividend_events` / `capex_segments` は
+/// 廃止した note_type のキー（`capex_segments` は設備投資等の概要。2026-12-13 に抽出をやめた）。残す注記でも常に null で出す（キー削除は breaking）。
 public struct StatementNotePayload: Codable, Sendable {
     public var value: Double?
     public var unit: String?
     public var items: [StatementLineItem]?
-    public var capexSegments: [CapexSegmentPayload]?
     /// 期末スナップショット（離散XBRLタグ）。`issued_shares_and_capital` note_type 専用。
     public var issuedSharesAsOf: IssuedSharesAsOfPayload?
     public var borrowingsComponents: [BorrowingsComponentPayload]?
@@ -278,7 +277,6 @@ public struct StatementNotePayload: Codable, Sendable {
 
     public init(
         value: Double? = nil, unit: String? = nil, items: [StatementLineItem]? = nil,
-        capexSegments: [CapexSegmentPayload]? = nil,
         issuedSharesAsOf: IssuedSharesAsOfPayload? = nil,
         borrowingsComponents: [BorrowingsComponentPayload]? = nil,
         perShareHistory: [PerShareHistoryPoint]? = nil,
@@ -287,7 +285,6 @@ public struct StatementNotePayload: Codable, Sendable {
         self.value = value
         self.unit = unit
         self.items = items
-        self.capexSegments = capexSegments
         self.issuedSharesAsOf = issuedSharesAsOf
         self.borrowingsComponents = borrowingsComponents
         self.perShareHistory = perShareHistory
@@ -304,7 +301,7 @@ public struct StatementNotePayload: Codable, Sendable {
             "securities": NSNull(),
             "policy_holding_summary": NSNull(),
             "dividend_events": NSNull(),
-            "capex_segments": capexSegments.map { $0.map { $0.jsonObject() } } as Any? ?? NSNull(),
+            "capex_segments": NSNull(),
             "borrowings_components": borrowingsComponents.map { $0.map { $0.jsonObject() } } as Any? ?? NSNull(),
             "as_of_period_end": issuedSharesAsOf?.jsonObject() as Any? ?? NSNull(),
             "per_share_history": perShareHistory.map { $0.map { $0.jsonObject() } } as Any? ?? NSNull(),
@@ -341,39 +338,6 @@ public struct BorrowingsComponentPayload: Codable, Sendable {
             "prior_balance": priorBalance as Any? ?? NSNull(),
             "current_balance": currentBalance as Any? ?? NSNull(),
             "average_interest_rate_percent": averageInterestRatePercent as Any? ?? NSNull(),
-            "is_total": isTotal,
-        ]
-    }
-}
-
-/// 設備投資1セグメント分（`capital_expenditures_overview` note_type 専用）。単一セグメント企業
-/// （報告セグメントが1つで内訳表を持たない）は `segmentName: nil` の1行のみを返す。前年度比（％）・
-/// 主な内容・目的はXBRLタグとして構造化されておらず注記のHTML表にのみ存在するため、
-/// `resolveCapitalExpendituresOverview` が表をパースして埋める（複数セグメント企業のみ）。
-public struct CapexSegmentPayload: Codable, Sendable {
-    public var segmentName: String?
-    public var investmentAmount: Double?
-    public var yoyPercent: Double?
-    public var description: String?
-    public var isTotal: Bool
-
-    public init(
-        segmentName: String?, investmentAmount: Double?, yoyPercent: Double?, description: String?,
-        isTotal: Bool = false
-    ) {
-        self.segmentName = segmentName
-        self.investmentAmount = investmentAmount
-        self.yoyPercent = yoyPercent
-        self.description = description
-        self.isTotal = isTotal
-    }
-
-    public func jsonObject() -> [String: Any] {
-        [
-            "segment_name": segmentName as Any? ?? NSNull(),
-            "investment_amount": investmentAmount as Any? ?? NSNull(),
-            "yoy_percent": yoyPercent as Any? ?? NSNull(),
-            "description": description as Any? ?? NSNull(),
             "is_total": isTotal,
         ]
     }

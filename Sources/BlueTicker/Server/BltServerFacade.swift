@@ -43,8 +43,6 @@ public struct BltServerContext: Sendable {
     let geographyColumnDecider: (any RevenueRecognitionColumnDeciding)?
     /// セグメント情報 html_table の列・行選択。同じキーが無いときは列デサイダへ落とす。
     let segmentInfoDecider: (any SegmentInfoDeciding)?
-    /// 設備投資マトリクスの本文総額。同じキーが無いときは nil。
-    let capexProseDecider: (any CapexProseDeciding)?
     /// 有利子負債の行分類と近似重複判定。同じキーが無いときは nil（未分類行は needs_review）。
     let interestBearingDebtDecider: (any InterestBearingDebtDeciding)?
     /// Summary `sga` の Jev 行選択。同じキーが無いときは nil（タグ経路が空のまま）。
@@ -59,8 +57,6 @@ public struct BltServerContext: Sendable {
     let revenueRecognitionRowRoleDecider: (any RevenueRecognitionRowRoleDeciding)?
     /// 合計だけタグの従業員表がセグメント別かの判定。同じキーが無いときは nil（not_found のまま）。
     let employeesTableDecider: (any EmployeesTableDeciding)?
-    /// 設備投資等の概要で未タグ行の種別（reconciling / segment）の判定。同じキーが無いときは nil（行を足さない）。
-    let capexOverviewRowDecider: (any CapexOverviewRowDeciding)?
     /// 関係会社表の区分（目印の無い表だけ）。同じキーが無いときは nil（区分は unclassified のまま）。
     let segmentReorgDecider: (any SegmentReorgDeciding)?
     /// employees / rd / goodwill / 報告セグメント指標軸が同一 doc を軸ループで再パースしないためのメモ。
@@ -74,7 +70,6 @@ public struct BltServerContext: Sendable {
         revenueRecognitionColumnDecider: (any RevenueRecognitionColumnDeciding)? = nil,
         geographyColumnDecider: (any RevenueRecognitionColumnDeciding)? = nil,
         segmentInfoDecider: (any SegmentInfoDeciding)? = nil,
-        capexProseDecider: (any CapexProseDeciding)? = nil,
         interestBearingDebtDecider: (any InterestBearingDebtDeciding)? = nil,
         sgaLineDecider: (any SgaLineDeciding)? = nil,
         cashFlowFinancingDecider: (any CashFlowFinancingRowDeciding)? = nil,
@@ -82,7 +77,6 @@ public struct BltServerContext: Sendable {
         segmentProfitDecider: (any SegmentProfitDeciding)? = nil,
         revenueRecognitionRowRoleDecider: (any RevenueRecognitionRowRoleDeciding)? = nil,
         employeesTableDecider: (any EmployeesTableDeciding)? = nil,
-        capexOverviewRowDecider: (any CapexOverviewRowDeciding)? = nil,
         segmentReorgDecider: (any SegmentReorgDeciding)? = nil
     ) {
         self.cacheDir = cacheDir
@@ -98,7 +92,6 @@ public struct BltServerContext: Sendable {
         self.revenueRecognitionColumnDecider = revenueRecognitionColumnDecider
         self.geographyColumnDecider = geographyColumnDecider
         self.segmentInfoDecider = segmentInfoDecider
-        self.capexProseDecider = capexProseDecider
         self.interestBearingDebtDecider = interestBearingDebtDecider
         self.sgaLineDecider = sgaLineDecider
         self.cashFlowFinancingDecider = cashFlowFinancingDecider
@@ -106,7 +99,6 @@ public struct BltServerContext: Sendable {
         self.segmentProfitDecider = segmentProfitDecider
         self.revenueRecognitionRowRoleDecider = revenueRecognitionRowRoleDecider
         self.employeesTableDecider = employeesTableDecider
-        self.capexOverviewRowDecider = capexOverviewRowDecider
         self.segmentReorgDecider = segmentReorgDecider
         self.businessSegmentDimensionCache = BusinessSegmentDimensionCache()
     }
@@ -214,9 +206,6 @@ public func makeBltServerContext() async -> BltServerContext? {
     let segmentInfoDecider: (any SegmentInfoDeciding)? = decisionsClient.map {
         OpenRouterSegmentInfoDecider(client: $0)
     }
-    let capexProseDecider: (any CapexProseDeciding)? = decisionsClient.map {
-        OpenRouterCapexProseDecider(client: $0)
-    }
     let interestBearingDebtDecider: (any InterestBearingDebtDeciding)? = decisionsClient.map {
         OpenRouterInterestBearingDebtDecider(client: $0)
     }
@@ -238,9 +227,6 @@ public func makeBltServerContext() async -> BltServerContext? {
     let employeesTableDecider: (any EmployeesTableDeciding)? = decisionsClient.map {
         OpenRouterEmployeesTableDecider(client: $0)
     }
-    let capexOverviewRowDecider: (any CapexOverviewRowDeciding)? = decisionsClient.map {
-        OpenRouterCapexOverviewRowDecider(client: $0)
-    }
     let segmentReorgDecider: (any SegmentReorgDeciding)? = decisionsClient.map {
         OpenRouterSegmentReorgDecider(client: $0)
     }
@@ -251,7 +237,6 @@ public func makeBltServerContext() async -> BltServerContext? {
         revenueRecognitionColumnDecider: revenueRecognitionColumnDecider,
         geographyColumnDecider: geographyColumnDecider,
         segmentInfoDecider: segmentInfoDecider,
-        capexProseDecider: capexProseDecider,
         interestBearingDebtDecider: interestBearingDebtDecider,
         sgaLineDecider: sgaLineDecider,
         cashFlowFinancingDecider: cashFlowFinancingDecider,
@@ -259,7 +244,6 @@ public func makeBltServerContext() async -> BltServerContext? {
         segmentProfitDecider: segmentProfitDecider,
         revenueRecognitionRowRoleDecider: revenueRecognitionRowRoleDecider,
         employeesTableDecider: employeesTableDecider,
-        capexOverviewRowDecider: capexOverviewRowDecider,
         segmentReorgDecider: segmentReorgDecider)
 }
 
@@ -708,78 +692,12 @@ public extension BltServerContext {
                                         audit: result.audit.map(llmBreakdownAuditPayload(from:))))
     }
 
-    /// segment-v3: 売上・利益・CE・NAA を member 和集合の1行に載せ、Overview は別ブロック。
+    /// segment-v3: 売上・利益を member 和集合の1行に載せる。
     fileprivate func segmentPayloadWithMetricCells(
         _ payload: BreakdownSnapshotPayload, docID: String, xbrlDir: URL
     ) async -> BreakdownSnapshotPayload {
         let cached = await businessSegmentDimensionCache.load(docID: docID, xbrlDir: xbrlDir)
         let memberParents = XBRLUtils.operatingSegmentMemberParents(in: xbrlDir)
-        let ceTags = SegmentMetricDiscovery.capitalExpenditureTags(in: cached.facts)
-        let naaTags = Xbrl.segmentNoncurrentAssetAdditionTags
-        let cePresent = CapexNormalizer.filingHasCurrentTags(in: xbrlDir, tags: ceTags)
-        let naaPresent = CapexNormalizer.filingHasCurrentTags(in: xbrlDir, tags: naaTags)
-        let allTags = XBRLUtils.collectAllNumericElements(in: xbrlDir, nilAsZero: false)
-        let durationFS = fieldSetFromDuration(allTags)
-        let ceItem = resolveItem(durationFS, tags: ceTags)
-        let naaItem = resolveItem(durationFS, tags: naaTags)
-        let ceTotal: (value: Double, tag: String)? =
-            ceItem.current.flatMap { value in
-                guard let tag = ceItem.tag, value != 0 else { return nil }
-                return (value, tag)
-            }
-        let naaTotal: (value: Double, tag: String)? =
-            naaItem.current.flatMap { value in
-                guard let tag = naaItem.tag, value != 0 else { return nil }
-                return (value, tag)
-            }
-        var capitalExpenditures = BreakdownNormalizer.normalizeCapitalExpenditures(
-            facts: cached.facts, labelsByTag: cached.labelsByTag, memberParents: memberParents)
-        capitalExpenditures = CapexNormalizer.withCompanyTotalDenominator(
-            capitalExpenditures, companyTotal: ceTotal, warningPrefix: "capital_expenditures")
-            ?? (cePresent
-                ? CapexNormalizer.companyTotalSnapshot(
-                    axis: breakdownAxisCapitalExpenditures, total: ceTotal,
-                    warningPrefix: "capital_expenditures")
-                : nil)
-        var noncurrent = BreakdownNormalizer.normalizeNoncurrentAssetAdditions(
-            facts: cached.facts, labelsByTag: cached.labelsByTag, memberParents: memberParents)
-        noncurrent = CapexNormalizer.withCompanyTotalDenominator(
-            noncurrent, companyTotal: naaTotal, warningPrefix: "noncurrent_asset_additions")
-            ?? (!cePresent && naaPresent
-                ? CapexNormalizer.companyTotalSnapshot(
-                    axis: breakdownAxisNoncurrentAssetAdditions, total: naaTotal,
-                    warningPrefix: "noncurrent_asset_additions")
-                : nil)
-        var overviewFacts = BreakdownNormalizer.normalizeCapitalExpendituresOverview(
-            facts: cached.facts, labelsByTag: cached.labelsByTag, memberParents: memberParents)
-        if let snapshot = overviewFacts {
-            let filled = await CapexOverviewUntaggedRowFill.fill(
-                snapshot: snapshot, facts: cached.facts, xbrlDir: xbrlDir,
-                decider: capexOverviewRowDecider, docID: docID)
-            // 表にもタグにも無い「その他」「全社」の金額が本文の文章にだけある会社（4680・9336 等）
-            let prose = await CapexOverviewProseRemainderFill.fill(
-                snapshot: filled.snapshot,
-                plainText: CapexProseTotalDecision.overviewPlainText(in: xbrlDir),
-                decider: capexProseDecider, docID: docID)
-            overviewFacts = prose.snapshot
-        }
-        var overviewHTML: BreakdownSnapshot?
-        if case .resolved(let note, _, _) =
-            StatementNotesResolver.resolveCapitalExpendituresOverview(xbrlDir: xbrlDir),
-            let segments = note.capexSegments
-        {
-            overviewHTML = BreakdownNormalizer.normalizeCapitalExpendituresOverview(
-                segments: segments)
-        }
-        let overviewItem = BreakdownFinancialsResolver.breakdownCanonicalCapexOverviewItem(
-            xbrlDir: xbrlDir)
-        let overviewTotal: BreakdownMetricCellPayload? =
-            overviewItem.value.flatMap { value in
-                guard let tag = overviewItem.tag, value != 0 else { return nil }
-                return BreakdownMetricCellPayload(
-                    value: value, basis: breakdownSourceXbrlFacts, source: tag)
-            }
-        let overview = SegmentV3.pickOverview(html: overviewHTML, facts: overviewFacts)
         // 「外部顧客への売上高」と「その他の収益を含む計」が両方あるときは、連結売上高に一致する計を採る。
         let externalResolution = SegmentExternalSales.resolve(
             facts: cached.facts,
@@ -796,10 +714,8 @@ public extension BltServerContext {
             else { continue }
             if memberPrefixes[member] == nil { memberPrefixes[member] = prefix }
         }
-        var assembled = SegmentV3.assemble(
-            segment: payload, capitalExpenditures: capitalExpenditures,
-            noncurrentAssetAdditions: noncurrent, overview: overview,
-            overviewTotal: overviewTotal, external: external,
+        return SegmentV3.assemble(
+            segment: payload, external: external,
             externalSalesBasis: externalResolution?.salesBasis,
             priorYearExternal: externalResolution?.salesBasis == segmentSalesBasisExternal
                 ? SegmentExternalSales.priorYear(
@@ -808,22 +724,6 @@ public extension BltServerContext {
                 : nil,
             edinetCode: edinetCode, memberPrefixes: memberPrefixes,
             labelsByTag: cached.labelsByTag)
-        if assembled.overview?.total == nil {
-            let filled = await fillCapexProse(
-                payload: BreakdownSnapshotPayload(
-                    axis: breakdownAxisCapex, denominator: 0, denominatorTag: "",
-                    rows: [], sourceKind: assembled.sourceKind, needsReview: false, warnings: []),
-                xbrlDir: xbrlDir, docID: docID)
-            if case .resolved(let result) = filled,
-                let yen = result.payload.capitalExpendituresOverview, yen.denominator > 0
-            {
-                var block = assembled.overview ?? SegmentOverviewPayload(total: nil, categories: [])
-                block.total = BreakdownMetricCellPayload(
-                    value: yen.denominator, basis: result.source, source: yen.denominatorTag)
-                assembled.overview = block
-            }
-        }
-        return assembled
     }
 
     /// 内訳取り込み: 書類1件分の geography 軸内訳を解決する。`GeographyBreakdownResolver` が
@@ -1028,78 +928,6 @@ public extension BltServerContext {
 }
 
 private extension BltServerContext {
-    /// 本文総額と remainder / exclusion。タグが無い書類で応答が無いときは行を作らず failed。
-    /// 決定論のマトリクスがあるときは、Overview 本文の応答無しで既存セルを捨てない。
-    internal func fillCapexProse(
-        payload: BreakdownSnapshotPayload?, xbrlDir: URL, docID: String
-    ) async -> CapexProseFillResult {
-        if var payload {
-            let filled = await fillCapexTaggedShortfalls(
-                payload: payload, xbrlDir: xbrlDir, docID: docID)
-            payload = filled.payload
-            if payload.capitalExpendituresOverview == nil,
-                let decider = capexProseDecider,
-                let text = CapexProseTotalDecision.overviewPlainText(in: xbrlDir)
-            {
-                switch await CapexProseTotalDecision.decide(
-                    plainText: text, docID: docID, decider: decider)
-                {
-                case .applied(let total):
-                    payload = CapexProseTotalDecision.applyCompanyTotal(to: payload, total: total)
-                    let audit = filled.audit ?? .segmentNoteJev(total.audit)
-                    return .resolved((payload, payload.sourceKind, audit))
-                case .unavailable:
-                    // Jev が不達のまま概要なしの行を確定すると、現行版の決定論の行として以後 skip され、
-                    // 本文の総額が入らない。確定せず再試行する(既存の行は変えない)。
-                    return .failed
-                case .notApplied:
-                    break
-                }
-            }
-            return .resolved((payload, payload.sourceKind, filled.audit))
-        }
-        guard let decider = capexProseDecider else { return .notFound }
-        guard let text = CapexProseTotalDecision.overviewPlainText(in: xbrlDir) else { return .notFound }
-        switch await CapexProseTotalDecision.decide(plainText: text, docID: docID, decider: decider)
-        {
-        case .applied(let total):
-            let snapshot = CapexProseTotalDecision.snapshotFromCompanyTotal(total)
-            return .resolved((snapshot, breakdownSourceCapexProse, .segmentNoteJev(total.audit)))
-        case .notApplied:
-            return .notFound
-        case .unavailable:
-            return .failed
-        }
-    }
-
-    func fillCapexTaggedShortfalls(
-        payload: BreakdownSnapshotPayload, xbrlDir: URL, docID: String
-    ) async -> (payload: BreakdownSnapshotPayload, audit: LLMBreakdownAuditPayload?) {
-        guard let decider = capexProseDecider,
-            let text = CapexProseTotalDecision.overviewPlainText(in: xbrlDir)
-        else { return (payload, nil) }
-        var current = payload
-        var audit: LLMBreakdownAuditPayload?
-        for cell in [CapexProseCell.flow, .overview] {
-            let remainder = await CapexProseTotalDecision.fillShortfall(
-                payload: current, cell: cell, plainText: text, docID: docID, decider: decider)
-            if remainder.audit != nil {
-                current = remainder.payload
-                audit = remainder.audit.map { .segmentNoteJev($0) }
-                continue
-            }
-            let excluded = await CapexProseTotalDecision.fillExclusion(
-                payload: current, cell: cell, plainText: text, docID: docID, decider: decider)
-            if excluded.audit != nil {
-                current = excluded.payload
-                audit = excluded.audit.map { .segmentNoteJev($0) }
-            }
-        }
-        return (current, audit)
-    }
-}
-
-private extension BltServerContext {
     /// 有利子負債の内訳（axis=`interest_bearing_debt`）を解決する。
     /// Jev の応答無し（`.unavailable`）は行を作らず `.failed`（再試行する）。
     func resolveInterestBearingDebtBreakdownImpl(
@@ -1128,12 +956,6 @@ private extension BltServerContext {
             return .failed
         }
     }
-}
-
-enum CapexProseFillResult {
-    case resolved((payload: BreakdownSnapshotPayload, source: String, audit: LLMBreakdownAuditPayload?))
-    case failed
-    case notFound
 }
 
 public extension BltServerContext {

@@ -35,7 +35,10 @@ import Foundation
 /// これだけを指定すると 404。応答の `amount_yen` / `segment_label` は常に null）。
 /// v27（2026-12-10）: relations の `major_shareholder_of`（大株主になっている先＝逆引き）を廃止した（breaking。
 /// `type=major_shareholder_of` は無視し、これだけを指定すると 404。応答の `evidence.from_code` は常に `code` と同じ）。
-public let apiSkillsSchemaVersion = 27
+/// v28（2026-12-13）: segment の行セル `capital_expenditures` / `noncurrent_asset_additions` と overview ブロックを廃止し、
+/// `GET /waterfall/segment` の `metric=capital_expenditures` / `noncurrent_asset_additions` を 400 にした
+/// （breaking。設備投資は financials の capital_expenditures（キャッシュ・フロー計算書の支出）だけにする）。
+public let apiSkillsSchemaVersion = 28
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -353,8 +356,8 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 interest_bearing_debt に対応。旧 axis=product_service は廃止（404）。axis=fixed_assets も廃止（404）。
                 segment はセグメント情報の報告セグメント表（segment-v3）。行に segment_key・prefix・
                 segment_basis（business / geographic）が付きます。
-                行のセルは開示があるキーだけ出します: external_sales / profit /
-                capital_expenditures / noncurrent_asset_additions。セグメント資産と持分法投資残高は持ちません。
+                行のセルは開示があるキーだけ出します: external_sales / profit。
+                セグメント別の設備投資・固定資産増加額、セグメント資産、持分法投資残高は持ちません。
                 各セルは {value, basis, source, decimals?}。value は XBRL の tagged 円そのもので丸めません。
                 行の amount / profit / flow は出しません。旧 axis=capex と flow / flow_metric は廃止（404）。
                 セグメント+調整と連結のずれが丸め幅（0.5×10^(-decimals)×加算行数）以内なら差額行は出さず
@@ -410,8 +413,8 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 IFRS の区分に合計科目が無いときは区分合計が最上位の行の和で、denominator_tag は要素名を + でつなぎます。
                 goodwill（報告セグメント別ののれん）とは別の軸です。
                 旧 axis=property_plant_equipment / goodwill_and_intangibles は廃止（404）。
-                旧 axis=capex は廃止（404）。設備投資は segment の capital_expenditures /
-                noncurrent_asset_additions セルと overview ブロックです。
+                旧 axis=capex は廃止（404）。設備投資は get-financials の capital_expenditures
+                （キャッシュ・フロー計算書の支出）だけで、セグメント別は持ちません。
                 geography の行は、地域ごとの情報に資産の表があり当期・単位・向きが確定できる書類だけ、セル assets
                 （地域の有形固定資産／非流動資産、円。行に値が無いところは null）を持ちます。payload の assets は分母
                 （denominator / denominator_tag。table_total は表の合計、row_sum は地域の和）、assets_metric は
@@ -487,8 +490,8 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 restated / successor / split / group / absorbed。restated は同じ区分（同じキーか改称）で中身が組み替えられたもの、
                 absorbed は消えた旧区分を受け入れた区分）。
                 載らない組には帯を引かないでください。帯の太さは移った金額を表しません。
-                metric は external_sales / profit / capital_expenditures /
-                noncurrent_asset_additions（省略時 external_sales）。
+                metric は external_sales / profit（省略時 external_sales）。
+                capital_expenditures / noncurrent_asset_additions は廃止（400）。
                 key または segment_key を付けるとそのキーの系列（rename でキーが変わった年も含む）。
                 値は tagged 円そのもので丸めません。
                 """,
@@ -507,7 +510,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                     name: "metric",
                     location: .query,
                     type: .string,
-                    description: "指標（external_sales / profit / capital_expenditures / noncurrent_asset_additions。省略時 external_sales）",
+                    description: "指標（external_sales / profit。省略時 external_sales）",
                     required: false,
                     defaultValue: .string(segmentWaterfallMetricExternalSales)
                 ),

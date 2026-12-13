@@ -104,8 +104,7 @@ import Testing
             },
             sourceKind: breakdownSourceXbrlFacts, needsReview: false, warnings: [])
         let assembled = SegmentV3.assemble(
-            segment: segment, capitalExpenditures: nil,
-            noncurrentAssetAdditions: nil, overview: nil, overviewTotal: nil, external: external, edinetCode: "E00436", memberPrefixes: [:], labelsByTag: [:])
+            segment: segment, external: external, edinetCode: "E00436", memberPrefixes: [:], labelsByTag: [:])
         #expect(assembled.rows.contains { $0.rowKind == breakdownRowKindDifference } == false)
         #expect(assembled.roundingGaps?[segmentCellExternalSales] == 2_000_000)
         let object = assembled.jsonObject()
@@ -135,8 +134,7 @@ import Testing
             rows: [payloadRow("AMember", "segment", amount: 100)],
             sourceKind: breakdownSourceXbrlFacts, needsReview: false, warnings: [])
         let assembled = SegmentV3.assemble(
-            segment: segment, capitalExpenditures: nil,
-            noncurrentAssetAdditions: nil, overview: nil, overviewTotal: nil, external: external, edinetCode: "E00001", memberPrefixes: [:], labelsByTag: [:])
+            segment: segment, external: external, edinetCode: "E00001", memberPrefixes: [:], labelsByTag: [:])
         let difference = try #require(assembled.rows.first { $0.rowKind == breakdownRowKindDifference })
         #expect(difference.externalSales?.value == 999_900)
         #expect(assembled.roundingGaps == nil)
@@ -163,8 +161,7 @@ import Testing
             },
             sourceKind: breakdownSourceXbrlFacts, needsReview: false, warnings: [])
         let assembled = SegmentV3.assemble(
-            segment: segment, capitalExpenditures: nil,
-            noncurrentAssetAdditions: nil, overview: nil, overviewTotal: nil, external: external, edinetCode: "E00436", memberPrefixes: [:], labelsByTag: [:])
+            segment: segment, external: external, edinetCode: "E00436", memberPrefixes: [:], labelsByTag: [:])
         let year = SegmentWaterfall.yearObject(
             fyEnd: "2026-03-31", docID: "S100Y992", payload: assembled,
             metric: segmentWaterfallMetricExternalSales, key: nil)
@@ -204,8 +201,7 @@ import Testing
             tag: "llm_table_subtotal", total: 120, members: [("RetailMember", 60), ("MarketMember", 40)])
         segment.salesBasis = segmentSalesBasisBank
         let out = SegmentV3.assemble(
-            segment: segment, capitalExpenditures: nil, noncurrentAssetAdditions: nil,
-            overview: nil, overviewTotal: nil, external: nil, edinetCode: "E00000",
+            segment: segment, external: nil, edinetCode: "E00000",
             memberPrefixes: [:], labelsByTag: [:])
         #expect(out.salesBasis == segmentSalesBasisBank)
         // 報告セグメントの和が分母に届かなくても（その他が差額になる表）、値は落とさない。
@@ -217,8 +213,7 @@ import Testing
             total: 100,
             members: [("RetailMember", 60), ("CorporateBankingReportableSegmentMember", 40)])
         let out = SegmentV3.assemble(
-            segment: segment, capitalExpenditures: nil, noncurrentAssetAdditions: nil,
-            overview: nil, overviewTotal: nil, external: nil, edinetCode: "E00000",
+            segment: segment, external: nil, edinetCode: "E00000",
             memberPrefixes: [:], labelsByTag: [:])
         #expect(out.salesBasis == segmentSalesBasisBank)
         let byName = Dictionary(uniqueKeysWithValues: out.rows.map { ($0.labelRaw, $0) })
@@ -233,8 +228,7 @@ import Testing
         let segment = bankPayload(total: 100, members: [("RetailMember", 60)])
         #expect(SegmentV3.bankGrossProfitSnapshot(segment) == nil)
         let out = SegmentV3.assemble(
-            segment: segment, capitalExpenditures: nil, noncurrentAssetAdditions: nil,
-            overview: nil, overviewTotal: nil, external: nil, edinetCode: "E00000",
+            segment: segment, external: nil, edinetCode: "E00000",
             memberPrefixes: [:], labelsByTag: [:])
         #expect(out.rows.allSatisfy { $0.externalSales == nil })
     }
@@ -266,27 +260,6 @@ import Testing
             sourceKind: breakdownSourceXbrlFacts, needsReview: false, warnings: [])
     }
 
-    /// HTML が総額 1 行だけ（カテゴリ行なし）のときは、タグ付き fact のカテゴリ行を使う
-    /// （5283 / 4680 / 3199: HTML を先に採ると概要のカテゴリが全部消える）。
-    @Test func overviewKeepsFactCategoriesWhenHtmlHasOnlyATotal() {
-        let html = snapshot([], denominator: 1_621_000_000, tag: "html")
-        let facts = snapshot(
-            [
-                BreakdownRow(
-                    labelRaw: "AMember", label: "建設関連", amount: 227_000_000, share: nil,
-                    profit: nil, rowKind: "segment")
-            ], denominator: 1_621_000_000, tag: "CapitalExpendituresOverviewOfCapitalExpendituresEtc")
-        #expect(SegmentV3.pickOverview(html: html, facts: facts)?.denominatorTag == facts.denominatorTag)
-        #expect(SegmentV3.pickOverview(html: html, facts: nil)?.denominatorTag == "html")
-        let htmlWithRows = snapshot(
-            [
-                BreakdownRow(
-                    labelRaw: "全社", label: "全社", amount: 1, share: nil, profit: nil,
-                    rowKind: "reconciling")
-            ], denominator: 1, tag: "html")
-        #expect(SegmentV3.pickOverview(html: htmlWithRows, facts: facts)?.denominatorTag == "html")
-    }
-
     /// 骨格が本文・Jev 由来（labelRaw が日本語ラベル）でも、同じ表示名の member を別の行にしない。
     @Test func memberCellsMergeIntoProseRowsByLabel() {
         let segment = BreakdownSnapshotPayload(
@@ -313,8 +286,7 @@ import Testing
                     profit: nil, rowKind: breakdownRowKindEntityTotal),
             ], denominator: 300, tag: "RevenuesFromExternalCustomers")
         let assembled = SegmentV3.assemble(
-            segment: segment, capitalExpenditures: nil,
-            noncurrentAssetAdditions: nil, overview: nil, overviewTotal: nil, external: external, edinetCode: "E27894",
+            segment: segment, external: external, edinetCode: "E27894",
             memberPrefixes: [
                 "DXcloudReportableSegmentMember": "jpcrp030000-asr_E27894-000",
                 "AdMediaReportableSegmentMember": "jpcrp030000-asr_E27894-000",
@@ -360,8 +332,7 @@ import Testing
                     share: nil, profit: nil, rowKind: breakdownRowKindEntityTotal),
             ], denominator: 554_251, tag: "RevenuesFromExternalCustomers")
         let assembled = SegmentV3.assemble(
-            segment: segment, capitalExpenditures: nil,
-            noncurrentAssetAdditions: nil, overview: nil, overviewTotal: nil, external: external, edinetCode: "E00001", memberPrefixes: [:], labelsByTag: [:])
+            segment: segment, external: external, edinetCode: "E00001", memberPrefixes: [:], labelsByTag: [:])
         // 親（389,586 = 油脂・油糧 + 加工食品・素材）は子と並ぶと連結を超えるので小計にする。
         let segments = assembled.rows.filter { $0.rowKind == "segment" }
         #expect(segments.count == 4)
@@ -386,8 +357,7 @@ import Testing
                 amount: 300, share: nil, profit: nil, rowKind: "segment")],
             denominator: 300, tag: "RevenuesFromExternalCustomers")
         let assembled = SegmentV3.assemble(
-            segment: segment, capitalExpenditures: nil,
-            noncurrentAssetAdditions: nil, overview: nil, overviewTotal: nil, external: external, edinetCode: "E00003", memberPrefixes: [:], labelsByTag: [:])
+            segment: segment, external: external, edinetCode: "E00003", memberPrefixes: [:], labelsByTag: [:])
         #expect(assembled.rows.filter { $0.rowKind == "segment" }.count == 1)
     }
 
@@ -406,8 +376,7 @@ import Testing
                 amount: 300, share: nil, profit: nil, rowKind: "segment")],
             denominator: 300, tag: "RevenuesFromExternalCustomers")
         let assembled = SegmentV3.assemble(
-            segment: segment, capitalExpenditures: nil,
-            noncurrentAssetAdditions: nil, overview: nil, overviewTotal: nil, external: external, edinetCode: "E00004", memberPrefixes: [:], labelsByTag: [:])
+            segment: segment, external: external, edinetCode: "E00004", memberPrefixes: [:], labelsByTag: [:])
         #expect(assembled.rows.contains { $0.rowKind == "reconciling" } == false)
     }
 
@@ -426,8 +395,7 @@ import Testing
                 labelRaw: "JapanMember", label: "日本", amount: 300, share: nil, profit: nil,
                 rowKind: "segment")], denominator: 300, tag: "RevenuesFromExternalCustomers")
         let assembled = SegmentV3.assemble(
-            segment: segment, capitalExpenditures: nil,
-            noncurrentAssetAdditions: nil, overview: nil, overviewTotal: nil, external: external, edinetCode: "E00002", memberPrefixes: [:], labelsByTag: [:])
+            segment: segment, external: external, edinetCode: "E00002", memberPrefixes: [:], labelsByTag: [:])
         let segments = assembled.rows.filter { $0.rowKind == "segment" }
         #expect(segments.count == 2)
         #expect(segments.allSatisfy { $0.externalSales == nil })
@@ -531,38 +499,6 @@ import Testing
         }
         #expect(SegmentV3.segmentStructure(classification: nil, rows: two) == "multiple")
         #expect(SegmentV3.segmentStructure(classification: nil, rows: []) == nil)
-    }
-
-    /// 概要のカテゴリ（報告セグメントではない member や「新設によるもの」）で行を増やさない。
-    @Test func overviewCategoriesDoNotCreateSegmentRows() {
-        let segment = BreakdownSnapshotPayload(
-            axis: breakdownAxisSegment, denominator: 100, denominatorTag: "income_statement.sales",
-            rows: [
-                BreakdownRowPayload(
-                    labelRaw: "AMember", label: "A事業", amount: 100, profit: nil, rowKind: "segment")
-            ],
-            sourceKind: breakdownSourceXbrlFacts, needsReview: false, warnings: [])
-        let overview = BreakdownSnapshot(
-            axis: breakdownAxisSegment, denominator: 30, denominatorTag: "overview",
-            rows: [
-                BreakdownRow(
-                    labelRaw: "AMember", label: "A事業", amount: 10, share: nil, profit: nil,
-                    rowKind: "segment"),
-                BreakdownRow(
-                    labelRaw: "OverviewOnlyMember", label: "概要だけの事業", amount: 20, share: nil,
-                    profit: nil, rowKind: "segment"),
-            ],
-            sourceKind: breakdownSourceXbrlFacts, needsReview: false, warnings: [])
-        let assembled = SegmentV3.assemble(
-            segment: segment, capitalExpenditures: nil,
-            noncurrentAssetAdditions: nil, overview: overview, overviewTotal: nil,
-            external: nil, edinetCode: "E1", memberPrefixes: [:],
-            labelsByTag: [:])
-        #expect(assembled.rows.filter { $0.rowKind == "segment" }.map(\.labelRaw) == ["AMember"])
-        #expect(assembled.rows[0].capitalExpenditures?.value == 10)
-        let categories = assembled.overview?.categories ?? []
-        #expect(categories.count == 2)
-        #expect(categories.first { $0.label == "概要だけの事業" }?.unassigned == true)
     }
 
     @Test func combinedEliminationAndCorporateIsReconciling() {
@@ -1323,27 +1259,6 @@ import Testing
         #expect(fyEnds == ["2026-03-31", "2025-03-31", "2022-03-31"])
     }
 
-    /// 設備投資の内訳合計のずれだけが理由の警告は注記に留め、要確認にしない。他の理由は要確認のまま。
-    @Test func capexSumFarFromTotalIsInformationalOnly() {
-        func snapshot(_ warnings: [String]) -> BreakdownSnapshot {
-            BreakdownSnapshot(
-                axis: breakdownAxisCapitalExpenditures, denominator: 100,
-                denominatorTag: "CapitalExpendituresIFRS", rows: [],
-                sourceKind: breakdownSourceXbrlFacts, needsReview: !warnings.isEmpty,
-                warnings: warnings)
-        }
-        #expect(!SegmentV3.requiresReview(
-            snapshot(["capital_expenditures_overview_segment_sum_far_from_total"])))
-        #expect(!SegmentV3.requiresReview(snapshot([
-            "capital_expenditures_segment_sum_far_from_total",
-            "capital_expenditures_overview_subtotal_differs_from_segment_sum",
-        ])))
-        #expect(SegmentV3.requiresReview(snapshot([
-            "capital_expenditures_segment_sum_far_from_total", "something_else",
-        ])))
-        #expect(SegmentV3.requiresReview(snapshot([])) == false)
-    }
-
     /// 2026-12: セグメント資産と持分法投資残高は持たない。古い行にあっても読み出しで落ちる。
     @Test func retiredAssetAndEquityMethodKeysAreIgnoredOnDecode() throws {
         let json = """
@@ -1358,5 +1273,20 @@ import Testing
         #expect(!encoded.contains("segmentAssets"))
         #expect(!encoded.contains("equity_method_investments"))
         #expect(!segmentWaterfallMetrics.contains("segment_assets"))
+    }
+
+    /// 2026-12: セグメント別の設備投資・固定資産増加額のセルも持たない。古い行にあっても読み出しで落ちる。
+    @Test func retiredSegmentCapexKeysAreIgnoredOnDecode() throws {
+        let json = """
+        {"labelRaw":"AMember","label":"A","amount":1,"rowKind":"segment",
+         "capital_expenditures":{"value":5,"basis":"xbrl_facts","source":"CapitalExpenditures"},
+         "noncurrent_asset_additions":{"value":7,"basis":"xbrl_facts","source":"IncreaseInPPE"}}
+        """
+        let row = try JSONDecoder().decode(BreakdownRowPayload.self, from: Data(json.utf8))
+        let encoded = try #require(
+            String(data: try JSONEncoder().encode(row), encoding: .utf8))
+        #expect(!encoded.contains("capital_expenditures"))
+        #expect(!encoded.contains("noncurrent_asset_additions"))
+        #expect(segmentWaterfallMetrics == [segmentWaterfallMetricExternalSales, segmentWaterfallMetricProfit])
     }
 }
