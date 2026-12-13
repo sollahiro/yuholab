@@ -94,7 +94,7 @@ struct StoryViewer: View {
             tap(at: location)
         }
         .simultaneousGesture(dragGesture)
-        .overlay(alignment: .top) { toast }
+        .modifier(ScreenToastHost(toast: $watchToast, topPadding: 56))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .environment(\.openCompany, { company in openNested(company) })
         .task(id: company.code) {
@@ -279,22 +279,6 @@ struct StoryViewer: View {
         return last.companies[last.index]
     }
 
-    @ViewBuilder
-    private var toast: some View {
-        if let watchToast {
-            WatchToastView(toast: watchToast)
-                .padding(.horizontal, Theme.cardContentInset)
-                .padding(.top, 56)
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .id(watchToast.id)
-                .allowsHitTesting(false)
-                .task {
-                    try? await Task.sleep(for: .seconds(2))
-                    guard !Task.isCancelled else { return }
-                    withAnimation(.easeInOut(duration: 0.25)) { self.watchToast = nil }
-                }
-        }
-    }
 
     // MARK: - 操作
 

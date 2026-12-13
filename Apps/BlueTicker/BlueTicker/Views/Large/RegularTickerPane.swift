@@ -25,6 +25,8 @@ struct RegularTickerPane: View {
     @State private var resolvedSector = ""
     @State private var overview: String?
     @State private var width: CGFloat = 0
+    /// 画面上部のお知らせ（事業利益を分解できない会社のダブルタップなど）。
+    @State private var screenToast: WatchToast?
 
     var body: some View {
         if usesSystemToolbar {
@@ -55,6 +57,7 @@ struct RegularTickerPane: View {
             AnalysisView(code: company.code, layout: effectiveLayout)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .modifier(ScreenToastHost(toast: $screenToast, topPadding: 12))
         .background(background)
         // 同じペインで銘柄だけが変わっても、読み込み直す。
         .task(id: company.code) {

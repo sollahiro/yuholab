@@ -2220,12 +2220,11 @@ private struct ProfitBridgeChart: View {
 
 
 /// 事業利益を作れない会社（売上原価・販管費を開示しない会社）用。営業利益の推移だけを棒で出す。
-/// ダブルタップすると、要因分解はできない旨を上から出す。
+/// ダブルタップすると、要因分解はできない旨を画面上部に出す（グラフには重ねない）。
 private struct OperatingProfitOnlyChart: View {
     var years: [FinancialsYear]
     var currency: String?
-    @State private var showsNotice = false
-    @State private var noticeID = UUID()
+    @Environment(\.showScreenToast) private var showScreenToast
 
     var body: some View {
         Chart {
@@ -2246,31 +2245,11 @@ private struct OperatingProfitOnlyChart: View {
         .chartLegend(.hidden)
         .frame(height: ChartStyle.height)
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { showNotice() }
-        .overlay(alignment: .top) {
-            if showsNotice {
-                Text("この会社は売上原価・販管費を開示していないため、要因分解できません")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.text)
-                    .multilineTextAlignment(.leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .allowsHitTesting(false)
-            }
-        }
-    }
-
-    private func showNotice() {
-        let id = UUID()
-        noticeID = id
-        withAnimation(.easeInOut(duration: 0.25)) { showsNotice = true }
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2.5))
-            guard noticeID == id else { return }
-            withAnimation(.easeInOut(duration: 0.25)) { showsNotice = false }
+        .onTapGesture(count: 2) {
+            showScreenToast?(
+                WatchToast(
+                    message: "この会社は売上原価・販管費を開示していないため、要因分解できません",
+                    symbol: "info.circle"))
         }
     }
 }
