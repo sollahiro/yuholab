@@ -2,7 +2,8 @@ import SwiftData
 import SwiftUI
 
 /// 会社のストーリー。上に Overview を常に出し、下に分析カードを 1 枚ずつ出す。
-/// 左 1/3 をタップで前のカード、それ以外をタップで次のカード（自動送りはしない）。
+/// 左 1/3 をタップで前のカード、それ以外をタップで次のカード。触らなければ 45 秒で次のカードへ自動で送る
+/// （上の進み具合の棒が満ちたら送る。最後の会社の最後のカードでは止まり、閉じはしない）。
 /// 最後のカードの次は次の会社。左右のスワイプで会社ごと送り、下へのスワイプで閉じる。
 /// 株主構成の事業会社をタップするとその会社を開き、戻る（‹・右への大きなスライド・最後のカードで右をタップ）で元の会社の株主構成へ戻る。
 struct StoryViewer: View {
@@ -43,6 +44,17 @@ struct StoryViewer: View {
     /// 会社を送るときに、次の画面が入ってくる向き。
     @State private var direction: Edge = .trailing
     @State private var watchToast: WatchToast?
+
+    /// カードを自動で次へ送るまでの秒数。
+    static let autoAdvanceSeconds: TimeInterval = 45
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    /// 子のカードが自動送りを止めてほしい間（説明のシートを開いている間など）。
+    @State private var holdsAutoAdvance = false
+    /// 今のカードで、止める前までに経った秒数。
+    @State private var cardElapsed: TimeInterval = 0
+    /// 今のカードの時間を数え始めた時刻。止めている間は nil。
+    @State private var cardRunningSince: Date?
 
     struct StoryFrame: Equatable {
         var companies: [CompanyRef]
@@ -97,6 +109,26 @@ struct StoryViewer: View {
         .modifier(ScreenToastHost(toast: $watchToast, topPadding: 56))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .environment(\.openCompany, { company in openNested(company) })
+        // カード・会社が変わったら、自動送りの時間を数え直す。
+        .onChange(of: autoAdvanceKey(company: company, card: card), initial: true) {
+            cardElapsed = 0
+            cardRunningSince = autoAdvancePaused ? nil : .now
+        }
+        .onChange(of: autoAdvancePaused) { _, paused in
+            if paused {
+                if let since = cardRunningSince { cardElapsed += Date.now.timeIntervalSince(since) }
+                cardRunningSince = nil
+            } else {
+                cardRunningSince = .now
+            }
+        }
+        .task(id: "\(autoAdvanceKey(company: company, card: card))|\(cardRunningSince?.timeIntervalSinceReferenceDate ?? -1)") {
+            guard let since = cardRunningSince else { return }
+            let remaining = Self.autoAdvanceSeconds - cardElapsed - Date.now.timeIntervalSince(since)
+            try? await Task.sleep(for: .seconds(max(remaining, 0)))
+            guard !Task.isCancelled else { return }
+            autoAdvance()
+        }
         .task(id: company.code) {
             cache.data(for: company.code).start()
             if frame.index + 1 < frame.companies.count {
@@ -142,13 +174,18 @@ struct StoryViewer: View {
         )
     }
 
+    /// 上の進み具合の棒。見終えたカードは満ち、今のカードは自動で送るまでの時間に合わせて満ちていく。
     private func progressBars(cards: [StoryCardKind], current: StoryCardKind) -> some View {
         let position = cards.firstIndex(of: current) ?? 0
         return HStack(spacing: 3) {
             ForEach(Array(cards.enumerated()), id: \.element) { offset, _ in
-                Capsule()
-                    .fill(offset <= position ? Theme.text : Color.white.opacity(0.25))
-                    .frame(height: 3)
+                if offset == position {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: cardRunningSince == nil)) { context in
+                        StoryProgressCapsule(fraction: autoAdvanceFraction(at: context.date))
+                    }
+                } else {
+                    StoryProgressCapsule(fraction: offset < position ? 1 : 0)
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -156,6 +193,33 @@ struct StoryViewer: View {
         .animation(.snappy(duration: 0.2), value: position)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(current.title)、\(cards.count)枚中\(position + 1)枚目")
+    }
+
+    // MARK: - 自動送り
+
+    /// 自動送りの時間を数え直す単位（会社・カード・株主構成から開いた深さ）。
+    private func autoAdvanceKey(company: CompanyRef, card: StoryCardKind) -> String {
+        "\(stack.count)|\(company.code)|\(card.rawValue)"
+    }
+
+    /// 自動送りを止める間。指で動かしている・グラフをスライドしている・説明を開いている・
+    /// アプリが裏にある・VoiceOver を使っているとき。
+    private var autoAdvancePaused: Bool {
+        chartScrolls || holdsAutoAdvance || dismissing || dragOffset != .zero
+            || scenePhase != .active || voiceOverEnabled
+    }
+
+    private func autoAdvanceFraction(at date: Date) -> Double {
+        let running = cardRunningSince.map { date.timeIntervalSince($0) } ?? 0
+        return min(max((cardElapsed + running) / Self.autoAdvanceSeconds, 0), 1)
+    }
+
+    /// 時間が来たら次のカードへ。最後の会社の最後のカード（株主構成から開いた会社の最後のカードも）では止まる。
+    private func autoAdvance() {
+        let cards = currentCards
+        let isLastCard = effectiveCard(in: cards) == cards.last
+        if isLastCard, frame.index + 1 >= frame.companies.count || !stack.isEmpty { return }
+        next()
     }
 
     private func header(company: CompanyRef, data: StoryCompanyData) -> some View {
@@ -257,6 +321,10 @@ struct StoryViewer: View {
         .backgroundPreferenceValue(ChartScrollsHorizontallyKey.self) { scrolls in
             Color.clear
                 .onChange(of: scrolls, initial: true) { _, value in chartScrolls = value }
+        }
+        .backgroundPreferenceValue(StoryHoldsAutoAdvanceKey.self) { holds in
+            Color.clear
+                .onChange(of: holds, initial: true) { _, value in holdsAutoAdvance = value }
         }
     }
 
@@ -549,5 +617,23 @@ private struct StoryPlaceholderCard: View {
                     .frame(maxWidth: .infinity, minHeight: 160)
             }
         }
+    }
+}
+
+/// 進み具合の棒 1 本。`fraction`（0〜1）まで白く満たす。
+private struct StoryProgressCapsule: View {
+    var fraction: Double
+
+    var body: some View {
+        Capsule()
+            .fill(Color.white.opacity(0.25))
+            .overlay(alignment: .leading) {
+                GeometryReader { geometry in
+                    Capsule()
+                        .fill(Theme.text)
+                        .frame(width: geometry.size.width * fraction)
+                }
+            }
+            .frame(height: 3)
     }
 }
