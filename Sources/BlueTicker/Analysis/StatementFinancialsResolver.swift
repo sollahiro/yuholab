@@ -36,6 +36,10 @@ struct StatementFinancialsValues {
     var sgaJevAudit: SegmentNoteJevAuditPayload? = nil
     var cfo: Double?
     var cfi: Double?
+    /// 設備投資（円、支出を正）。CF 本表の固定資産の取得行（`CapexDepreciationResolver`）。
+    var capex: Double? = nil
+    /// 減価償却費（円）。CF 本表の営業CFの減価償却費行（`CapexDepreciationResolver`）。
+    var depreciation: Double? = nil
     /// 資金配分（waterfall の現金増減ブリッジ）の材料。US-GAAP は nil（HTML 本表の区分が揃わないため）。
     var cashAllocation: CashAllocationValues? = nil
     var pretaxIncome: Double?
@@ -150,6 +154,8 @@ enum StatementFinancialsResolver {
                 edinetIndustry: edinetIndustry, sgaTagPolicy: sgaTagPolicy)
         }
         bundle.values.currency = year.currency
+        bundle.values.capex = CapexDepreciationResolver.capex(cashFlow: year.cashFlow)
+        bundle.values.depreciation = CapexDepreciationResolver.depreciation(cashFlow: year.cashFlow)
         if let cost = operatingFinanceCost(year.incomeStatement) {
             bundle.values.operatingFinanceCost = cost
             // 営業外の支払利息（数百万円）は調達コストの実態を表さない。営業費用内の金融費用を優先する。

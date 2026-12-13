@@ -62,7 +62,10 @@
     "current": 66187674000000.0
   },
   "capital_expenditure": {
-    "current": 3705000000.0
+    "current": 366965000000.0
+  },
+  "depreciation": {
+    "current": 247868000000.0
   },
   "research_development": {
     "current": null

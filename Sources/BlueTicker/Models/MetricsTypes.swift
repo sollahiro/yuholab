@@ -29,6 +29,7 @@ struct RawData: Codable {
     var cfo: Double?
     var cfi: Double?
     var capex: Double?
+    var depreciation: Double?
     var buyback: Double?
     var rd: Double?
     var eps: Double?
@@ -43,7 +44,8 @@ struct RawData: Codable {
         case curPerType = "CurPerType"; case curFYSt = "CurFYSt"; case curFYEn = "CurFYEn"
         case discDate = "DiscDate"; case salesLabel = "SalesLabel"; case sales = "Sales"
         case op = "OP"; case np = "NP"; case netAssets = "NetAssets"; case parentEquity = "ParentEquity"
-        case cfo = "CFO"; case cfi = "CFI"; case capex = "Capex"; case buyback = "Buyback"
+        case cfo = "CFO"; case cfi = "CFI"; case capex = "Capex"
+        case depreciation = "Depreciation"; case buyback = "Buyback"
         case rd = "RD"; case eps = "EPS"; case bps = "BPS"; case shOutFY = "ShOutFY"
         case cashEq = "CashEq"; case currency = "Currency"
     }

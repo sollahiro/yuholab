@@ -78,6 +78,16 @@ struct ChartScrollsHorizontallyKey: PreferenceKey {
     }
 }
 
+/// 子のカードが、ストーリーのカードの自動送りを止めてほしい間は `true`（説明のシートを開いている間など）。
+/// 送るとカードが入れ替わり、開いているシートも閉じてしまうため。
+struct StoryHoldsAutoAdvanceKey: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
 /// 有報の既読。開いた会社の、フィードに載っている有報（docId）を既読にする。
 /// 新しい有報が出れば docId が変わるので、同じ会社でもまた未読になる。
 @MainActor

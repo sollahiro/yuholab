@@ -123,6 +123,7 @@ import Foundation
         var effectiveTaxRate: Double?
         var ppeTotal: Double?
         var capex: Double?
+        var depreciation: Double?
         var rd: Double?
         var employees: Double?
         var cashEq: Double?
@@ -173,8 +174,8 @@ import Foundation
             incomeTax:              incomeTax,
             effectiveTaxRate:       taxRate,
             ppeTotal:               statementMain?.ppeTotal,
-            capex:                  BreakdownFinancialsResolver.financialsCanonicalCapex(
-                xbrlDir: xbrlDir, accountingStandard: std).value,
+            capex:                  statementMain?.capex,
+            depreciation:           statementMain?.depreciation,
             rd:                     BreakdownFinancialsResolver.financialsCanonicalRd(xbrlDir: xbrlDir),
             employees:              BreakdownFinancialsResolver.financialsCanonicalEmployees(xbrlDir: xbrlDir),
             cashEq:                 statementMain?.cashEquivalents,
@@ -1072,6 +1073,9 @@ import Foundation
 
         let capex = expected["capital_expenditure"] as? [String: Any] ?? [:]
         check("capex", exp: dbl(capex["current"]), act: actual.capex)
+
+        let depreciation = expected["depreciation"] as? [String: Any] ?? [:]
+        check("depreciation", exp: dbl(depreciation["current"]), act: actual.depreciation)
 
         let rd = expected["research_development"] as? [String: Any] ?? [:]
         check("rd", exp: dbl(rd["current"]), act: actual.rd)
