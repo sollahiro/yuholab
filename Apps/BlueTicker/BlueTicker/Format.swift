@@ -125,6 +125,11 @@ enum Format {
         ratio(year.netProfit, dividedBy: year.sales)
     }
 
+    /// 営業利益率。応答の値がなければ営業利益 ÷ 売上高で出す。
+    static func operatingProfitMargin(_ year: FinancialsYear) -> Double? {
+        year.operatingMargin ?? ratio(year.operatingProfit, dividedBy: year.sales)
+    }
+
     /// フリーCF = 営業CF + 投資CF
     static func freeCashFlow(_ year: FinancialsYear) -> Double? {
         guard let cfo = year.cfo, let cfi = year.cfi else { return nil }
