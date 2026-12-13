@@ -1,10 +1,11 @@
 // financials の `capex`（設備投資）と `depreciation`（減価償却費）。正本は statement の CF 本表行。
 //
 // 設備投資 = 投資CFの固定資産の取得による支出（有形固定資産・無形固定資産・両者の合算行・投資不動産・
-// 石油ガスの探鉱・評価資産と開発・生産資産）＋ 営業CFに載る賃貸・レンタル資産の取得。
-// 長期前払費用・使用権資産・会員権・除却による支出・投資CFの賃貸／リース資産の取得は含めない。
+// 石油ガスの探鉱・評価資産と開発・生産資産）＋ 賃貸・レンタル・リース用資産の取得（投資CF・営業CFのどちらに
+// 載っていても足す。貸すために買って自社の固定資産として持つものは設備投資）。
+// 長期前払費用・使用権資産・会員権・除却による支出・リース債権／リース投資資産（ファイナンス・リース）は含めない。
 // 減価償却費 = 営業CFの減価償却費行（標準タグ、無ければ「減価償却」で始まる行）に、
-// 無形固定資産・ソフトウェア・賃貸資産などの償却を別行で開示する会社はその行を足す。のれん・長期前払費用・
+// 無形固定資産・ソフトウェア・賃貸資産・リース車両などの償却を別行で開示する会社はその行を足す。のれん・長期前払費用・
 // 顧客関連資産・使用権資産だけの行・コンテンツ等の償却は足さない。
 // 値は円。設備投資は支出を正にする（CF の符号を反転）。行が無ければ nil（0 で埋めない）。
 
@@ -47,8 +48,13 @@ enum CapexDepreciationResolver {
         "有価証券", "金融", "子会社", "関係会社", "持分", "賃貸", "リース", "レンタル", "貸与",
     ]
     private static let rentalWords = ["賃貸", "レンタル", "貸与", "リース"]
-    private static let rentalAssetWords = ["資産", "機器", "端末", "車両"]
+    private static let rentalAssetWords = ["資産", "機器", "端末", "車両", "機械", "不動産", "設備"]
     private static let rentalExcludedWords = ["割賦", "利息", "解約", "売却", "除却", "原価"]
+    /// 投資CFの賃貸・リース資産の取得から外す語。リース債権・リース投資資産はファイナンス・リースの貸付で、
+    /// 固定資産の取得ではない。
+    private static let investingRentalExcludedWords = rentalExcludedWords + [
+        "債権", "投資資産", "ファイナンス", "使用権", "貸付", "回収", "収入", "手付", "前払",
+    ]
 
     /// 設備投資（円、支出を正）。対象行が無ければ nil。
     static func capex(cashFlow: [StatementLineItem]) -> Double? {
@@ -62,9 +68,13 @@ enum CapexDepreciationResolver {
         let label = stripBracketed(normalizedLabel(item.label), when: { _ in true })
         if item.section == .investing {
             if investingCapexTags.contains(item.tag) { return true }
-            return containsAny(label, capexAssetWords)
+            if containsAny(label, capexAssetWords)
                 && containsAny(label, acquisitionWords)
-                && !containsAny(label, capexExcludedWords)
+                && !containsAny(label, capexExcludedWords) { return true }
+            return containsAny(label, rentalWords)
+                && containsAny(label, rentalAssetWords)
+                && containsAny(label, acquisitionWords)
+                && !containsAny(label, investingRentalExcludedWords)
         }
         if item.section == .operating {
             if operatingRentalAssetTags.contains(item.tag) { return true }
@@ -89,7 +99,7 @@ enum CapexDepreciationResolver {
     private static let depreciationExcludedWords = [
         "のれん", "前払", "繰延", "敷金", "保証金", "顧客", "技術", "商標", "特許", "契約関連",
         "識別可能", "使用権", "売却原価", "核燃料", "原子力", "コンテンツ", "株式報酬", "未認識",
-        "貸付", "出資", "借地", "営業権", "サービス資産", "新株予約権", "特別損失", "リース車両",
+        "貸付", "出資", "借地", "営業権", "サービス資産", "新株予約権", "特別損失",
         "戻入", "除売却", "減損額",
     ]
 

@@ -39,14 +39,26 @@ import Foundation
         #expect(CapexDepreciationResolver.capex(cashFlow: rows) == 87)
     }
 
-    @Test func capexIncludesOperatingRentalAssetsButNotInvestingLeaseAssets() {
+    @Test func capexIncludesRentalAssetsInBothSections() {
         let rows = [
             line("E1", "レンタル資産の取得による支出", -40, .operating),
             line("E2", "賃貸資産の割賦による支出", -6, .operating),
             line("E3", "賃貸資産の購入", -70, .investing),
-            line("PurchaseOfPropertyPlantAndEquipmentInvCF", "有形固定資産の取得による支出", -10, .investing),
+            line("E4", "有形固定資産の購入＜賃貸資産を除く＞", -10, .investing),
+            line("E5", "リース車両の取得による支出", -20, .investing),
+            line("E6", "賃貸用建設機械の取得による支出", -5, .investing),
+            line("E7", "賃貸資産の売却による収入", 3, .investing),
         ]
-        #expect(CapexDepreciationResolver.capex(cashFlow: rows) == 50)
+        #expect(CapexDepreciationResolver.capex(cashFlow: rows) == 145)
+    }
+
+    @Test func capexExcludesFinanceLeaseReceivables() {
+        let rows = [
+            line("E1", "リース債権の取得による支出", -30, .investing),
+            line("E2", "リース投資資産の取得による支出", -8, .investing),
+            line("E3", "リース用資産の取得による支出", -4, .investing),
+        ]
+        #expect(CapexDepreciationResolver.capex(cashFlow: rows) == 4)
     }
 
     @Test func capexIgnoresParentheticalWordsInLabels() {
@@ -75,12 +87,12 @@ import Foundation
         #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 95)
     }
 
-    @Test func depreciationDropsExclusionNoteButNotLeaseVehicleLine() {
+    @Test func depreciationDropsExclusionNoteAndAddsLeaseVehicleLine() {
         let rows = [
             line("E1", "減価償却費（リース車両除く）", 300, .operating, order: 1),
             line("E2", "減価償却費（リース車両）", 200, .operating, order: 2),
         ]
-        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 300)
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 500)
     }
 
     @Test func depreciationSumsRentalAssetLines() {
