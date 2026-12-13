@@ -1,16 +1,61 @@
 import SwiftUI
 
-/// ブックマーク押下の結果。押すたびに id を変え、表示時間を数え直す。
+/// 画面上部に出す短いお知らせ（ブックマーク押下の結果など）。押すたびに id を変え、表示時間を数え直す。
 struct WatchToast: Equatable {
-    var added: Bool
+    var message: String
+    var symbol: String
     var id = UUID()
 
-    var message: String {
-        added ? "この銘柄をリストに追加しました" : "この銘柄をリストから削除しました"
+    init(message: String, symbol: String) {
+        self.message = message
+        self.symbol = symbol
     }
 
-    var symbol: String {
-        added ? "bookmark.fill" : "bookmark.slash"
+    init(added: Bool) {
+        self.init(
+            message: added ? "この銘柄をリストに追加しました" : "この銘柄をリストから削除しました",
+            symbol: added ? "bookmark.fill" : "bookmark.slash")
+    }
+}
+
+/// 画面上部にお知らせを出す。ストーリーと大画面の銘柄面が用意する。nil（既定）のときは出さない。
+private struct ShowScreenToastKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (WatchToast) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var showScreenToast: (@MainActor (WatchToast) -> Void)? {
+        get { self[ShowScreenToastKey.self] }
+        set { self[ShowScreenToastKey.self] = newValue }
+    }
+}
+
+/// 画面上部のお知らせを出す土台。`toast` が入ると上から出し、2 秒で消す。
+struct ScreenToastHost: ViewModifier {
+    @Binding var toast: WatchToast?
+    var topPadding: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .top) {
+                if let toast {
+                    WatchToastView(toast: toast)
+                        .padding(.horizontal, Theme.cardContentInset)
+                        .padding(.top, topPadding)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .id(toast.id)
+                        .allowsHitTesting(false)
+                        .task {
+                            try? await Task.sleep(for: .seconds(2))
+                            guard !Task.isCancelled else { return }
+                            withAnimation(.easeInOut(duration: 0.25)) { self.toast = nil }
+                        }
+                }
+            }
+            .environment(\.showScreenToast, { newToast in
+                withAnimation(.spring(duration: 0.35)) { toast = newToast }
+                AccessibilityNotification.Announcement(AttributedString(newToast.message)).post()
+            })
     }
 }
 

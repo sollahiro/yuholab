@@ -103,11 +103,11 @@ struct AnalysisView: View {
                     b.mergedCard(PerformanceSection(years: years, currency: currency), rows: rows.performance)
                     b.mergedCard(
                         BusinessProfitSection(years: years, currency: currency, terms: terms),
-                        rows: rows.businessProfit + [
+                        rows: rows.businessProfit + (rows.showsOperatingProfitOnly ? [] : [
                             rows.amount(terms.salesFactor) { $0.salesChangeImpact },
                             rows.amount(terms.marginFactor) { $0.grossMarginChangeImpact },
                             rows.amount(terms.sgaFactor) { $0.sgaChangeImpact },
-                        ])
+                        ]))
                     BreakdownSections(model: breakdown)
                     b.mergedCard(
                         ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName),
@@ -260,9 +260,28 @@ struct AnalysisTableRows {
         ]
     }
 
-    /// 事業利益の増減要因。
+    /// 売上原価・販管費を開示しない会社（NTT など）は事業利益を作れないので、営業利益の推移だけを出す。
+    var showsOperatingProfitOnly: Bool {
+        !years.contains { $0.businessProfit != nil } && years.contains { $0.operatingProfit != nil }
+    }
+
+    /// 事業利益の増減要因。事業利益を作れない会社は営業利益・営業利益率・前年差にする。
     var businessProfit: [AnalysisTableRow] {
-        [
+        if showsOperatingProfitOnly {
+            let ordered = Format.chronological(years)
+            return [
+                amount("営業利益") { $0.operatingProfit },
+                percent("営業利益率") { Format.operatingProfitMargin($0) },
+                amount("前年差") { year in
+                    guard let index = ordered.firstIndex(where: { $0.id == year.id }), index > 0,
+                          let current = year.operatingProfit,
+                          let prior = ordered[index - 1].operatingProfit
+                    else { return nil }
+                    return current - prior
+                },
+            ]
+        }
+        return [
             amount("事業利益") { $0.businessProfit },
             percent("利益率") { $0.businessProfitMargin },
             amount("前年差") { $0.businessProfitChange },
@@ -794,6 +813,12 @@ struct BusinessProfitSection: View {
             } else if years.contains(where: { $0.operatingProfit != nil }) {
                 // 売上原価・販管費を開示しない会社（NTT など）は事業利益を作れない。営業利益の推移だけを出す。
                 OperatingProfitOnlyChart(years: years, currency: currency)
+                let unit = Format.commonScale(for: years.map(\.operatingProfit), currency: currency)?.unit
+                ChartLegend(items: [
+                    LegendItem(
+                        title: unit.map { "営業利益（\($0)）" } ?? "営業利益",
+                        color: ChartStyle.primaryBar, shape: .bar),
+                ])
             }
         }
         .sheet(isPresented: $showsInfo) {
@@ -2220,15 +2245,15 @@ private struct ProfitBridgeChart: View {
 
 
 /// 事業利益を作れない会社（売上原価・販管費を開示しない会社）用。営業利益の推移だけを棒で出す。
-/// ダブルタップすると、要因分解はできない旨を上から出す。
+/// ダブルタップすると、要因分解はできない旨を画面上部に出す（グラフには重ねない）。
 private struct OperatingProfitOnlyChart: View {
     var years: [FinancialsYear]
     var currency: String?
-    @State private var showsNotice = false
-    @State private var noticeID = UUID()
+    @Environment(\.showScreenToast) private var showScreenToast
 
     var body: some View {
-        Chart {
+        let scale = Format.commonScale(for: years.map(\.operatingProfit), currency: currency)
+        return Chart {
             ForEach(years) { year in
                 if let profit = year.operatingProfit {
                     let label = Format.fy(year.fyEnd)
@@ -2243,34 +2268,35 @@ private struct OperatingProfitOnlyChart: View {
                 .foregroundStyle(ChartStyle.zeroLine)
                 .lineStyle(StrokeStyle(lineWidth: 0.5))
         }
+        .chartXAxis {
+            AxisMarks { _ in
+                AxisValueLabel()
+                    .font(.caption2)
+                    .foregroundStyle(Theme.textMuted)
+            }
+        }
+        // 縦軸は全年度で共通の単位（兆円・億円など）の数字にする。指数表記（1.0E12）にしない。
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine(stroke: ChartStyle.grid)
+                    .foregroundStyle(ChartStyle.gridColor)
+                AxisValueLabel {
+                    if let number = value.as(Double.self) {
+                        Text(scale.map { Format.scaledYen(number, scale: $0) } ?? Format.autoYen(number))
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                }
+            }
+        }
         .chartLegend(.hidden)
         .frame(height: ChartStyle.height)
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { showNotice() }
-        .overlay(alignment: .top) {
-            if showsNotice {
-                Text("この会社は売上原価・販管費を開示していないため、要因分解できません")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.text)
-                    .multilineTextAlignment(.leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .allowsHitTesting(false)
-            }
-        }
-    }
-
-    private func showNotice() {
-        let id = UUID()
-        noticeID = id
-        withAnimation(.easeInOut(duration: 0.25)) { showsNotice = true }
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2.5))
-            guard noticeID == id else { return }
-            withAnimation(.easeInOut(duration: 0.25)) { showsNotice = false }
+        .onTapGesture(count: 2) {
+            showScreenToast?(
+                WatchToast(
+                    message: "この会社は売上原価・販管費を開示していないため、要因分解できません",
+                    symbol: "info.circle"))
         }
     }
 }
