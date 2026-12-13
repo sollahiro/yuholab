@@ -27,6 +27,8 @@ import Testing
         .init(name: "三菱UFJ（国際統一基準・見出しに「連結」なし）", docID: "S100YJQO", rwaYen: 1_202_817 * oku),
         // source: code=8316 fy_end=2026-03-31 doc_id=S100YERK page=0 field=bank.risk_weighted_assets
         .init(name: "三井住友FG（国際統一基準・前期と当期の2列）", docID: "S100YERK", rwaYen: 1_010_782 * oku),
+        // source: code=8411 fy_end=2026-03-31 doc_id=S100YF8Y page=90 field=bank.risk_weighted_assets
+        .init(name: "みずほFG（丸数字の項目番号・右端が比較・内訳の信用RWA）", docID: "S100YF8Y", rwaYen: 809_253 * oku),
         // source: code=8331 fy_end=2026-03-31 doc_id=S100YDSE page=0 field=bank.risk_weighted_assets
         .init(name: "千葉銀行（国際統一基準・億円）", docID: "S100YDSE", rwaYen: 77_808 * oku),
         // source: code=7167 fy_end=2026-03-31 doc_id=S100YAVM page=0 field=bank.risk_weighted_assets

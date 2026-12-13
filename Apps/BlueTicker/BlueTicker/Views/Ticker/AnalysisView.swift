@@ -103,11 +103,7 @@ struct AnalysisView: View {
                     b.mergedCard(PerformanceSection(years: years, currency: currency), rows: rows.performance)
                     b.mergedCard(
                         BusinessProfitSection(years: years, currency: currency, terms: terms),
-                        rows: rows.businessProfit + (rows.showsOperatingProfitOnly ? [] : [
-                            rows.amount(terms.salesFactor) { $0.salesChangeImpact },
-                            rows.amount(terms.marginFactor) { $0.grossMarginChangeImpact },
-                            rows.amount(terms.sgaFactor) { $0.sgaChangeImpact },
-                        ]))
+                        rows: rows.businessProfit(factors: terms))
                     BreakdownSections(model: breakdown)
                     b.mergedCard(
                         ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName),
@@ -253,9 +249,10 @@ struct AnalysisTableRows {
 
     /// 売上高・純利益。
     var performance: [AnalysisTableRow] {
-        [
-            amount("売上高") { $0.sales },
-            amount("純利益") { $0.netProfit },
+        let scale = commonScale(\.sales, \.netProfit)
+        return [
+            amount("売上高", scale: scale) { $0.sales },
+            amount("純利益", scale: scale) { $0.netProfit },
             percent("純利益率") { Format.netProfitMargin($0) },
         ]
     }
@@ -267,25 +264,46 @@ struct AnalysisTableRows {
 
     /// 事業利益の増減要因。事業利益を作れない会社は営業利益・営業利益率・前年差にする。
     var businessProfit: [AnalysisTableRow] {
+        businessProfit(factors: nil)
+    }
+
+    /// 事業利益の増減要因。`factors` を渡すと、売上・利益率・販管費の要因の行も足す（全画面の表）。
+    /// 営業利益だけの会社は要因の行を足さない。金額の行はすべて同じ単位にそろえる。
+    func businessProfit(factors terms: ProfitTerms?) -> [AnalysisTableRow] {
         if showsOperatingProfitOnly {
             let ordered = Format.chronological(years)
+            let change: (FinancialsYear) -> Double? = { year in
+                guard let index = ordered.firstIndex(where: { $0.id == year.id }), index > 0,
+                      let current = year.operatingProfit,
+                      let prior = ordered[index - 1].operatingProfit
+                else { return nil }
+                return current - prior
+            }
+            let scale = commonScale(\.operatingProfit, change)
             return [
-                amount("営業利益") { $0.operatingProfit },
+                amount("営業利益", scale: scale) { $0.operatingProfit },
                 percent("営業利益率") { Format.operatingProfitMargin($0) },
-                amount("前年差") { year in
-                    guard let index = ordered.firstIndex(where: { $0.id == year.id }), index > 0,
-                          let current = year.operatingProfit,
-                          let prior = ordered[index - 1].operatingProfit
-                    else { return nil }
-                    return current - prior
-                },
+                amount("前年差", scale: scale, change),
             ]
         }
-        return [
-            amount("事業利益") { $0.businessProfit },
+        var amounts: [(FinancialsYear) -> Double?] = [\.businessProfit, \.businessProfitChange]
+        if terms != nil {
+            amounts += [\.salesChangeImpact, \.grossMarginChangeImpact, \.sgaChangeImpact]
+        }
+        let scale = commonScale(amounts)
+        var rows = [
+            amount("事業利益", scale: scale) { $0.businessProfit },
             percent("利益率") { $0.businessProfitMargin },
-            amount("前年差") { $0.businessProfitChange },
+            amount("前年差", scale: scale) { $0.businessProfitChange },
         ]
+        if let terms {
+            rows += [
+                amount(terms.salesFactor, scale: scale) { $0.salesChangeImpact },
+                amount(terms.marginFactor, scale: scale) { $0.grossMarginChangeImpact },
+                amount(terms.sgaFactor, scale: scale) { $0.sgaChangeImpact },
+            ]
+        }
+        return rows
     }
 
     /// 資本効率。銀行は ROIC の代わりに RORA。
@@ -306,7 +324,11 @@ struct AnalysisTableRows {
 
     /// 財務の健全性。
     var cashAllocation: [AnalysisTableRow] {
-        [amount("フリーCF") { $0.cfc }, amount("ネットキャッシュ") { $0.netCash }]
+        let scale = commonScale(\.cfc, \.netCash)
+        return [
+            amount("フリーCF", scale: scale) { $0.cfc },
+            amount("ネットキャッシュ", scale: scale) { $0.netCash },
+        ]
     }
 
     /// 従業員数。
@@ -324,11 +346,26 @@ struct AnalysisTableRows {
 
     /// 金額の項目。全年度で共通の単位（兆円・億円など）にそろえる。
     func amount(_ label: String, _ value: @escaping (FinancialsYear) -> Double?) -> AnalysisTableRow {
-        let scale = Format.commonScale(for: years.map(value), currency: currency)
-        return .init(label, unit: scale?.unit ?? "") { year in
+        amount(label, scale: commonScale([value]), value)
+    }
+
+    /// 金額の項目を、渡した単位で出す。同じ表の金額の行は同じ単位にそろえる。
+    func amount(
+        _ label: String, scale: Format.YenScale?, _ value: @escaping (FinancialsYear) -> Double?
+    ) -> AnalysisTableRow {
+        .init(label, unit: scale?.unit ?? "") { year in
             guard let scale else { return "—" }
             return Format.scaledYen(value(year), scale: scale)
         }
+    }
+
+    /// 渡した金額すべて（全年度）に共通の単位。
+    func commonScale(_ values: (FinancialsYear) -> Double?...) -> Format.YenScale? {
+        commonScale(values)
+    }
+
+    func commonScale(_ values: [(FinancialsYear) -> Double?]) -> Format.YenScale? {
+        Format.commonScale(for: values.flatMap { value in years.map(value) }, currency: currency)
     }
 
     func percent(_ label: String, _ value: @escaping (FinancialsYear) -> Double?) -> AnalysisTableRow {
@@ -827,6 +864,8 @@ struct BusinessProfitSection: View {
         }
         // 要因分解を開いている間は、グラフが横にスライドする。ストーリーの左右スワイプ（会社送り）を止める合図。
         .preference(key: ChartScrollsHorizontallyKey.self, value: expandedYearID != nil)
+        // 説明のシートを開いている間は、ストーリーのカードを自動で送らない。
+        .preference(key: StoryHoldsAutoAdvanceKey.self, value: showsInfo)
     }
 
     private func collapse() {
@@ -1418,8 +1457,25 @@ struct ManagementEfficiencySection: View {
                         detail: latest.map { "\(Format.percent(series.value($0), digits: 2))（\(Format.fy($0.fyEnd))）" }
                     )
                 })
+                if ratioName == "RORA" { roraNote }
             }
         }
+    }
+
+    /// 銀行だけに出す RORA の説明。ROIC の枠に RORA を出していることを読み手に伝える。
+    private var roraNote: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("RORA（リスク・アセット利益率）")
+                .font(.footnote.bold())
+                .foregroundStyle(Theme.text)
+            Text("純利益をリスク・アセット（損の出やすさで重みづけした貸出や有価証券など）で割った比率です。銀行業ではROICに代えて、RORAを表示しています。")
+                .font(.footnote)
+                .foregroundStyle(Theme.textMuted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Theme.textMuted.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     private enum RatioSeries: String, CaseIterable, Identifiable {

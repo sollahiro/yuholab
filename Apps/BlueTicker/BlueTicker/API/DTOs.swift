@@ -266,24 +266,26 @@ struct SharesResponse: Decodable, Sendable {
 
 
 extension SharesResponse {
-    /// 財務の年度別 EPS を、最新有報の主要な経営指標等の推移（`history`）の値に置き換える。
-    /// 株式分割・併合の遡及修正は history にだけ入るので、分割前の期の EPS が段差にならない。
+    /// 財務の年度別 EPS を、最新有報の主要な経営指標等の推移（`history`）の値だけにする。
+    /// EPS の正本は `/shares` の `history`（株式分割・併合の遡及修正済み）。`/financials`・`/waterfall` の `eps` は使わない
+    /// （サーバーが `eps` を返さなくなっても同じ表示になる）。
     /// 年度の対応は `years_ago` ではなく、最新年度の決算期末から数えた年・月で合わせる（決算期変更でずれないように）。
-    /// 最新年度の書類 ID が history の書類 ID と違うとき（取り込みの時差）は何も置き換えない。
-    /// history に値の無い年度（5期より前、取れなかった期）は元の値のまま。
+    /// 最新年度の書類 ID が history の書類 ID と違うとき（取り込みの時差）と、history に値の無い年度（5期より前、取れなかった期）は nil。
     func applyingEps(to years: [FinancialsYear]) -> [FinancialsYear] {
-        guard let latest = Format.latestYear(years), latest.docId == docId,
-              let latestEnd = Self.yearMonth(latest.fyEnd)
-        else { return years }
         var epsByEnd: [String: Double] = [:]
-        for point in history {
-            guard let eps = point.eps else { continue }
-            epsByEnd["\(latestEnd.year - point.yearsAgo)-\(latestEnd.month)"] = eps
+        if let latest = Format.latestYear(years), latest.docId == docId, let latestEnd = Self.yearMonth(latest.fyEnd) {
+            for point in history {
+                guard let eps = point.eps else { continue }
+                epsByEnd["\(latestEnd.year - point.yearsAgo)-\(latestEnd.month)"] = eps
+            }
         }
         return years.map { year in
-            guard let end = Self.yearMonth(year.fyEnd), let eps = epsByEnd["\(end.year)-\(end.month)"] else { return year }
             var copy = year
-            copy.eps = eps
+            if let end = Self.yearMonth(year.fyEnd) {
+                copy.eps = epsByEnd["\(end.year)-\(end.month)"]
+            } else {
+                copy.eps = nil
+            }
             return copy
         }
     }
@@ -297,11 +299,18 @@ extension SharesResponse {
 }
 
 extension FinancialsResponse {
-    /// EPS を `/shares` の history で置き換えた応答。取れなければ（404・未取り込み・通信失敗）元の応答のまま。
+    /// EPS を `/shares` の history の値だけにした応答。`/shares` が取れなければ（404・未取り込み・通信失敗）EPS は全年度 nil。
     func withHistoryEps() async -> FinancialsResponse {
-        guard let shares = try? await APIClient.shared.shares(code: code) else { return self }
         var copy = self
-        copy.years = shares.applyingEps(to: years)
+        if let shares = try? await APIClient.shared.shares(code: code) {
+            copy.years = shares.applyingEps(to: years)
+        } else {
+            copy.years = years.map { year in
+                var blank = year
+                blank.eps = nil
+                return blank
+            }
+        }
         return copy
     }
 }
