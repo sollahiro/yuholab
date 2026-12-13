@@ -1,0 +1,107 @@
+// financials の capex（CF の固定資産の取得による支出）と depreciation（CF の減価償却費）の行の選び方。
+// 行のラベル・タグは本番 company_statements の CF 本表で見た形（2026-12-13）。
+
+import Testing
+import Foundation
+@testable import BlueTickerCore
+
+@Suite struct CapexDepreciationResolverTests {
+    private func line(
+        _ tag: String, _ label: String, _ value: Double,
+        _ section: StatementLineSection?, order: Int = 0, total: Bool = false
+    ) -> StatementLineItem {
+        StatementLineItem(
+            tag: tag, label: label, value: value, unit: "currency_amount", order: order,
+            section: section, isTotal: total)
+    }
+
+    @Test func capexSumsTangibleAndIntangibleAcquisitions() {
+        let rows = [
+            line("PurchaseOfPropertyPlantAndEquipmentInvCF", "有形固定資産の取得による支出", -100, .investing),
+            line("PurchaseOfIntangibleAssetsInvCF", "無形固定資産の取得による支出", -20, .investing),
+            line("ProceedsFromSalesOfPropertyPlantAndEquipmentInvCF", "有形固定資産の売却による収入", 5, .investing),
+            line("PaymentsForRetirementOfPropertyPlantAndEquipmentInvCF", "有形固定資産の除却による支出", -3, .investing),
+            line("PaymentsOfLongTermPrepaidExpensesInvCF", "長期前払費用の取得による支出", -4, .investing),
+            line("NetCashProvidedByUsedInInvestmentActivities", "投資活動によるキャッシュ・フロー", -122, .investing, total: true),
+        ]
+        #expect(CapexDepreciationResolver.capex(cashFlow: rows) == 120)
+    }
+
+    @Test func capexMatchesCompanyLabelsAndOilAndGasAssets() {
+        let rows = [
+            line("jpcrp_cor:X", "有形固定資産及びその他の無形資産の購入", -50, .investing),
+            line("E1", "探鉱・評価資産の取得による支出", -7, .investing),
+            line("E2", "開発・生産資産の取得による支出", -30, .investing),
+            line("E3", "投資有価証券の取得による支出", -9, .investing),
+            line("E4", "子会社株式の取得による支出", -8, .investing),
+            line("E5", "使用権資産の取得による支出", -2, .investing),
+        ]
+        #expect(CapexDepreciationResolver.capex(cashFlow: rows) == 87)
+    }
+
+    @Test func capexIncludesOperatingRentalAssetsButNotInvestingLeaseAssets() {
+        let rows = [
+            line("E1", "レンタル資産の取得による支出", -40, .operating),
+            line("E2", "賃貸資産の割賦による支出", -6, .operating),
+            line("E3", "賃貸資産の購入", -70, .investing),
+            line("PurchaseOfPropertyPlantAndEquipmentInvCF", "有形固定資産の取得による支出", -10, .investing),
+        ]
+        #expect(CapexDepreciationResolver.capex(cashFlow: rows) == 50)
+    }
+
+    @Test func capexIgnoresParentheticalWordsInLabels() {
+        let rows = [
+            line("E1", "固定資産の取得による支出（賃貸用資産を含む）", -12, .investing),
+        ]
+        #expect(CapexDepreciationResolver.capex(cashFlow: rows) == 12)
+    }
+
+    @Test func capexIsNilWithoutAcquisitionLines() {
+        let rows = [
+            line("E1", "投資有価証券の取得による支出", -9, .investing),
+        ]
+        #expect(CapexDepreciationResolver.capex(cashFlow: rows) == nil)
+    }
+
+    @Test func depreciationTakesStandardLineAndSeparateAmortization() {
+        let rows = [
+            line("IncomeBeforeIncomeTaxes", "税金等調整前当期純利益", 500, .operating, order: 1),
+            line("DepreciationAndAmortizationOpeCF", "減価償却費", 80, .operating, order: 2),
+            line("E1", "ソフトウエア償却費", 15, .operating, order: 3),
+            line("AmortizationOfGoodwillOpeCF", "のれん償却額", 9, .operating, order: 4),
+            line("E2", "長期前払費用償却額", 4, .operating, order: 5),
+            line("E3", "顧客関連資産償却費", 3, .operating, order: 6),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 95)
+    }
+
+    @Test func depreciationDropsExclusionNoteButNotLeaseVehicleLine() {
+        let rows = [
+            line("E1", "減価償却費（リース車両除く）", 300, .operating, order: 1),
+            line("E2", "減価償却費（リース車両）", 200, .operating, order: 2),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 300)
+    }
+
+    @Test func depreciationSumsRentalAssetLines() {
+        let rows = [
+            line("E1", "賃貸資産減価償却費", 60, .operating, order: 1),
+            line("E2", "その他の営業資産減価償却費", 5, .operating, order: 2),
+            line("DepreciationAndAmortizationOpeCF", "減価償却費", 10, .operating, order: 3),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 75)
+    }
+
+    @Test func depreciationIsNilWithoutDepreciationLine() {
+        let rows = [
+            line("AmortizationOfGoodwillOpeCF", "のれん償却額", 9, .operating, order: 1),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == nil)
+    }
+
+    @Test func stripBracketedRemovesOnlyMatchingParts() {
+        #expect(CapexDepreciationResolver.stripBracketed("減価償却費（リース車両除く）", when: { $0.contains("除") }) == "減価償却費")
+        #expect(CapexDepreciationResolver.stripBracketed("減価償却費（リース車両）", when: { $0.contains("除") }) == "減価償却費（リース車両）")
+        #expect(CapexDepreciationResolver.stripBracketed("固定資産＜賃貸＞の取得", when: { _ in true }) == "固定資産の取得")
+    }
+}

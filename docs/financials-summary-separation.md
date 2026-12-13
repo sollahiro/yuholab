@@ -26,7 +26,7 @@ XBRL → statement / breakdown（正本）
 
 - 正本 API も直接公開。`company_financials` は materialized view（read 時 join は採らない）。
 - 生値の正本は **statement / breakdown のみ**（Filing は本文ではない）。
-- **組立**: そのフィールドを計算できることが前提。statement で取れたらそれ。取れなければ breakdown。**employees / rd は breakdown 分母が正本**（statement PL の研究開発行は使わない）。**capex は breakdown `capex` 軸の `capital_expenditures_overview` 分母（設備投資の総額）が正本**（概要に XBRL タグが無く本文総額 `capex_prose` だけの書類は、ingest が格納済みの軸の分母で置き換える。タグ由来は financials が同じ XBRL から既に同じ値を解決する。CF の取得支出は使わず、どちらも無ければ null。「設備投資はありません」の書類も null）。1 値を複数源の**合計同士**から足し合わせない。IBD は下表（項目タグの合算。notes 合計での代用ではない）。
+- **組立**: そのフィールドを計算できることが前提。statement で取れたらそれ。取れなければ breakdown。**employees / rd は breakdown 分母が正本**（statement PL の研究開発行は使わない）。**capex と depreciation は statement の CF 本表が正本**（`CapexDepreciationResolver`）。capex は投資CFの有形固定資産・無形固定資産（合算行・ソフトウェアを含む）・投資不動産・探鉱・評価資産と開発・生産資産の取得による支出に、営業CFの賃貸・レンタル資産の取得を足す（支出を正）。長期前払費用・使用権資産・除却による支出・投資CFの賃貸／リース資産の取得は含めない。depreciation は営業CFの減価償却費の行（標準タグ、無ければ「減価償却」で始まる行）に、無形固定資産・ソフトウェア・賃貸資産等の償却を別行で開示する会社はその行を足す（のれん・長期前払費用・顧客関連資産・コンテンツ等の償却は足さない）。行が無ければ null。設備投資等の概要の総額（旧正本）は 2026-12-13 に使わなくした。1 値を複数源の**合計同士**から足し合わせない。IBD は下表（項目タグの合算。notes 合計での代用ではない）。
 - 派生は組立層。financials 層で XBRL を再解釈しない。
 
 ## 設計方針（確定）
@@ -36,7 +36,7 @@ XBRL → statement / breakdown（正本）
 | 格納 | `company_financials` 維持 |
 | `fin-vN` | 存続。破壊的変更だけバンプ（`.agents/rules/versioning.md`）。IA 切替や既存の正しい値を保つ細粒度修正では上げない |
 | 新規生値 | まず正本へ。financials に足さない |
-| 組立 | statement → breakdown。取れた源を1つ採用。**employees / rd は breakdown のみ**。capex は概要タグ → （本文由来のみ格納済み軸で置換）。取れなければ null（CF は使わない） |
+| 組立 | statement → breakdown。取れた源を1つ採用。**employees / rd は breakdown のみ**。capex / depreciation は CF 本表の行。取れなければ null |
 | IBD | breakdown `interest_bearing_debt` 軸の合計行（= `in_total=true` の行の和。全行の和ではない。decider 無し）。銀行は bank components 行の合計。軸が `needs_review`（公開保留）・`not_found`・解決不能のときは既存の `IBDExtractor.extractCanonical` 値をそのまま使い、内部の method `legacy_ibd_extractor_fallback` と warnings に理由（未確認の Jev 分類行など）を残す（公開フィールドは増やさない）。無借金の 0 は旧 Extractor の `zero_debt` のまま |
 | 銀行業の比率 | 銀行（IBD の銀行判定 `isBank` = statement Instant に `DepositsLiabilitiesBNK`、または EDINET コードリストの提出者業種が銀行業（ゆうちょ 7182）。bank components と同じ判定。保険・証券は対象外）は `net_cash` / `net_de` / `roic` / `nopat_margin` / `invested_capital_turnover` を null。預金を IBD に含めないため有利子負債ベースの比率は意味を持たない（2026-10-12 決定）。`interest_bearing_debt`（預金を除く）は残す。Waterfall の `net_cash_change` / `debt_change_impact` も null（`cash_change_impact` は残す）。キーは増やさない。例外として銀行の `roic` は RORA（親会社株主に帰属する当期純利益 ÷ 期末リスク・アセット、％）を入れる。RWA は MD&A の連結自己資本比率の表（`BankRiskWeightedAssets`、総所要自己資本額が 8%／4% に合わなければ null）。証券・保険は null のまま（2026-12-06） |
 | employees / rd | breakdown 軸の分母。financials はパススルー。PL 行は使わない |
