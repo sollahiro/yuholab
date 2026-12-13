@@ -11,6 +11,11 @@ struct WatchToast: Equatable {
         self.symbol = symbol
     }
 
+    /// 表示する秒数。長い文言は読み切れるよう長めに出す（2〜4 秒）。
+    var displaySeconds: Double {
+        min(4, max(2, Double(message.count) / 10))
+    }
+
     init(added: Bool) {
         self.init(
             message: added ? "この銘柄をリストに追加しました" : "この銘柄をリストから削除しました",
@@ -30,7 +35,7 @@ extension EnvironmentValues {
     }
 }
 
-/// 画面上部のお知らせを出す土台。`toast` が入ると上から出し、2 秒で消す。
+/// 画面上部のお知らせを出す土台。`toast` が入ると上から出し、文言の長さに応じて 2〜4 秒で消す。
 struct ScreenToastHost: ViewModifier {
     @Binding var toast: WatchToast?
     var topPadding: CGFloat
@@ -46,7 +51,7 @@ struct ScreenToastHost: ViewModifier {
                         .id(toast.id)
                         .allowsHitTesting(false)
                         .task {
-                            try? await Task.sleep(for: .seconds(2))
+                            try? await Task.sleep(for: .seconds(toast.displaySeconds))
                             guard !Task.isCancelled else { return }
                             withAnimation(.easeInOut(duration: 0.25)) { self.toast = nil }
                         }
@@ -66,9 +71,10 @@ struct WatchToastView: View {
         HStack(spacing: 12) {
             Image(systemName: toast.symbol)
                 .font(.title3)
+            // 文言は途中で切らず、必要な行数で全文を出す。
             Text(toast.message)
                 .font(.body.weight(.semibold))
-                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .foregroundStyle(Theme.text)
