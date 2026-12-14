@@ -48,7 +48,7 @@ struct StoryViewer: View {
     @State private var tableDragOffset: CGFloat = 0
     /// 数値の表のカードの高さ（下へ隠しきる距離と、後ろの画面の縮み具合に使う）。
     @State private var tableHeight: CGFloat = 0
-    /// この画面の下端から、本当の画面の下端までの余白（ホームインジケータやタブの分）。数値の表のカードをその分下げる。
+    /// この画面の下端から、本当の画面（ウィンドウ）の下端までの距離。数値の表のカードをその分下げる。
     @State private var bottomInset: CGFloat = 0
     /// 下へのスワイプで閉じかけている最中か。始まったら、指を離すまで枠が指に付いてくる。
     @State private var dismissing = false
@@ -110,7 +110,6 @@ struct StoryViewer: View {
                 .id(company.code)
                 .transition(reduceMotion ? .opacity : .push(from: direction))
         }
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
         // 数値の表を出している間は、後ろの画面を少し奥へ小さくし、暗くする（表を指で下げると戻っていく）。
         .clipShape(RoundedRectangle(cornerRadius: Self.tableBackdropCornerRadius * tablePresentation, style: .continuous))
         .scaleEffect(1 - Self.tableBackdropShrink * tablePresentation, anchor: .center)
@@ -122,12 +121,21 @@ struct StoryViewer: View {
         }
         // 数値の表は画面の端から少し離した角丸のカードとして、下から出す。カードの下端は本当の画面の下端の近くに置く。
         .overlay(alignment: .bottom) {
-            if showsTable, Self.hasNumberTable(card: card, data: data) {
-                StoryNumberTableCard(kind: card, data: data)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tableHeight = $0 }
-                    // 本当の画面の下端に寄せる（この画面の下の余白の分だけ下げる）。
-                    .offset(y: bottomInset + tableDragOffset)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+            ZStack(alignment: .bottom) {
+                // この画面の下端と、ウィンドウの下端との差を測る。safe area の値はこの画面の置かれ方によって
+                // 0 になることがある（2026-12-15 の TestFlight で下に隙間が残った）ので、ウィンドウの大きさと比べる。
+                Color.clear
+                    .allowsHitTesting(false)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottom in
+                        bottomInset = Self.distanceToWindowBottom(from: bottom)
+                    }
+                if showsTable, Self.hasNumberTable(card: card, data: data) {
+                    StoryNumberTableCard(kind: card, data: data)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tableHeight = $0 }
+                        // 本当の画面の下端に寄せる（この画面の下端からウィンドウの下端までの分だけ下げる）。
+                        .offset(y: bottomInset + tableDragOffset)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                }
             }
         }
         // 見出しのアイコンの位置は、横スライドの前の座標で測る。
@@ -415,6 +423,16 @@ struct StoryViewer: View {
 
     /// 後ろの画面を縮める割合・角の丸み・暗さ（表を出しきったとき）。
     private static let tableBackdropShrink: CGFloat = 0.06
+
+    /// グローバル座標の y（`bottom`）から、表示中のウィンドウの下端までの距離。ウィンドウが分からないときは 0。
+    private static func distanceToWindowBottom(from bottom: CGFloat) -> CGFloat {
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)
+        guard let window else { return 0 }
+        return max(window.bounds.maxY - bottom, 0)
+    }
     private static let tableBackdropCornerRadius: CGFloat = 28
     private static let tableBackdropDim: Double = 0.35
 
