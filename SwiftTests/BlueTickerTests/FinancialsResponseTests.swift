@@ -33,27 +33,31 @@ import Testing
         var result = try decodeResult(#"""
         {"code":"7201","years":[
           {"fy_end":"2025-03-31","FinancialPeriod":"FY",
-           "RawData":{"Sales":12633.2,"NP":-6708.5,"H1Sales":5982.1,"H1NP":19.2,"H1DocID":"S100UH1A"},
+           "RawData":{"Sales":12633.2,"NP":-6708.5,"H1Sales":5982.1,"H1OP":329.4,"H1NP":19.2,"H1DocID":"S100UH1A"},
            "CalculatedData":{}}
         ]}
         """#)
         result.latestFirstHalf = FirstHalfIncome(
-            fyEnd: "2026-03-31", docID: "S100UH1B", sales: 5578.7, netProfit: -2219.1)
+            fyEnd: "2026-03-31", docID: "S100UH1B", sales: 5578.7, operatingProfit: -277.0,
+            netProfit: -2219.1)
         let resp = FinancialsResponse(
             code: "7201", name: "日産自動車", sector: "輸送用機器", market: "プライム", result: result)
 
         for object in [resp.jsonObject(), resp.summaryJsonObject(), resp.analysisJsonObject()] {
             let year = try #require((object["years"] as? [[String: Any]])?.first)
             #expect(year["h1_sales"] as? Double == 5_982_100_000)
+            #expect(year["h1_operating_profit"] as? Double == 329_400_000)
             #expect(year["h1_net_profit"] as? Double == 19_200_000)
             #expect(year["h1_doc_id"] as? String == "S100UH1A")
             let latest = try #require(object["latest_h1"] as? [String: Any])
             #expect(latest["fy_end"] as? String == "2026-03-31")
             #expect(latest["doc_id"] as? String == "S100UH1B")
             #expect(latest["sales"] as? Double == 5_578_700_000)
+            #expect(latest["operating_profit"] as? Double == -277_000_000)
             #expect(latest["net_profit"] as? Double == -2_219_100_000)
             let units = try #require(object["units"] as? [String: String])
             #expect(units["h1_sales"] == "currency_amount")
+            #expect(units["h1_operating_profit"] == "currency_amount")
             #expect(units["h1_net_profit"] == "currency_amount")
         }
 

@@ -3,7 +3,7 @@ import Testing
 
 @testable import BlueTickerCore
 
-/// 上期（H1）の売上高・純利益の抽出と、書類ごとの格納行への付与。
+/// 上期（H1）の売上高・営業利益・純利益の抽出と、書類ごとの格納行への付与。
 @Suite struct FirstHalfIncomeResolverTests {
     // MARK: - 抽出
 
@@ -58,6 +58,37 @@ import Testing
         let values = FirstHalfIncomeResolver.resolve(tagElements: tags, docTypeCode: "140")
         #expect(values.sales == 5_000_000_000)
         #expect(values.netProfit == -300_000_000)
+    }
+
+    /// 営業利益: 直接タグの上期累計を読む。前年同期・3か月は読まない。
+    @Test func operatingProfitReadsCurrentInterimOnly() {
+        let tags: XbrlTagElements = [
+            "NetSales": ["InterimDuration": 600_000_000],
+            "OperatingIncome": ["InterimDuration": 55_000_000, "Prior1InterimDuration": 50_000_000],
+            "ProfitLossAttributableToOwnersOfParent": ["InterimDuration": 40_000_000],
+        ]
+        let values = FirstHalfIncomeResolver.resolve(tagElements: tags, docTypeCode: "160")
+        #expect(values == .init(sales: 600_000_000, operatingProfit: 55_000_000, netProfit: 40_000_000))
+
+        let quarterly: XbrlTagElements = [
+            "OperatingProfitLossIFRS": [
+                "CurrentYTDDuration": -1_500_000_000, "CurrentQuarterDuration": -900_000_000,
+            ],
+        ]
+        #expect(
+            FirstHalfIncomeResolver.resolve(tagElements: quarterly, docTypeCode: "140").operatingProfit
+                == -1_500_000_000)
+    }
+
+    /// 営業利益の行が無く経常利益しか無い会社（銀行など）は、経常利益を営業利益として読まない。
+    @Test func operatingProfitDoesNotFallBackToOrdinaryIncome() {
+        let tags: XbrlTagElements = [
+            "OrdinaryIncome": ["InterimDuration": 90_000_000],
+            "ProfitLossAttributableToOwnersOfParent": ["InterimDuration": 60_000_000],
+        ]
+        let values = FirstHalfIncomeResolver.resolve(tagElements: tags, docTypeCode: "160")
+        #expect(values.operatingProfit == nil)
+        #expect(values.netProfit == 60_000_000)
     }
 
     /// 連結の無い会社は単体（_NonConsolidatedMember）の上期累計を読む。
@@ -172,6 +203,8 @@ import Testing
         #expect(resp.years[0].sales == 12_633)
         #expect(resp.years[0].docId == "Y25")
 
+        #expect(resp.years[0].h1OperatingProfit == nil)  // 営業利益を渡さない読み取りは null
+
         let h24 = FirstHalfTarget(
             fyEnd: "2024-03-31", isLatest: false,
             filing: filing("H24", start: "2023-04-01", end: "2024-03-31"))
@@ -195,6 +228,75 @@ import Testing
             filing: filing("X", start: "2024-04-01", end: "2025-03-31"))
         resp.applyFirstHalf(stale, sales: 1, netProfit: 1)
         #expect(resp.latestFirstHalf?.docID == "H26")
+    }
+
+    /// 上期の営業利益は、通期の営業利益が「営業利益」の年度（ラベル未記録を含む）だけに付ける。
+    /// 銀行の業務純益・経常利益・事業利益の年度は、通期と定義がそろわないので null。
+    @Test func applyFirstHalfKeepsOperatingProfitOnlyWhenFullYearIsOperatingProfit() throws {
+        var resp = try response([
+            ["fy_end": "2025-03-31", "sales": 12_633.0, "operating_profit": 698.0, "op_label": "営業利益"],
+            ["fy_end": "2024-03-31", "sales": 700.0, "operating_profit": 80.0],
+            ["fy_end": "2023-03-31", "sales": 650.0, "operating_profit": 70.0, "op_label": "業務純益"],
+            ["fy_end": "2022-03-31", "sales": 600.0],
+        ])
+        func target(_ fyEnd: String, _ docID: String, latest: Bool = false) -> FirstHalfTarget {
+            FirstHalfTarget(
+                fyEnd: fyEnd, isLatest: latest, filing: filing(docID, start: nil, end: fyEnd))
+        }
+        resp.applyFirstHalf(
+            target("2025-03-31", "H25"), sales: 5_982_000_000, operatingProfit: 32_900_000_000,
+            netProfit: 19_000_000)
+        resp.applyFirstHalf(
+            target("2024-03-31", "H24"), sales: 300_000_000, operatingProfit: -5_000_000, netProfit: nil)
+        resp.applyFirstHalf(
+            target("2023-03-31", "H23"), sales: 300_000_000, operatingProfit: 30_000_000, netProfit: nil)
+        resp.applyFirstHalf(
+            target("2022-03-31", "H22"), sales: 300_000_000, operatingProfit: 30_000_000, netProfit: nil)
+        #expect(resp.years.map(\.h1OperatingProfit) == [32_900, -5, nil, nil])
+        #expect(resp.years.map(\.h1DocId) == ["H25", "H24", "H23", "H22"])
+
+        // 封筒は最新の通期（2025-03 期）の営業利益で判断する。
+        resp.applyFirstHalf(
+            target("2026-03-31", "H26", latest: true), sales: 5_578_000_000,
+            operatingProfit: -27_700_000_000, netProfit: -2_219_000_000)
+        #expect(resp.latestFirstHalf?.operatingProfit == -27_700)
+        let latest = try #require(resp.jsonObject()["latest_h1"] as? [String: Any])
+        #expect(latest["operating_profit"] as? Double == -27_700_000_000)
+        let units = try #require(resp.jsonObject()["units"] as? [String: String])
+        #expect(units["h1_operating_profit"] == "currency_amount")
+        let year = try #require((resp.jsonObject()["years"] as? [[String: Any]])?.first)
+        #expect(year["h1_operating_profit"] as? Double == 32_900_000_000)
+
+        // 営業利益だけ読めた書類も封筒に出す。
+        var onlyOP = try response([["fy_end": "2025-03-31", "operating_profit": 10.0]])
+        onlyOP.applyFirstHalf(
+            target("2026-03-31", "H26", latest: true), sales: nil, operatingProfit: 4_000_000,
+            netProfit: nil)
+        #expect(onlyOP.jsonObject()["latest_h1"] is [String: Any])
+    }
+
+    /// 通期の組み直しは上期の営業利益も引き継ぐ。組み直した年度の営業利益が別の定義になれば外す。
+    @Test func carryOverKeepsOperatingProfitWhileDefinitionMatches() throws {
+        let stored = try response(
+            [
+                ["fy_end": "2025-03-31", "operating_profit": 698.0, "h1_operating_profit": 3_290.0, "h1_doc_id": "H25"],
+                ["fy_end": "2024-03-31", "operating_profit": 80.0, "h1_operating_profit": 40.0, "h1_doc_id": "H24"],
+            ],
+            latest: ["fy_end": "2026-03-31", "doc_id": "H26", "operating_profit": -2_770.0])
+        var same = try response([
+            ["fy_end": "2025-03-31", "operating_profit": 698.0, "op_label": "営業利益"],
+            ["fy_end": "2024-03-31", "operating_profit": 75.0, "op_label": "事業利益"],
+        ])
+        same.carryOverFirstHalf(from: stored)
+        #expect(same.years.map(\.h1OperatingProfit) == [3_290, nil])
+        #expect(same.latestFirstHalf?.operatingProfit == -2_770)
+
+        var next = try response([
+            ["fy_end": "2026-03-31", "operating_profit": -4_000.0],
+            ["fy_end": "2025-03-31", "operating_profit": 698.0],
+        ])
+        next.carryOverFirstHalf(from: stored)
+        #expect(next.years.map(\.h1OperatingProfit) == [-2_770, 3_290])
     }
 
     /// 通期の組み直しは、同じ fy_end の上期と、なお新しい年度の latest_h1 だけを引き継ぐ。
