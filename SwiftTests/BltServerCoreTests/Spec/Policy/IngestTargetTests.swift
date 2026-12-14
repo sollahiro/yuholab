@@ -145,3 +145,21 @@ struct IngestAxesTests {
         }
     }
 }
+
+@Suite("parseIngestFields")
+struct IngestFieldsTests {
+    @Test func parsesKnownFinancialsFields() {
+        #expect(parseIngestFields("capex,depreciation") == ["capex", "depreciation"])
+        #expect(parseIngestFields(" depreciation ") == ["depreciation"])
+    }
+
+    @Test func rejectsUnknownOrEmpty() {
+        #expect(parseIngestFields("capex,sga") == nil)
+        #expect(parseIngestFields(",") == nil)
+        #expect(parseIngestFields(nil) == nil)
+    }
+
+    @Test func listsSupportedFields() {
+        #expect(supportedIngestFields == ["capex", "depreciation"])
+    }
+}

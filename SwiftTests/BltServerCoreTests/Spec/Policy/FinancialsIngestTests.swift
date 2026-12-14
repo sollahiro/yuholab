@@ -1574,3 +1574,410 @@ private func seedCurrentRow(code: String, highWater: String, db: Database) async
         #expect(!check(fingerprint: "stale"))
     }
 }
+
+// MARK: - 項目だけの組み直し
+
+/// フェイク組み直しの呼び出し（@Sendable クロージャから記録する）。
+private final class PatchCalls: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _fields: [String: Set<FinancialsPatchField>] = [:]
+    private var _full = 0
+    var fields: [String: Set<FinancialsPatchField>] { lock.withLock { _fields } }
+    var full: Int { lock.withLock { _full } }
+    func patched(_ code: String, _ fields: Set<FinancialsPatchField>) { lock.withLock { _fields[code] = fields } }
+    func addFull() { lock.withLock { _full += 1 } }
+}
+
+/// 年度に capex を入れた応答（新しい順、2025..）。
+private func makeResponseWithCapex(code: String, years: Int, capex: Double) throws -> FinancialsResponse {
+    let yrs = (0..<years).map { i -> [String: Any] in
+        ["fy_end": "\(2025 - i)-03-31", "doc_id": "D\(2025 - i)", "sales": 1000.0, "capex": capex]
+    }
+    let dict: [String: Any] = [
+        "schema_version": 5, "code": code, "name": "テスト",
+        "sector": "", "market": "", "currency": "JPY", "unit": "百万円", "years": yrs,
+    ]
+    let data = try JSONSerialization.data(withJSONObject: dict)
+    return try JSONDecoder().decode(FinancialsResponse.self, from: data)
+}
+
+private func yearValues(_ response: FinancialsResponse, key: String) throws -> [Double?] {
+    let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(response)) as? [String: Any]
+    let years = object?["years"] as? [[String: Any]] ?? []
+    return years.map { $0[key] as? Double }
+}
+
+private func schemaVersion(_ response: FinancialsResponse) throws -> Int? {
+    let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(response)) as? [String: Any]
+    return object?["schema_version"] as? Int
+}
+
+private let sampleAudit = FinancialsLlmAuditPayload(
+    sgaJev: [
+        SegmentNoteJevAuditPayload(
+            code: "7203", docID: "D2025", axis: "sga", model: "m", threshold: 0.8, applied: true,
+            needsReview: false, sentences: [], calls: [])
+    ])
+
+/// 格納行（5 年度・capex=10）を作る。
+private func seedPatchRow(
+    code: String, version: String, highWater: String, fingerprint: String? = nil,
+    requestedYears: Int = 5, db: Database
+) async throws {
+    let pre = CompanyFinancials()
+    pre.id = code
+    pre.response = try makeResponseWithCapex(code: code, years: 5, capex: 10)
+    pre.cacheVersion = version
+    pre.requestedYears = requestedYears
+    pre.highWater = highWater
+    pre.assemblyFingerprint = fingerprint ?? financialsAssemblyFingerprint()
+    pre.llmAudit = sampleAudit
+    try await pre.create(on: db)
+}
+
+/// 前の版（現行 N の N-1）。
+private var previousFinancialsVersion: String {
+    "fin-v\((companyFinancialsCacheVersionNumber(companyFinancialsCacheVersion) ?? 1) - 1)"
+}
+
+@Suite struct FinancialsIngestFieldPatchTests {
+    /// フェイク組み直し: 格納行の capex を 77 にした応答（格納行の他の値はそのまま）。
+    private func fakePatch(_ calls: PatchCalls) -> FinancialsFieldPatchComputer {
+        { code, stored, fields in
+            calls.patched(code, fields)
+            guard let patched = try? makeResponseWithCapex(code: code, years: stored.yearCount, capex: 77)
+            else { return .needsFullRebuild(reason: "test") }
+            return .patched(patched)
+        }
+    }
+
+    @Test func previousVersionRowPatchesOnlyDeclaredFields() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "D2025", secCode: "72030", submitDateTime: "2025-06-20 09:00", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedPatchRow(
+                code: "7203", version: previousFinancialsVersion, highWater: "2025-06-20 09:00",
+                db: app.db)
+
+            let calls = PatchCalls()
+            let summary = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil, patchFields: fakePatch(calls)
+            ) { code in
+                calls.addFull()
+                return fakeSuccess(code: code, years: 5)
+            }
+
+            #expect(calls.full == 0)
+            #expect(
+                calls.fields["7203"]
+                    == financialsPatchFields(fromCacheVersion: previousFinancialsVersion))
+            #expect(summary.attempted == 1)
+            #expect(summary.stored == 1)
+            #expect(summary.patchedFields == 1)
+            let row = try #require(try await CompanyFinancials.find("7203", on: app.db))
+            #expect(row.cacheVersion == companyFinancialsCacheVersion)
+            #expect(row.highWater == "2025-06-20 09:00")
+            #expect(row.requestedYears == 5)
+            #expect(row.assemblyFingerprint == financialsAssemblyFingerprint())
+            #expect(row.llmAudit == sampleAudit)
+            #expect(try yearValues(row.response, key: "capex") == Array(repeating: 77, count: 5))
+            #expect(try yearValues(row.response, key: "sales") == Array(repeating: 1000, count: 5))
+        }
+    }
+
+    @Test func declinedPatchFallsBackToFullRebuild() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "D2025", secCode: "72030", submitDateTime: "2025-06-20 09:00", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedPatchRow(
+                code: "7203", version: previousFinancialsVersion, highWater: "2025-06-20 09:00",
+                db: app.db)
+
+            let calls = PatchCalls()
+            let summary = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil,
+                patchFields: { code, _, fields in
+                    calls.patched(code, fields)
+                    return .needsFullRebuild(reason: "document_window_changed")
+                }
+            ) { code in
+                calls.addFull()
+                return fakeSuccess(code: code, years: 5)
+            }
+
+            #expect(calls.fields.count == 1)
+            #expect(calls.full == 1)
+            #expect(summary.patchedFields == 0)
+            #expect(summary.stored == 1)
+        }
+    }
+
+    @Test func olderVersionOrStaleFingerprintRebuildsAllYears() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "D1", secCode: "72030", submitDateTime: "2025-06-20 09:00",
+                edinetCode: "E00001", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedDocument(
+                "D2", secCode: "67580", submitDateTime: "2025-06-20 09:00",
+                edinetCode: "E00002", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedPatchRow(
+                code: "7203", version: "fin-v1", highWater: "2025-06-20 09:00", db: app.db)
+            try await seedPatchRow(
+                code: "6758", version: previousFinancialsVersion, highWater: "2025-06-20 09:00",
+                fingerprint: "stale", db: app.db)
+
+            let calls = PatchCalls()
+            _ = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil, patchFields: fakePatch(calls)
+            ) { code in
+                calls.addFull()
+                return fakeSuccess(code: code, years: 5)
+            }
+
+            #expect(calls.fields.isEmpty)
+            #expect(calls.full == 2)
+        }
+    }
+
+    @Test func newFilingRebuildsInsteadOfPatching() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "D2025", secCode: "72030", submitDateTime: "2025-06-20 09:00", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedPatchRow(
+                code: "7203", version: previousFinancialsVersion, highWater: "2025-06-20 09:00",
+                db: app.db)
+            try await seedDocument(
+                "D2026", secCode: "72030", submitDateTime: "2026-06-19 15:00", periodEnd: "2026-03-31",
+                db: app.db)
+
+            let calls = PatchCalls()
+            _ = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil, patchFields: fakePatch(calls)
+            ) { code in
+                calls.addFull()
+                return fakeSuccess(code: code, years: 5, newestYear: 2026)
+            }
+
+            #expect(calls.fields.isEmpty)
+            #expect(calls.full == 1)
+        }
+    }
+
+    @Test func currentRowIsSkippedWithoutFieldsOption() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "D2025", secCode: "72030", submitDateTime: "2025-06-20 09:00", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedPatchRow(
+                code: "7203", version: companyFinancialsCacheVersion, highWater: "2025-06-20 09:00",
+                db: app.db)
+
+            let calls = PatchCalls()
+            let summary = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil, patchFields: fakePatch(calls)
+            ) { code in
+                calls.addFull()
+                return fakeSuccess(code: code, years: 5)
+            }
+
+            #expect(calls.fields.isEmpty)
+            #expect(calls.full == 0)
+            #expect(summary.skipped == 1)
+        }
+    }
+
+    /// `--fields`: 現行版の行も指定の項目を組み直す。行が無い・新しい提出がある会社は飛ばし、全組立しない。
+    @Test func fieldsOptionPatchesEligibleRowsOnly() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "A1", secCode: "72030", submitDateTime: "2025-06-20 09:00",
+                edinetCode: "E00001", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedDocument(
+                "B1", secCode: "67580", submitDateTime: "2025-06-20 09:00",
+                edinetCode: "E00002", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedDocument(
+                "C1", secCode: "99840", submitDateTime: "2025-06-20 09:00",
+                edinetCode: "E00003", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedDocument(
+                "D1", secCode: "83060", submitDateTime: "2025-06-20 09:00",
+                edinetCode: "E00004", periodEnd: "2025-03-31",
+                db: app.db)
+            // 7203: 現行版。6758: 前の版。9984: 行なし。8306: 新しい提出あり。
+            try await seedPatchRow(
+                code: "7203", version: companyFinancialsCacheVersion, highWater: "2025-06-20 09:00",
+                db: app.db)
+            try await seedPatchRow(
+                code: "6758", version: previousFinancialsVersion, highWater: "2025-06-20 09:00",
+                db: app.db)
+            try await seedPatchRow(
+                code: "8306", version: companyFinancialsCacheVersion, highWater: "2024-06-20 09:00",
+                db: app.db)
+
+            let calls = PatchCalls()
+            let summary = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil,
+                appendNewYears: { _, _, _ in .needsFullRebuild(reason: "test") },
+                patchFields: fakePatch(calls),
+                onlyFields: [.capex, .depreciation]
+            ) { code in
+                calls.addFull()
+                return fakeSuccess(code: code, years: 5)
+            }
+
+            #expect(calls.full == 0)
+            #expect(Set(calls.fields.keys) == ["7203", "6758"])
+            #expect(calls.fields["7203"] == [.capex, .depreciation])
+            #expect(summary.patchedFields == 2)
+            #expect(summary.skipped == 2)
+            let current = try #require(try await CompanyFinancials.find("7203", on: app.db))
+            #expect(try yearValues(current.response, key: "capex") == Array(repeating: 77, count: 5))
+            let previous = try #require(try await CompanyFinancials.find("6758", on: app.db))
+            #expect(previous.cacheVersion == companyFinancialsCacheVersion)
+            let moved = try #require(try await CompanyFinancials.find("8306", on: app.db))
+            #expect(moved.highWater == "2024-06-20 09:00")
+            #expect(try await CompanyFinancials.find("9984", on: app.db) == nil)
+        }
+    }
+
+    /// `--fields` の項目が版のずれの項目を覆わないと、古い版の行は組み直さない（他の項目が古いまま版を上げない）。
+    @Test func fieldsOptionNotCoveringVersionChangesSkipsPreviousVersionRow() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "D2025", secCode: "72030", submitDateTime: "2025-06-20 09:00", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedPatchRow(
+                code: "7203", version: previousFinancialsVersion, highWater: "2025-06-20 09:00",
+                db: app.db)
+
+            let calls = PatchCalls()
+            let summary = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil, patchFields: fakePatch(calls),
+                onlyFields: [.capex]
+            ) { code in
+                calls.addFull()
+                return fakeSuccess(code: code, years: 5)
+            }
+
+            #expect(calls.fields.isEmpty)
+            #expect(calls.full == 0)
+            #expect(summary.skipped == 1)
+            let row = try #require(try await CompanyFinancials.find("7203", on: app.db))
+            #expect(row.cacheVersion == previousFinancialsVersion)
+        }
+    }
+
+    /// `--fields` で組み直せなかった会社は全組立に戻さず飛ばす。
+    @Test func fieldsOptionDeclinedPatchIsSkipped() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "D2025", secCode: "72030", submitDateTime: "2025-06-20 09:00", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedPatchRow(
+                code: "7203", version: companyFinancialsCacheVersion, highWater: "2025-06-20 09:00",
+                db: app.db)
+
+            let calls = PatchCalls()
+            let summary = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil,
+                patchFields: { code, _, fields in
+                    calls.patched(code, fields)
+                    return .needsFullRebuild(reason: "xbrl_unavailable")
+                },
+                onlyFields: [.capex]
+            ) { code in
+                calls.addFull()
+                return fakeSuccess(code: code, years: 5)
+            }
+
+            #expect(calls.fields.count == 1)
+            #expect(calls.full == 0)
+            #expect(summary.attempted == 1)
+            #expect(summary.stored == 0)
+            #expect(summary.skipped == 1)
+        }
+    }
+
+    @Test func patchedRowKeepsStoredFirstHalfAndGetsCurrentSchema() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "D2025", secCode: "72030", submitDateTime: "2025-06-20 09:00", periodEnd: "2025-03-31",
+                db: app.db)
+            let pre = CompanyFinancials()
+            pre.id = "7203"
+            var years = (0..<5).map { i -> [String: Any] in
+                ["fy_end": "\(2025 - i)-03-31", "doc_id": "D\(2025 - i)", "capex": 10.0]
+            }
+            years[0]["h1_sales"] = 480.0
+            years[0]["h1_doc_id"] = "H2025"
+            let dict: [String: Any] = [
+                "schema_version": 5, "code": "7203", "name": "テスト", "sector": "", "market": "",
+                "currency": "JPY", "unit": "百万円", "years": years,
+                "latest_h1": ["fy_end": "2026-03-31", "doc_id": "H2026", "sales": 500.0],
+            ]
+            pre.response = try JSONDecoder().decode(
+                FinancialsResponse.self, from: JSONSerialization.data(withJSONObject: dict))
+            pre.cacheVersion = previousFinancialsVersion
+            pre.requestedYears = 5
+            pre.highWater = "2025-06-20 09:00"
+            pre.assemblyFingerprint = financialsAssemblyFingerprint()
+            try await pre.create(on: app.db)
+
+            _ = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil,
+                patchFields: { code, stored, _ in
+                    // 実装と同じく格納行を土台に項目だけ変える（ここでは上期を落とした応答を返し、
+                    // 書く直前に格納行から引き継がれることを見る）。
+                    guard let patched = try? makeResponseWithCapex(
+                        code: code, years: stored.yearCount, capex: 77)
+                    else { return .needsFullRebuild(reason: "test") }
+                    return .patched(patched)
+                }
+            ) { code in fakeSuccess(code: code, years: 5) }
+
+            let row = try #require(try await CompanyFinancials.find("7203", on: app.db))
+            #expect(try yearValues(row.response, key: "h1_sales").first == 480)
+            let object = try JSONSerialization.jsonObject(
+                with: JSONEncoder().encode(row.response)) as? [String: Any]
+            let latest = object?["latest_h1"] as? [String: Any]
+            #expect(latest?["doc_id"] as? String == "H2026")
+            #expect(try yearValues(row.response, key: "capex").first == 77)
+        }
+    }
+
+    @Test func fieldPatchEligibilityRules() {
+        let fp = financialsAssemblyFingerprint()
+        let current = companyFinancialsCacheVersion
+        let previous = previousFinancialsVersion
+        let declared = financialsPatchFields(fromCacheVersion: previous)
+        func check(
+            stored: String? = "2025-06-20 09:00", now: String? = "2025-06-20 09:00",
+            requested years: Int = 6, version: String? = nil, fingerprint: String? = nil,
+            fields: Set<FinancialsPatchField>? = nil
+        ) -> Set<FinancialsPatchField>? {
+            financialsFieldPatchFields(
+                storedHighWater: stored, currentHighWater: now, storedRequestedYears: years,
+                years: 6, storedCacheVersion: version ?? previous,
+                storedAssemblyFingerprint: fingerprint ?? fp, requested: fields)
+        }
+        #expect(check() == declared)
+        #expect(check(version: current) == nil)
+        #expect(check(version: current, fields: [.capex]) == [.capex])
+        #expect(check(now: "2026-06-19 15:00") == nil)
+        #expect(check(requested: 5) == nil)
+        #expect(check(fingerprint: "stale") == nil)
+        #expect(check(version: "fin-v1") == nil)
+        #expect(check(version: "fin-v1", fields: Set(FinancialsPatchField.allCases)) == nil)
+        if let declared {
+            #expect(check(fields: declared) == declared)
+            #expect(check(fields: Set(FinancialsPatchField.allCases)) == Set(FinancialsPatchField.allCases))
+        }
+    }
+}

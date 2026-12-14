@@ -108,6 +108,23 @@ enum StatementFinancialsResolver {
         return bundle.values
     }
 
+    /// 設備投資と減価償却費だけを読む（項目だけの組み直し `FinancialsPatchField` 用、Jev は呼ばない）。
+    /// 全組立（`resolveBundle`）と同じ本表解決から同じ規則で取る。本表が解けない書類は両方 nil
+    /// （全組立でも `statementMain` が nil になり、両方 null になる）。
+    static func capexAndDepreciation(xbrlDir: URL) -> (capex: Double?, depreciation: Double?) {
+        let tagElements = XBRLUtils.collectAllNumericElements(in: xbrlDir, nilAsZero: false)
+        guard !tagElements.isEmpty,
+            case .resolved(let year) = StatementAnalyzer.resolveFromXBRL(
+                xbrlDir: xbrlDir,
+                docID: nil,
+                statementTypes: [.balanceSheet, .incomeStatement, .cashFlow, .changesInEquity])
+        else { return (nil, nil) }
+        return (
+            CapexDepreciationResolver.capex(cashFlow: year.cashFlow),
+            CapexDepreciationResolver.depreciation(cashFlow: year.cashFlow)
+        )
+    }
+
     private struct ResolveBundle {
         var values: StatementFinancialsValues
         var incomeStatement: [StatementLineItem]

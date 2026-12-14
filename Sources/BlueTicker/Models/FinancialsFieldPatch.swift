@@ -1,0 +1,146 @@
+// financials の項目だけの組み直し。
+//
+// fin-vN を上げた理由が一部の項目の取り方だけなら、格納行の他の値（販管費・資金配分の Jev 判定を含む）は
+// 現行の全組立と同じ。その版で変わった項目だけを各年度の書類の XBRL から読み直し、その項目から計算する値を
+// 作り直せば、全組立と同じ行になる。全組立（書類ごとの全項目と Jev）より軽く、Jev を呼ばない。
+//
+// 項目を足すときは次の 3 つをそろえる。
+// - `FinancialsPatchField` の case と、書類から読む `read`・年度へ書く `assign`
+// - その項目から計算する値の作り直し（`recomputeDependents`）。全組立と同じ式で、他の項目は変えない
+// - 版を上げたら `financialsFieldChangesByVersion` にその版で変わった項目を書く
+// Jev で決まる項目（販管費・財務CFの内訳）は対象にしない（読み直すと Jev を呼ぶため、全組立に任せる）。
+
+import Foundation
+
+/// 項目だけを組み直せる financials の項目。`rawValue` は公開キー（`FinancialsYear` の JSON キー）。
+public enum FinancialsPatchField: String, CaseIterable, Sendable, Comparable {
+    case capex
+    case depreciation
+
+    public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+/// fin-vN ごとに、前の版から変わった項目（キーは N）。ここに書いた版は、前の版の格納行の
+/// この項目だけを書き換えれば現行の全組立と同じになる。書いていない版をまたぐ行は全組立。
+/// fin-v26（2026-12-13）: capex を設備投資等の概要の総額から CF の取得支出に替え、depreciation を足した。
+public let financialsFieldChangesByVersion: [Int: Set<FinancialsPatchField>] = [
+    26: [.capex, .depreciation],
+]
+
+/// 格納行の `cache_version` から現行 `fin-vN` までに変わった項目。
+/// 格納行が現行版・現行より新しい・解析できない、または間に項目を書いていない版があれば nil（全組立）。
+public func financialsPatchFields(fromCacheVersion stored: String) -> Set<FinancialsPatchField>? {
+    financialsPatchFields(
+        fromCacheVersion: stored, toCacheVersion: companyFinancialsCacheVersion,
+        changes: financialsFieldChangesByVersion)
+}
+
+func financialsPatchFields(
+    fromCacheVersion stored: String, toCacheVersion current: String,
+    changes: [Int: Set<FinancialsPatchField>]
+) -> Set<FinancialsPatchField>? {
+    guard let from = companyFinancialsCacheVersionNumber(stored),
+        let to = companyFinancialsCacheVersionNumber(current), from < to
+    else { return nil }
+    var fields = Set<FinancialsPatchField>()
+    for version in (from + 1)...to {
+        guard let changed = changes[version], !changed.isEmpty else { return nil }
+        fields.formUnion(changed)
+    }
+    return fields
+}
+
+/// `--fields capex,depreciation` を読む。空・知らない項目を含めば nil。
+public func parseFinancialsPatchFields(_ csv: String?) -> Set<FinancialsPatchField>? {
+    guard let csv else { return nil }
+    var result = Set<FinancialsPatchField>()
+    for token in csv.split(separator: ",") {
+        let value = token.trimmingCharacters(in: .whitespaces)
+        if value.isEmpty { continue }
+        guard let field = FinancialsPatchField(rawValue: value) else { return nil }
+        result.insert(field)
+    }
+    return result.isEmpty ? nil : result
+}
+
+/// 1 書類（訂正の overlay 済み XBRL）から項目を読むときの材料。同じ書類の解決を項目ごとに繰り返さない。
+struct FinancialsPatchDocument {
+    let xbrlDir: URL
+    private var capexAndDepreciation: (capex: Double?, depreciation: Double?)?
+
+    init(xbrlDir: URL) { self.xbrlDir = xbrlDir }
+
+    /// CF 本表の設備投資と減価償却費（円）。
+    mutating func cashFlowCapexAndDepreciation() -> (capex: Double?, depreciation: Double?) {
+        if let cached = capexAndDepreciation { return cached }
+        let values = StatementFinancialsResolver.capexAndDepreciation(xbrlDir: xbrlDir)
+        capexAndDepreciation = values
+        return values
+    }
+}
+
+extension FinancialsPatchField {
+    /// 書類から項目の値を読む（`FinancialsYear` と同じ単位。金額は百万円）。全組立（`processDocument`）と同じ規則。
+    func read(from document: inout FinancialsPatchDocument) -> Double? {
+        switch self {
+        case .capex:
+            return document.cashFlowCapexAndDepreciation().capex.map { $0 / Financial.millionYen }
+        case .depreciation:
+            return document.cashFlowCapexAndDepreciation().depreciation.map { $0 / Financial.millionYen }
+        }
+    }
+
+    /// 年度に値を書く。値が無ければ null にする（全組立と同じく 0 で埋めない）。
+    func assign(_ value: Double?, to year: inout FinancialsYear) {
+        switch self {
+        case .capex: year.capex = value
+        case .depreciation: year.depreciation = value
+        }
+    }
+
+    /// 書き換えた項目から計算する値を作り直す。`years` は新しい順の格納年度。
+    /// 設備投資と減価償却費から計算する値は無い（cfc は営業CF＋投資CF）。
+    static func recomputeDependents(of fields: Set<FinancialsPatchField>, in years: inout [FinancialsYear]) {
+        for field in fields {
+            switch field {
+            case .capex, .depreciation:
+                break
+            }
+        }
+    }
+}
+
+/// 格納年度の書類と、全組立が今読む書類（`financialsAnnualDocuments` 済み）が同じときだけ組み直せる。
+/// 窓が変わっていれば（新しい有報・遅れた有報・解けなかった年）全組立に戻す。
+enum FinancialsFieldPatchPlan {
+    /// 格納年度の doc_id ごとの書類。
+    case patch(documentsByDocID: [String: [String: Any]])
+    case fullRebuild(reason: String)
+}
+
+func planFinancialsFieldPatch(
+    targetDocuments: [[String: Any]], stored: [FinancialsYear]
+) -> FinancialsFieldPatchPlan {
+    guard !stored.isEmpty else { return .fullRebuild(reason: "no_stored_years") }
+    var storedDocIDs = Set<String>()
+    for year in stored {
+        guard let docID = year.docId, !docID.isEmpty else {
+            return .fullRebuild(reason: "stored_year_without_doc")
+        }
+        storedDocIDs.insert(docID)
+    }
+    var documents: [String: [String: Any]] = [:]
+    for doc in targetDocuments {
+        guard let docID = doc["docID"] as? String, !docID.isEmpty else {
+            return .fullRebuild(reason: "target_document_without_doc_id")
+        }
+        guard storedDocIDs.contains(docID) else {
+            return .fullRebuild(reason: "document_window_changed")
+        }
+        documents[docID] = doc
+    }
+    guard Set(documents.keys) == storedDocIDs else {
+        return .fullRebuild(reason: "document_window_changed")
+    }
+    return .patch(documentsByDocID: documents)
+}

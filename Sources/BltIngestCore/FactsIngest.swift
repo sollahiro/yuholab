@@ -41,6 +41,9 @@ let segmentTransitionsAllEnv = "BLT_SEGMENT_TRANSITIONS_ALL"
 /// `axes` は breakdowns ステージを指定した軸だけに絞る（CLI: `--axes capex`。未指定は
 /// `onDemandBreakdownAxes` を除く全軸）。
 /// 行を削除したあとの特定軸だけの再取り込みや、Jev を使う軸だけを回したいときに使う。
+/// `fields` は financials ステージを項目だけの組み直しにする（CLI: `--fields capex,depreciation`。
+/// `FinancialsPatchField`）。格納行の high-water・年数・組立指紋が現行の会社だけ、その項目を各年度の書類から
+/// 読み直す（Jev は呼ばない。全組立・新年度の追加はしない）。他のステージには効かない。
 /// DATABASE_URL 未設定なら databaseUnavailable、EDINET キー未設定なら apiKeyMissing を投げる。
 public func runFactsIngestCommand(
     limit: Int?,
@@ -48,8 +51,20 @@ public func runFactsIngestCommand(
     codes: Set<String>? = nil,
     docIDs: Set<String>? = nil,
     noteTypes: Set<String>? = nil,
-    axes: Set<String>? = nil
+    axes: Set<String>? = nil,
+    fields: Set<String>? = nil
 ) async throws {
+    // `--fields`（`parseIngestFields` で検証済み）。知らない名前は落とさず止める。
+    let patchFieldSet: Set<FinancialsPatchField>?
+    if let fields {
+        let parsed = Set(fields.compactMap(FinancialsPatchField.init(rawValue:)))
+        guard parsed.count == fields.count, !parsed.isEmpty else {
+            throw IngestOptionError.unsupportedFields(fields.sorted())
+        }
+        patchFieldSet = parsed
+    } else {
+        patchFieldSet = nil
+    }
     guard let context = await makeBltServerContext() else {
         throw DocumentSyncError.apiKeyMissing
     }
@@ -79,6 +94,14 @@ public func runFactsIngestCommand(
             app.logger.notice(
                 "Explicit ingest codes specified",
                 metadata: ["event": "explicit_codes_loaded", "count": "\(codes.count)"])
+        }
+        if let patchFieldSet {
+            app.logger.notice(
+                "Financials field patch only",
+                metadata: [
+                    "event": "financials_fields_only",
+                    "fields": .string(patchFieldSet.sorted().map(\.rawValue).joined(separator: ",")),
+                ])
         }
         if let docIDs {
             app.logger.notice(
@@ -194,7 +217,14 @@ public func runFactsIngestCommand(
                     await context.appendNewFinancialsYears(
                         code: code, years: financialsIngestYears, stored: stored,
                         storedAudit: storedAudit)
-                }
+                },
+                patchFields: { code, stored, patchFields in
+                    // 版のずれが項目だけ（`financialsFieldChangesByVersion`）の会社、または `--fields` の項目は、
+                    // その項目だけを各年度の書類から読み直す（Jev は呼ばない）。
+                    await context.patchFinancialsFields(
+                        code: code, years: financialsIngestYears, stored: stored, fields: patchFields)
+                },
+                onlyFields: patchFieldSet
             ) { code in
                 // capex は CF 本表の取得支出（`CapexDepreciationResolver`）。設備投資等の概要の総額
                 // （本文由来の格納値・手動 capex 上書き）は基準が違うので載せない。
