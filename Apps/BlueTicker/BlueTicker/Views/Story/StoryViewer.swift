@@ -42,14 +42,10 @@ struct StoryViewer: View {
     @State private var showsTable = false
     /// 今のスワイプで数値の表を出した。指を離すまで、同じスワイプで閉じたり会社を送ったりしない。
     @State private var tableToggledInDrag = false
-    /// 数値の表を指で下げている最中か。表は指に付いて下がり、離した位置から隠すか元へ戻す。
-    @State private var tableDragging = false
-    /// 数値の表を下へずらしている量（指で下げている間と、隠すアニメーションの間）。
-    @State private var tableDragOffset: CGFloat = 0
-    /// 数値の表のカードの高さ（下へ隠しきる距離と、後ろの画面の縮み具合に使う）。
-    @State private var tableHeight: CGFloat = 0
-    /// この画面の下端から、本当の画面（ウィンドウ）の下端までの距離。数値の表のカードをその分下げる。
-    @State private var bottomInset: CGFloat = 0
+    /// 数値の表のシートの中身の高さ。シートの高さを中身に合わせる。
+    @State private var tableContentHeight: CGFloat = 380
+    /// 数値の表のシートの中の下の余白（ホームインジケータの分）。
+    @State private var tableSheetBottomInset: CGFloat = 0
     /// 下へのスワイプで閉じかけている最中か。始まったら、指を離すまで枠が指に付いてくる。
     @State private var dismissing = false
     /// 下へ一定以上下ろして、指を離す前に閉じ始めた。このあとの指の動きは無視する。
@@ -110,33 +106,24 @@ struct StoryViewer: View {
                 .id(company.code)
                 .transition(reduceMotion ? .opacity : .push(from: direction))
         }
-        // 数値の表を出している間は、後ろの画面を少し奥へ小さくし、暗くする（表を指で下げると戻っていく）。
-        .clipShape(RoundedRectangle(cornerRadius: Self.tableBackdropCornerRadius * tablePresentation, style: .continuous))
-        .scaleEffect(1 - Self.tableBackdropShrink * tablePresentation, anchor: .center)
-        .overlay {
-            Color.black
-                .opacity(Self.tableBackdropDim * tablePresentation)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-        }
-        // 数値の表は画面の端から少し離した角丸のカードとして、下から出す。カードの下端は本当の画面の下端の近くに置く。
-        .overlay(alignment: .bottom) {
-            ZStack(alignment: .bottom) {
-                // この画面の下端と、ウィンドウの下端との差を測る。safe area の値はこの画面の置かれ方によって
-                // 0 になることがある（2026-12-15 の TestFlight で下に隙間が残った）ので、ウィンドウの大きさと比べる。
-                Color.clear
-                    .allowsHitTesting(false)
-                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottom in
-                        bottomInset = Self.distanceToWindowBottom(from: bottom)
-                    }
-                if showsTable, Self.hasNumberTable(card: card, data: data) {
-                    StoryNumberTableCard(kind: card, data: data)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tableHeight = $0 }
-                        // 本当の画面の下端に寄せる（この画面の下端からウィンドウの下端までの分だけ下げる）。
-                        .offset(y: bottomInset + tableDragOffset)
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+        // 数値の表を出している間は、後ろの画面を少し奥へ小さくする。
+        .clipShape(RoundedRectangle(cornerRadius: showsTable ? Self.tableBackdropCornerRadius : 0, style: .continuous))
+        .scaleEffect(showsTable ? 1 - Self.tableBackdropShrink : 1, anchor: .center)
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.35, bounce: 0.1), value: showsTable)
+        // 数値の表は OS のシート（高さは中身に合わせる）で下から出す。iOS 26 では画面の端から少し離れた角丸のガラスのカードになり、
+        // 下端は画面の下端の近くまで下りる（株価アプリのニュースと同じ）。指に付く引き下げ・外のタップで隠す動きも OS に任せる。
+        // 2026-12-15: 自前のカードを safe area やウィンドウの大きさから測って下げる形では、実機で下に隙間が残ったので替えた。
+        .sheet(isPresented: tableSheetBinding(card: card, data: data)) {
+            StoryNumberTableCard(kind: card, data: data)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    if height > 0 { tableContentHeight = height }
                 }
-            }
+                .frame(maxHeight: .infinity, alignment: .top)
+                // シートの下端の余白（ホームインジケータの分）も高さに足す。
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { tableSheetBottomInset = $0 }
+                .presentationDetents([.height(tableContentHeight + tableSheetBottomInset)])
+                .presentationDragIndicator(.visible)
         }
         // 見出しのアイコンの位置は、横スライドの前の座標で測る。
         .coordinateSpace(.named(Self.coordinateSpaceName))
@@ -155,8 +142,7 @@ struct StoryViewer: View {
         // カード・会社が変わったら、自動送りの時間を数え直す。
         .onChange(of: autoAdvanceKey(company: company, card: card), initial: true) {
             showsTable = false
-            tableDragging = false
-            tableDragOffset = 0
+            tableToggledInDrag = false
             cardElapsed = 0
             cardRunningSince = autoAdvancePaused ? nil : .now
         }
@@ -421,65 +407,36 @@ struct StoryViewer: View {
         return Self.hasNumberTable(card: effectiveCard(in: data.availableCards), data: data)
     }
 
-    /// 後ろの画面を縮める割合・角の丸み・暗さ（表を出しきったとき）。
+    /// 表を出している間に、後ろの画面を縮める割合と角の丸み。
     private static let tableBackdropShrink: CGFloat = 0.06
-
-    /// グローバル座標の y（`bottom`）から、表示中のウィンドウの下端までの距離。ウィンドウが分からないときは 0。
-    private static func distanceToWindowBottom(from bottom: CGFloat) -> CGFloat {
-        let window = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-            .first(where: \.isKeyWindow)
-        guard let window else { return 0 }
-        return max(window.bounds.maxY - bottom, 0)
-    }
     private static let tableBackdropCornerRadius: CGFloat = 28
-    private static let tableBackdropDim: Double = 0.35
 
-    /// 数値の表の出具合（0 = 隠している、1 = 出しきっている）。指で下げている間は下げた分だけ減る。
-    private var tablePresentation: CGFloat {
-        guard showsTable else { return 0 }
-        guard tableHeight > 0 else { return 1 }
-        return max(0, 1 - tableDragOffset / tableHeight)
+    /// 数値の表のシートの出し入れ。シートを指で下げたり外をタップしたりして OS が隠したときも、Haptic を鳴らす。
+    private func tableSheetBinding(card: StoryCardKind, data: StoryCompanyData) -> Binding<Bool> {
+        Binding(
+            get: { showsTable && Self.hasNumberTable(card: card, data: data) },
+            set: { shows in
+                if !shows { hideTable() }
+            })
     }
 
     private func setShowsTable(_ shows: Bool) {
         if shows {
             guard !showsTable else { return }
             ListHaptics.numberTableShown()
-            tableDragOffset = 0
-            withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.35, bounce: 0.15)) {
-                showsTable = true
-            }
+            showsTable = true
         } else {
             hideTable()
         }
     }
 
-    /// 数値の表を、今の位置（指で下げた位置）から下へ滑らせて隠す。Haptic あり。
+    /// 数値の表を隠す。Haptic あり。
     private func hideTable() {
         guard showsTable else { return }
         ListHaptics.numberTableHidden()
-        tableDragging = false
-        guard !reduceMotion else {
-            withAnimation(.easeInOut(duration: 0.15)) {
-                showsTable = false
-                tableDragOffset = 0
-            }
-            return
-        }
-        // 表は画面の外まで滑らせてから外す（外す瞬間に位置が跳ねないよう、外すときはアニメーションを付けない）。
-        let distance = max(tableHeight, 300) + bottomInset + 40
-        withAnimation(.smooth(duration: 0.26)) {
-            tableDragOffset = distance
-        } completion: {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                showsTable = false
-                tableDragOffset = 0
-            }
-        }
+        showsTable = false
+        // シートが出た瞬間に指のスワイプが打ち切られて、終わりの知らせが来ないことがある。次のスワイプを受けられるよう戻す。
+        tableToggledInDrag = false
     }
 
     // MARK: - 操作
@@ -500,7 +457,7 @@ struct StoryViewer: View {
 
     /// 下へのスワイプで、指を離さなくても閉じ始める距離。
     private static let autoCloseDistance: CGFloat = 130
-    /// 上へのスワイプで、指を離さなくても数値の表を出す距離。下へのスワイプで、離したときに表を隠す距離。
+    /// 上へのスワイプで、指を離さなくても数値の表を出す距離。
     private static let tableToggleDistance: CGFloat = 60
 
     private var dragGesture: some Gesture {
@@ -511,14 +468,8 @@ struct StoryViewer: View {
                 let dx = value.translation.width
                 let dy = value.translation.height
                 let vertical = abs(dy) > abs(dx)
-                if !dismissing, showsTable, tableDragging || (vertical && dy > 0) {
-                    // 表を出している間の下へのスワイプは、閉じずに表を指に付けて下げる。離した位置で隠すか戻すかを決める。
-                    tableDragging = true
-                    tableDragOffset = max(dy, 0)
-                    return
-                }
-                if showsTable, vertical {
-                    // 表を出している間の上へのスワイプは何もしない。
+                if showsTable {
+                    // 表のシートを出している間の指の動きはシートが受ける。ここでは何もしない。
                     return
                 }
                 if !dismissing, vertical, !showsTable, dy < 0, scrollAtBottom, currentCardHasTable {
@@ -554,16 +505,7 @@ struct StoryViewer: View {
                     tableToggledInDrag = false
                     return
                 }
-                if tableDragging {
-                    tableDragging = false
-                    let pulled = value.translation.height
-                    if pulled > Self.tableToggleDistance || value.predictedEndTranslation.height > 220 {
-                        hideTable()
-                    } else {
-                        withAnimation(.spring(duration: 0.3, bounce: 0.2)) { tableDragOffset = 0 }
-                    }
-                    return
-                }
+                if showsTable { return }
                 let dx = value.translation.width
                 let dy = value.translation.height
                 let pageWidth = max(width, 1)
@@ -788,39 +730,23 @@ private struct StoryFinancialContext {
     }
 }
 
-/// 上へのスワイプで下から出す、財務のカードの数値の表。画面の端から少し離した、角の大きく丸いガラスのカード。
-/// 下へのスワイプで隠す。
-/// 表の上のタップはカード送りに渡さない（読んでいる途中でカードが変わらないように）。
+/// 上へのスワイプで下から出す、財務のカードの数値の表（OS のシートの中身）。
+/// iOS 26 のシートが、画面の端から少し離した角の大きく丸いガラスのカードとして出す。下へのスワイプで隠す。
 private struct StoryNumberTableCard: View {
     var kind: StoryCardKind
     var data: StoryCompanyData
 
-    /// 画面の角に沿うよう、大きく丸める。
-    static let cornerRadius: CGFloat = 38
-
     var body: some View {
         if let response = data.response {
-            VStack(spacing: 12) {
-                Capsule()
-                    .fill(Theme.idleTab)
-                    .frame(width: 36, height: 5)
-                    .accessibilityHidden(true)
-                table(StoryFinancialContext(response))
-                    .environment(\.yearValueTableLarge, true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.top, 8)
-            .padding(.horizontal, 18)
-            // カードの下端は画面の下端の近く（StoryViewer が下の余白の分だけずらす）まで下ろすので、
-            // ホームインジケータの分だけ中身を上げる。
-            .padding(.bottom, 26)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
-            .contentShape(Rectangle())
-            .onTapGesture {}
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("数値の表")
+            table(StoryFinancialContext(response))
+                .environment(\.yearValueTableLarge, true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // 上は OS の取っ手の分を空ける。
+                .padding(.top, 28)
+                .padding(.horizontal, 22)
+                .padding(.bottom, 12)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("数値の表")
         }
     }
 
