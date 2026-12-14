@@ -91,3 +91,26 @@ public func parseIngestAxes(_ csv: String?) -> Set<String>? {
     }
     return result.isEmpty ? nil : result
 }
+
+/// `--fields capex,depreciation` を financials の項目名の集合にする。空・知らない項目を含めば nil。
+/// 項目は `FinancialsPatchField`（financials の公開キー）。
+public func parseIngestFields(_ csv: String?) -> Set<String>? {
+    parseFinancialsPatchFields(csv).map { Set($0.map(\.rawValue)) }
+}
+
+/// financials の項目だけの組み直しで選べる項目名。
+public var supportedIngestFields: [String] {
+    FinancialsPatchField.allCases.map(\.rawValue)
+}
+
+/// ingest オプションの組み合わせ・値の誤り。
+public enum IngestOptionError: Error, CustomStringConvertible {
+    case unsupportedFields([String])
+
+    public var description: String {
+        switch self {
+        case .unsupportedFields(let fields):
+            return "--fields に組み直せない項目があります: \(fields.joined(separator: ","))（使える項目: \(supportedIngestFields.joined(separator: ","))）"
+        }
+    }
+}

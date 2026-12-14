@@ -8,6 +8,7 @@
 - やってはいけない: 「念のため」バンプ、コード範囲の修正に全宇宙再 ingest を強いること。害の判定は Neon 専用キーより MCP / 公開面の真実を優先する。
 - read 床は serving policy 変更時だけ上げる。
 - LLM 出力だけの訂正は非破壊として `cache_version` を上げない。対象行の削除または `needs_review=true` と `--codes` 個別 ingest で更新する。現行版の clean な LLM 行は `--codes` でも skip される。
+- `fin-vN` を上げる理由が一部の項目の取り方だけ（他の値・Jev 判定は変わらない）なら、`financialsFieldChangesByVersion`（`Models/FinancialsFieldPatch.swift`）にその版で変わった項目を書く。前の版の行は定例の financials でその項目だけ組み直す（Jev を呼ばない）。項目が `FinancialsPatchField` に無ければ、読み方とその項目から計算する値の作り直しを足してから書く。Jev で決まる項目（販管費・財務CFの内訳）は書けない（全組立）。
 - 決定論の狭い修正も非破壊ならバンプしない。対象の `company_financials` 行などを消して `--codes` で再組立する（消さないと現行版 skip。financials に `needs_review` は無い）。既存の埋まっている値は候補順で変わらない限定フォールバック（本表タグの末尾追加など）も上げない。
 - 決定論の `xbrl_facts` / `not_applicable` は `needs_review` だけでは再計算しない。艦隊再計算が必要な破壊的変更は Contract バンプ、範囲限定なら行削除。LLM の `needs_review=true` は現行版でも再試行する。
 - LLM 実害は先にコード／プロンプトを変えず当該コードだけ個別 ingest して MCP×有報を突合し、直ればプロンプトは触らない。残る場合のみプロンプト／抽出を直す（決定論を触らなければバンプしない）。

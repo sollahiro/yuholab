@@ -30,6 +30,8 @@ public struct FinancialsIngestSummary: Sendable, Equatable {
     public let skipped: Int
     /// `stored` のうち、新しい有報の年度だけを解いて格納行に足した企業数（全組立しなかった数）。
     public var appendedNewYears: Int = 0
+    /// `stored` のうち、項目だけを組み直した企業数（全組立しなかった数。`FinancialsPatchField`）。
+    public var patchedFields: Int = 0
 }
 
 /// 証券コードを受けて財務サマリを返す計算器（成功／対象外／失敗を区別する）。
@@ -62,6 +64,35 @@ func isNewAnnualOnlyCandidate(
     return (amendmentHighWater ?? "") <= stored
 }
 
+/// 格納行の項目だけを組み直す計算器（Jev を呼ばない）。組み直せなければ `.needsFullRebuild` を返し、
+/// 取り込みは全組立へ戻る（`--fields` のときは戻さず飛ばす）。
+/// 本番は `context.patchFinancialsFields`、テストはフェイクを注入する。
+public typealias FinancialsFieldPatchComputer = @Sendable (
+    String, FinancialsResponse, Set<FinancialsPatchField>
+) async -> FinancialsFieldPatchResult
+
+/// 格納行を項目だけの組み直しで済ませられるとき、組み直す項目を返す（済ませられなければ nil）。
+/// high-water・年数・組立指紋が現行で（新しい提出が無く、他の正本の世代も同じ）、
+/// - `requested` が nil（定例）: 版のずれが項目だけ（`financialsPatchFields(fromCacheVersion:)`）ならその項目。
+///   現行版の行は対象外（skip）。
+/// - `requested` あり（`--fields`）: 現行版の行は `requested` を組み直す。古い版の行は、版のずれの項目が
+///   すべて `requested` に入っているときだけ `requested` を組み直す（他の項目が古いまま版を上げない）。
+func financialsFieldPatchFields(
+    storedHighWater: String?, currentHighWater: String?,
+    storedRequestedYears: Int, years: Int, storedCacheVersion: String,
+    storedAssemblyFingerprint: String?, requested: Set<FinancialsPatchField>?
+) -> Set<FinancialsPatchField>? {
+    guard storedHighWater == currentHighWater, storedRequestedYears >= years,
+        isCurrentFinancialsAssemblyFingerprint(storedAssemblyFingerprint)
+    else { return nil }
+    if storedCacheVersion == companyFinancialsCacheVersion {
+        return requested
+    }
+    guard let changed = financialsPatchFields(fromCacheVersion: storedCacheVersion) else { return nil }
+    guard let requested else { return changed }
+    return changed.isSubset(of: requested) ? requested : nil
+}
+
 /// edinet_documents の企業（証券コード）を走査し、未計算 or バージョン不一致／年数不足のものを計算・格納する。
 /// `limit` は新規計算件数の上限（計算が重いためバッチ実行用）。
 /// `listedCodes` を渡すと候補をその集合に絞る（上場廃止・外国法人等、二度と成功しない企業への
@@ -70,13 +101,22 @@ func isNewAnnualOnlyCandidate(
 /// `priorityCodes` に含まれる企業は候補の中で先頭へ寄せる（対象選定ではなく処理順序のみ。空集合は無効化）。
 /// `appendNewYears` を渡すと、新しい有報(120) だけが増えた企業（`isNewAnnualOnlyCandidate`）は
 /// 格納行に新しい年度だけを足す。足せなければ `compute` で全組立する。`nil` は従来どおり全組立。
+/// `patchFields` を渡すと、版のずれが項目だけの企業（`financialsFieldPatchFields`）はその項目だけを組み直す。
+/// 組み直せなければ `compute` で全組立する。`nil` は従来どおり全組立。
+/// `onlyFields`（`--fields`）を渡すと、項目だけを組み直せる企業だけを処理し、全組立も新年度の追加もしない
+/// （現行版の行もその項目を組み直す。組み直せない企業は skip）。`patchFields` が要る。
 func runFinancialsIngest(
     db: Database, years: Int, limit: Int?, listedCodes: Set<String>? = nil,
     explicitCodes: Set<String>? = nil, priorityCodes: Set<String> = [],
     forceCodes: Set<String> = [], logger: Logger? = nil,
     appendNewYears: FinancialsNewYearsComputer? = nil,
+    patchFields: FinancialsFieldPatchComputer? = nil,
+    onlyFields: Set<FinancialsPatchField>? = nil,
     compute: FinancialsComputer
 ) async throws -> FinancialsIngestSummary {
+    // `--fields` は項目だけの組み直し専用（全組立・新年度の追加はしない）。
+    let fieldsOnly = onlyFields != nil && patchFields != nil
+    let appendNewYears = fieldsOnly ? nil : appendNewYears
     let (allCodes, highWaterMap, newestAnnualMap, amendmentHighWaterMap) =
         try await distinctCompanyCodesWithHighWater(
             db: db, docTypes: Api.financialsFreshnessDocTypes, logger: logger)
@@ -93,6 +133,9 @@ func runFinancialsIngest(
     var staleHighWater: [(code: String, highWater: String?)] = []
     /// staleHighWater のうち、新しい年度だけを足せば済みそうな企業。
     var newYearCodes = Set<String>()
+    /// 項目だけを組み直す企業と、その項目。
+    var patchCodes: [String: Set<FinancialsPatchField>] = [:]
+    var fieldPatchTargets: [(code: String, highWater: String?)] = []
 
     let classifyRows = try await withDbRetry(
         logger: logger, context: "財務取り込み 分類", onRetry: { unhealthyRetries += 1 }
@@ -103,6 +146,22 @@ func runFinancialsIngest(
 
     for code in codes {
         let highWater = highWaterMap[code]
+        if fieldsOnly {
+            // `--fields`: 項目だけを組み直せる行だけ。行が無い・新しい提出がある・組立指紋が古いなどは飛ばす。
+            if !forceCodes.contains(code), let row = classifyIndex[code],
+                let fields = financialsFieldPatchFields(
+                    storedHighWater: row.highWater, currentHighWater: highWater,
+                    storedRequestedYears: row.requestedYears, years: years,
+                    storedCacheVersion: row.cacheVersion,
+                    storedAssemblyFingerprint: row.assemblyFingerprint, requested: onlyFields)
+            {
+                patchCodes[code] = fields
+                fieldPatchTargets.append((code, highWater))
+            } else {
+                skipped += 1
+            }
+            continue
+        }
         if forceCodes.contains(code) {
             missing.append((code, highWater))
             continue
@@ -129,13 +188,22 @@ func runFinancialsIngest(
             || !isCurrentFinancialsAssemblyFingerprint(row.assemblyFingerprint)
         {
             staleVersion.append((code, highWater))
+            if patchFields != nil,
+                let fields = financialsFieldPatchFields(
+                    storedHighWater: row.highWater, currentHighWater: highWater,
+                    storedRequestedYears: row.requestedYears, years: years,
+                    storedCacheVersion: row.cacheVersion,
+                    storedAssemblyFingerprint: row.assemblyFingerprint, requested: nil)
+            {
+                patchCodes[code] = fields
+            }
         } else {
             skipped += 1
         }
     }
     let candidates = prioritized(
-        interleaved([missing, staleHighWater, staleYears, staleVersion]), codeOf: \.code,
-        priorityCodes: priorityCodes)
+        interleaved([missing, staleHighWater, staleYears, staleVersion, fieldPatchTargets]),
+        codeOf: \.code, priorityCodes: priorityCodes)
     // 分類フェーズと実処理フェーズでリトライ予算を分ける。
     // 分類中の一過性リトライで処理フェーズが即中断しないようにする。
     unhealthyRetries = 0
@@ -144,12 +212,44 @@ func runFinancialsIngest(
     // DeferredWriteBuffer に積み、まとめて流す（Neon の compute を起こし続けない）。
     let tally = FinancialsIngestTally()
     var appendedNewYears = 0
-    // 差分組立の候補は格納行（応答と llm_audit）が要る。1 社ずつ読むと Neon を起こし続けるので、
-    // 処理順で先の候補をまとめて読む。
+    var patchedFields = 0
+    // 差分組立・項目だけの組み直しの候補は格納行（応答と llm_audit）が要る。1 社ずつ読むと Neon を
+    // 起こし続けるので、処理順で先の候補をまとめて読む。
     var storedForNewYears: [String: StoredFinancialsForNewYears] = [:]
     var prefetchedNewYearCodes = Set<String>()
-    let newYearCodesInOrder = candidates.map(\.code).filter { newYearCodes.contains($0) }
+    let newYearCodesInOrder = candidates.map(\.code).filter {
+        (appendNewYears != nil && newYearCodes.contains($0)) || patchCodes[$0] != nil
+    }
     var newYearCursor = 0
+    /// 処理順で先の候補の格納行をまとめて読み、`code` の格納行を返す（読めなければ nil）。
+    func storedRow(for code: String) async throws -> StoredFinancialsForNewYears? {
+        if !prefetchedNewYearCodes.contains(code) {
+            while newYearCursor < newYearCodesInOrder.count,
+                newYearCodesInOrder[newYearCursor] != code
+            {
+                newYearCursor += 1
+            }
+            let chunk = Array(
+                newYearCodesInOrder[newYearCursor..<min(
+                    newYearCursor + newYearsPrefetchChunk, newYearCodesInOrder.count)])
+            newYearCursor += chunk.count
+            prefetchedNewYearCodes.formUnion(chunk)
+            if !chunk.isEmpty {
+                let rows = try await withDbRetry(
+                    logger: logger, context: "財務取り込み 差分用の格納行",
+                    onRetry: { unhealthyRetries += 1 }
+                ) {
+                    try await CompanyFinancials.query(on: db).filter(\.$id ~~ chunk).all()
+                }
+                for row in rows {
+                    guard let id = row.id else { continue }
+                    storedForNewYears[id] = StoredFinancialsForNewYears(
+                        response: row.response, llmAudit: row.llmAudit)
+                }
+            }
+        }
+        return storedForNewYears.removeValue(forKey: code)
+    }
     try await DeferredWriteBuffer.run(db: db, label: "財務取り込み", logger: logger) { buffer in
         for cand in candidates {
             let code = cand.code
@@ -162,34 +262,46 @@ func runFinancialsIngest(
             }
             if let lim = limit, attempted >= lim { break }
             attempted += 1
+            if let patchFields, let fields = patchCodes[code] {
+                // 項目だけの組み直し。格納行の他の値・high-water・llm_audit はそのまま、版だけ現行にする。
+                var declined: String?
+                if let stored = try await storedRow(for: code) {
+                    switch await patchFields(code, stored.response, fields) {
+                    case .patched(let response):
+                        patchedFields += 1
+                        let fieldNames = fields.sorted().map(\.rawValue).joined(separator: ",")
+                        try await buffer.add(context: "code=\(code)") { db in
+                            guard let existing = try await CompanyFinancials.find(code, on: db) else { return }
+                            try await storePatchedCompanyFinancials(existing: existing, response: response, db: db)
+                            tally.addStored()
+                        }
+                        logger?.debug(
+                            "財務取り込み 項目だけを組み直した: code=\(code) fields=\(fieldNames)",
+                            metadata: [
+                                "event": "financials_fields_patched", "code": .string(code),
+                                "fields": .string(fieldNames),
+                            ])
+                        continue
+                    case .needsFullRebuild(let reason):
+                        declined = reason
+                    }
+                } else {
+                    declined = "stored_row_missing"
+                }
+                logger?.info(
+                    "財務取り込み 項目だけの組み直しをやめた: code=\(code) reason=\(declined ?? "")\(fieldsOnly ? "（--fields のため飛ばす）" : "（全組立）")",
+                    metadata: [
+                        "event": "financials_field_patch_fallback", "code": .string(code),
+                        "reason": .string(declined ?? ""),
+                    ])
+                if fieldsOnly {
+                    skipped += 1
+                    continue
+                }
+            }
             var computed: FinancialsComputeResult?
             if let appendNewYears, newYearCodes.contains(code) {
-                if !prefetchedNewYearCodes.contains(code) {
-                    while newYearCursor < newYearCodesInOrder.count,
-                        newYearCodesInOrder[newYearCursor] != code
-                    {
-                        newYearCursor += 1
-                    }
-                    let chunk = Array(
-                        newYearCodesInOrder[newYearCursor..<min(
-                            newYearCursor + newYearsPrefetchChunk, newYearCodesInOrder.count)])
-                    newYearCursor += chunk.count
-                    prefetchedNewYearCodes.formUnion(chunk)
-                    if !chunk.isEmpty {
-                        let rows = try await withDbRetry(
-                            logger: logger, context: "財務取り込み 差分用の格納行",
-                            onRetry: { unhealthyRetries += 1 }
-                        ) {
-                            try await CompanyFinancials.query(on: db).filter(\.$id ~~ chunk).all()
-                        }
-                        for row in rows {
-                            guard let id = row.id else { continue }
-                            storedForNewYears[id] = StoredFinancialsForNewYears(
-                                response: row.response, llmAudit: row.llmAudit)
-                        }
-                    }
-                }
-                if let stored = storedForNewYears.removeValue(forKey: code) {
+                if let stored = try await storedRow(for: code) {
                     switch await appendNewYears(code, stored.response, stored.llmAudit) {
                     case .appended(let response):
                         computed = .success(response)
@@ -267,9 +379,15 @@ func runFinancialsIngest(
             "財務取り込み 新年度だけを足した企業: \(appendedNewYears)",
             metadata: ["event": "financials_new_years_appended", "count": "\(appendedNewYears)"])
     }
+    if patchedFields > 0 {
+        logger?.info(
+            "財務取り込み 項目だけを組み直した企業: \(patchedFields)",
+            metadata: ["event": "financials_fields_patched_total", "count": "\(patchedFields)"])
+    }
     return FinancialsIngestSummary(
         attempted: attempted, stored: tally.stored, failed: failed, refused: tally.refusedCount,
-        notApplicable: tally.notApplicable, skipped: skipped, appendedNewYears: appendedNewYears)
+        notApplicable: tally.notApplicable, skipped: skipped, appendedNewYears: appendedNewYears,
+        patchedFields: patchedFields)
 }
 
 /// 差分組立の候補を一度に読む件数。
@@ -453,6 +571,19 @@ func storeCompanyFinancials(
             }
         )
     }
+}
+
+/// 項目だけを組み直した応答を書く。版だけ現行にし、high_water・requested_years・組立指紋・llm_audit
+/// （販管費・資金配分の Jev 判定）は格納行のまま。上期は書く直前の格納行から引き継ぐ。
+/// 年度の集合は変わらないので縮小ガードはかけない。
+func storePatchedCompanyFinancials(
+    existing: CompanyFinancials, response: FinancialsResponse, db: Database
+) async throws {
+    var patched = response
+    patched.carryOverFirstHalf(from: existing.response)
+    existing.response = patched
+    existing.cacheVersion = companyFinancialsCacheVersion
+    try await existing.update(on: db)
 }
 
 // MARK: - servable/unservable 集計

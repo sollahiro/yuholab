@@ -18,6 +18,8 @@ public enum FinancialsComputeResult: Sendable {
 
 /// Neon `company_financials.cache_version`。財務計算ロジックまたは本契約の意味変更時のみバンプ。
 /// `blueTickerVersion` とは独立。経緯は Git。
+/// 一部の項目の取り方だけを変えた版は、`financialsFieldChangesByVersion` にその項目を書く
+/// （前の版の行はその項目だけを組み直す。`FinancialsFieldPatch.swift`）。
 public let companyFinancialsCacheVersion = "fin-v26"
 
 /// financials read（REST）が 200 を返す最低計算バージョン番号（`fin-vN` の N）。
