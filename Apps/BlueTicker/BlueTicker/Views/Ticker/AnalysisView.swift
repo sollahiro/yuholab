@@ -729,7 +729,11 @@ struct PerformanceSection: View {
                         HalfStackXLabels(years: years)
                     }
                 }
-                HalfStackLegend(showsMixed: years.contains { $0.salesHalves.isMixed || $0.netProfitHalves.isMixed })
+                HalfStackLegend(
+                    showsNegative: years.contains { year in
+                        (year.salesHalves.values + year.netProfitHalves.values).contains { $0 < 0 }
+                    },
+                    showsMixed: years.contains { $0.salesHalves.isMixed || $0.netProfitHalves.isMixed })
             }
         }
     }
@@ -950,6 +954,8 @@ private struct HalfStackXLabels: View {
 
 /// 凡例。上期（塗り）・下期（斜線）・赤字。黒字・赤字が違う年があれば太枠の下期を 2 行目に足す。
 private struct HalfStackLegend: View {
+    /// 赤字の棒があるか（通期・上期・下期のどれかがマイナス）。無い会社では凡例に赤字を出さない。
+    var showsNegative: Bool
     var showsMixed: Bool
 
     private enum Swatch {
@@ -963,7 +969,9 @@ private struct HalfStackLegend: View {
             HStack(spacing: 14) {
                 item("上期", .solid(ChartStyle.primaryBar))
                 item("下期", .striped(ChartStyle.primaryBar))
-                item("赤字", .solid(Theme.negative))
+                if showsNegative {
+                    item("赤字", .solid(Theme.negative))
+                }
             }
             if showsMixed {
                 item("下期（上期と黒字・赤字が違う年は太枠）", .framed(Theme.negative))

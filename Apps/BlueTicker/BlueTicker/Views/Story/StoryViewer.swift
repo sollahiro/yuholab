@@ -5,6 +5,7 @@ import SwiftUI
 /// 左 1/3 をタップで前のカード、それ以外をタップで次のカード。触らなければ 45 秒で次のカードへ自動で送る
 /// （上の進み具合の棒が満ちたら送る。最後の会社の最後のカードでは止まり、閉じはしない）。
 /// 最後のカードの次は次の会社。左右のスワイプで会社ごと送り、下へのスワイプで閉じる。
+/// 財務のカードは既定ではグラフだけを出し、上へのスワイプで数値の表のカードを下から出す（下へのスワイプで隠す）。
 /// 株主構成の事業会社をタップするとその会社を開き、戻る（‹・右への大きなスライド・最後のカードで右をタップ）で元の会社の株主構成へ戻る。
 struct StoryViewer: View {
     var feedItems: [FeedRSS.Item]
@@ -35,6 +36,12 @@ struct StoryViewer: View {
     @State private var width: CGFloat = 0
     /// カードのスクロールが先頭か。先頭のときだけ、下へのスワイプで閉じる。
     @State private var scrollAtTop = true
+    /// カードのスクロールが末尾か（中身が画面に収まっているときも `true`）。上へのスワイプで数値の表を出すのはこのときだけ。
+    @State private var scrollAtBottom = true
+    /// 数値の表のカードを出しているか。カード・会社が変わると隠す。
+    @State private var showsTable = false
+    /// 今のスワイプで数値の表を出した・隠した。指を離すまで、同じスワイプで閉じたり会社を送ったりしない。
+    @State private var tableToggledInDrag = false
     /// 下へのスワイプで閉じかけている最中か。始まったら、指を離すまで枠が指に付いてくる。
     @State private var dismissing = false
     /// 下へ一定以上下ろして、指を離す前に閉じ始めた。このあとの指の動きは無視する。
@@ -111,6 +118,7 @@ struct StoryViewer: View {
         .environment(\.openCompany, { company in openNested(company) })
         // カード・会社が変わったら、自動送りの時間を数え直す。
         .onChange(of: autoAdvanceKey(company: company, card: card), initial: true) {
+            showsTable = false
             cardElapsed = 0
             cardRunningSince = autoAdvancePaused ? nil : .now
         }
@@ -148,6 +156,13 @@ struct StoryViewer: View {
         .accessibilityAction(named: "前のカード") { previous() }
         .accessibilityAction(named: "次の会社") { nextCompany() }
         .accessibilityAction(named: "前の会社") { previousCompany() }
+        .accessibilityAction(named: showsTable ? "数値の表を隠す" : "数値の表を出す") {
+            if showsTable {
+                setShowsTable(false)
+            } else if currentCardHasTable {
+                setShowsTable(true)
+            }
+        }
         .accessibilityAction(.escape) { closeOrReturn() }
     }
 
@@ -205,7 +220,7 @@ struct StoryViewer: View {
     /// 自動送りを止める間。指で動かしている・グラフをスライドしている・説明を開いている・
     /// アプリが裏にある・VoiceOver を使っているとき。
     private var autoAdvancePaused: Bool {
-        chartScrolls || holdsAutoAdvance || dismissing || dragOffset != .zero
+        chartScrolls || holdsAutoAdvance || dismissing || dragOffset != .zero || showsTable
             || scenePhase != .active || voiceOverEnabled
     }
 
@@ -307,8 +322,21 @@ struct StoryViewer: View {
             } action: { _, atTop in
                 scrollAtTop = atTop
             }
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y + geometry.containerSize.height
+                    >= geometry.contentSize.height + geometry.contentInsets.bottom - 1
+            } action: { _, atBottom in
+                scrollAtBottom = atBottom
+            }
             .frame(maxHeight: .infinity)
-            Text(hint(card: card, cards: data.availableCards))
+            .overlay(alignment: .bottom) {
+                if showsTable, Self.hasNumberTable(card: card, data: data) {
+                    StoryNumberTableCard(kind: card, data: data)
+                        .padding(.horizontal, 8)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            Text(hint(card: card, data: data))
                 .font(.caption)
                 .foregroundStyle(Theme.textMuted)
                 .lineLimit(1)
@@ -329,14 +357,16 @@ struct StoryViewer: View {
     }
 
     /// カードの下の小さな案内。株主構成から開いた会社では戻り方を、最後の会社の最後のカードでは閉じることを出す。
-    /// 次の会社へ進むときは何も出さない。
-    private func hint(card: StoryCardKind, cards: [StoryCardKind]) -> String {
+    /// ほかに出すものが無く、数値の表を隠している財務のカードでは、表の出し方を出す。次の会社へ進むときはそれ以外を出さない。
+    private func hint(card: StoryCardKind, data: StoryCompanyData) -> String {
+        let cards = data.availableCards
         let isLast = card == cards.last
         let back = returnTarget.map { Format.displayName($0.name, fallback: $0.code) }
+        let tableHint = !showsTable && Self.hasNumberTable(card: card, data: data) ? "上へスライドで数値の表" : ""
         guard isLast else {
-            return back.map { "右へスライドで\($0)に戻る" } ?? ""
+            return back.map { "右へスライドで\($0)に戻る" } ?? tableHint
         }
-        if frame.index + 1 < frame.companies.count { return "" }
+        if frame.index + 1 < frame.companies.count { return tableHint }
         if let back { return "右をタップで\(back)に戻る" }
         return "右をタップで閉じる"
     }
@@ -347,6 +377,26 @@ struct StoryViewer: View {
         return last.companies[last.index]
     }
 
+
+    // MARK: - 数値の表
+
+    /// 数値の表を付けるカードか（財務のカードで、財務を読み込めた会社）。
+    static func hasNumberTable(card: StoryCardKind, data: StoryCompanyData) -> Bool {
+        card.hasNumberTable && data.response != nil
+    }
+
+    private var currentCardHasTable: Bool {
+        let data = cache.data(for: currentCompany.code)
+        return Self.hasNumberTable(card: effectiveCard(in: data.availableCards), data: data)
+    }
+
+    private func setShowsTable(_ shows: Bool) {
+        guard showsTable != shows else { return }
+        if shows { ListHaptics.numberTableShown() }
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .snappy(duration: 0.28)) {
+            showsTable = shows
+        }
+    }
 
     // MARK: - 操作
 
@@ -361,15 +411,34 @@ struct StoryViewer: View {
 
     /// 下へのスワイプで、指を離さなくても閉じ始める距離。
     private static let autoCloseDistance: CGFloat = 130
+    /// 上下のスワイプで、指を離さなくても数値の表を出す・隠す距離。
+    private static let tableToggleDistance: CGFloat = 60
 
     private var dragGesture: some Gesture {
         // 下へのスワイプ中はストーリー自体が指に付いて動き縮むので、画面の座標で測る。
         DragGesture(minimumDistance: 15, coordinateSpace: .global)
             .onChanged { value in
-                guard !dismissCommitted else { return }
+                guard !dismissCommitted, !tableToggledInDrag else { return }
                 let dx = value.translation.width
                 let dy = value.translation.height
-                if dismissing || (dy > 0 && dy > abs(dx) && scrollAtTop) {
+                let vertical = abs(dy) > abs(dx)
+                if !dismissing, vertical, showsTable, dy > 0 {
+                    // 表を出している間の下へのスワイプは、閉じずに表を隠す。
+                    if dy > Self.tableToggleDistance {
+                        tableToggledInDrag = true
+                        setShowsTable(false)
+                    }
+                    return
+                }
+                if !dismissing, vertical, !showsTable, dy < 0, scrollAtBottom, currentCardHasTable {
+                    // 上へ引き上げると、指を離すのを待たずに表を出す（Haptic あり）。
+                    if -dy > Self.tableToggleDistance {
+                        tableToggledInDrag = true
+                        setShowsTable(true)
+                    }
+                    return
+                }
+                if dismissing || (dy > 0 && vertical && scrollAtTop) {
                     dismissing = true
                     // ある程度まで下ろしたら、指を離すのを待たずにそのまま閉じる。
                     if dy > Self.autoCloseDistance {
@@ -388,6 +457,10 @@ struct StoryViewer: View {
             .onEnded { value in
                 if dismissCommitted {
                     dismissCommitted = false
+                    return
+                }
+                if tableToggledInDrag {
+                    tableToggledInDrag = false
                     return
                 }
                 let dx = value.translation.width
@@ -567,45 +640,104 @@ private struct StoryCardContent: View {
         }
     }
 
+    /// 財務のカードのグラフ。数値の表は既定では出さず、上へのスワイプで `StoryNumberTableCard` として下から出す。
     @ViewBuilder
     private func financialCard(_ response: FinancialsResponse) -> some View {
-        let years = Format.chronological(response.years)
-        let currency = response.currency ?? Format.latestYear(response.years)?.currency
-        // 銀行は API の `roic` が RORA。キーは同じでラベルだけ変える。
-        let ratioName = response.sector == "銀行業" ? "RORA" : "ROIC"
-        let rows = AnalysisTableRows(years: years, currency: currency)
-        VStack(alignment: .leading, spacing: 20) {
-            switch kind {
-            case .performance:
-                // 通期 5 年度と、その後の上期だけの年度。
-                let performanceYears = PerformanceSection.shownYears(
-                    response.years, latestH1: response.latestH1, currency: currency)
-                PerformanceSection(years: performanceYears, currency: currency)
-                YearValueTable(
-                    years: performanceYears,
-                    rows: AnalysisTableRows(years: performanceYears, currency: currency).performance,
-                    limit: performanceYears.count)
-            case .businessProfit:
-                BusinessProfitSection(years: years, currency: currency, terms: ProfitTerms(sector: response.sector))
-                YearValueTable(years: years, rows: rows.businessProfit)
-            case .efficiency:
-                ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
-                YearValueTable(years: years, rows: rows.efficiency(ratioName: ratioName))
-            case .epsNetProfit:
-                EpsNetProfitSection(code: company.code, years: years, currency: currency)
-                YearValueTable(years: years, rows: rows.epsNetProfit)
-            case .capexDepreciation:
-                CapexDepreciationSection(years: years, currency: currency)
-                YearValueTable(years: years, rows: rows.capexDepreciation)
-            case .cashAllocation:
-                CashAllocationSection(years: years, currency: currency)
-                YearValueTable(years: years, rows: rows.cashAllocation)
-            case .productivity:
-                ProductivitySection(years: years, currency: currency)
-                YearValueTable(years: years, rows: rows.productivity)
-            case .segment, .region, .shareholders:
-                EmptyView()
+        let context = StoryFinancialContext(response)
+        switch kind {
+        case .performance:
+            PerformanceSection(years: context.performanceYears, currency: context.currency)
+        case .businessProfit:
+            BusinessProfitSection(
+                years: context.years, currency: context.currency, terms: ProfitTerms(sector: response.sector))
+        case .efficiency:
+            ManagementEfficiencySection(years: context.years, currency: context.currency, ratioName: context.ratioName)
+        case .epsNetProfit:
+            EpsNetProfitSection(code: company.code, years: context.years, currency: context.currency)
+        case .capexDepreciation:
+            CapexDepreciationSection(years: context.years, currency: context.currency)
+        case .cashAllocation:
+            CashAllocationSection(years: context.years, currency: context.currency)
+        case .productivity:
+            ProductivitySection(years: context.years, currency: context.currency)
+        case .segment, .region, .shareholders:
+            EmptyView()
+        }
+    }
+}
+
+/// 財務のカードのグラフと数値の表で共通に使う値。
+private struct StoryFinancialContext {
+    var response: FinancialsResponse
+    var years: [FinancialsYear]
+    var currency: String?
+    /// 銀行は API の `roic` が RORA。キーは同じでラベルだけ変える。
+    var ratioName: String
+
+    init(_ response: FinancialsResponse) {
+        self.response = response
+        years = Format.chronological(response.years)
+        currency = response.currency ?? Format.latestYear(response.years)?.currency
+        ratioName = response.sector == "銀行業" ? "RORA" : "ROIC"
+    }
+
+    /// `売上高・純利益` の年度（通期 5 年度と、その後の上期だけの年度）。
+    var performanceYears: [FinancialsYear] {
+        PerformanceSection.shownYears(response.years, latestH1: response.latestH1, currency: currency)
+    }
+}
+
+/// 上へのスワイプで下から出す、財務のカードの数値の表。下へのスワイプで隠す。
+/// 表の上のタップはカード送りに渡さない（読んでいる途中でカードが変わらないように）。
+private struct StoryNumberTableCard: View {
+    var kind: StoryCardKind
+    var data: StoryCompanyData
+
+    var body: some View {
+        if let response = data.response {
+            VStack(spacing: 10) {
+                Capsule()
+                    .fill(Theme.idleTab)
+                    .frame(width: 36, height: 5)
+                    .accessibilityHidden(true)
+                table(StoryFinancialContext(response))
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(.top, 8)
+            .padding([.horizontal, .bottom], Theme.cardContentInset)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.cardCornerRadius, style: .continuous))
+            .shadow(color: .black.opacity(0.45), radius: 16, y: -2)
+            .contentShape(Rectangle())
+            .onTapGesture {}
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("数値の表")
+        }
+    }
+
+    @ViewBuilder
+    private func table(_ context: StoryFinancialContext) -> some View {
+        let rows = AnalysisTableRows(years: context.years, currency: context.currency)
+        switch kind {
+        case .performance:
+            let performanceYears = context.performanceYears
+            YearValueTable(
+                years: performanceYears,
+                rows: AnalysisTableRows(years: performanceYears, currency: context.currency).performance,
+                limit: performanceYears.count)
+        case .businessProfit:
+            YearValueTable(years: context.years, rows: rows.businessProfit)
+        case .efficiency:
+            YearValueTable(years: context.years, rows: rows.efficiency(ratioName: context.ratioName))
+        case .epsNetProfit:
+            YearValueTable(years: context.years, rows: rows.epsNetProfit)
+        case .capexDepreciation:
+            YearValueTable(years: context.years, rows: rows.capexDepreciation)
+        case .cashAllocation:
+            YearValueTable(years: context.years, rows: rows.cashAllocation)
+        case .productivity:
+            YearValueTable(years: context.years, rows: rows.productivity)
+        case .segment, .region, .shareholders:
+            EmptyView()
         }
     }
 }

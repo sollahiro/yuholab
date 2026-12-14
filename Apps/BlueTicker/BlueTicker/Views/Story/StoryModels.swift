@@ -66,6 +66,14 @@ enum StoryCardKind: Int, CaseIterable, Identifiable {
     var showsOverview: Bool {
         rawValue < StoryCardKind.efficiency.rawValue
     }
+
+    /// 数値の表を付けるカード（財務のカード）。表は上へのスワイプで出す。
+    var hasNumberTable: Bool {
+        switch self {
+        case .segment, .region, .shareholders: false
+        default: true
+        }
+    }
 }
 
 /// 子のグラフが横にスライドしている間（事業利益の増減要因）は `true`。
