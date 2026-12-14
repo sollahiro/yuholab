@@ -69,6 +69,23 @@ public func isCurrentFinancialsAssemblyFingerprint(_ stored: String?) -> Bool {
     stored == financialsAssemblyFingerprint()
 }
 
+/// 組立の正本から外した抽出世代と、それだけを読んでいた項目。
+private let retiredFinancialsAssemblySources: [String: Set<FinancialsPatchField>] = [
+    "breakdown-capital-expenditures-overview-v3": [.capex]
+]
+
+/// 格納指紋の行に `fields` の項目だけの組み直しをしてよいか。現行と一致するか、違いが外した正本だけで、
+/// その正本を読んでいた項目がすべて `fields` に入っていれば真（読み直せば現行の組立と同じになる）。
+public func isFieldPatchableFinancialsAssemblyFingerprint(
+    _ stored: String?, fields: Set<FinancialsPatchField>
+) -> Bool {
+    guard let stored else { return false }
+    let kept = stored.split(separator: "|").map(String.init).filter { source in
+        retiredFinancialsAssemblySources[source]?.isSubset(of: fields) != true
+    }
+    return isCurrentFinancialsAssemblyFingerprint(kept.joined(separator: "|"))
+}
+
 // MARK: - フィールド正本（Summary 水準値の source 表、タスク #4）
 //
 // **正本抽出の原則**: Summary 生値は statement / notes / breakdown のみ。

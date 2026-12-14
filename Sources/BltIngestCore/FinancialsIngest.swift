@@ -82,15 +82,23 @@ func financialsFieldPatchFields(
     storedRequestedYears: Int, years: Int, storedCacheVersion: String,
     storedAssemblyFingerprint: String?, requested: Set<FinancialsPatchField>?
 ) -> Set<FinancialsPatchField>? {
-    guard storedHighWater == currentHighWater, storedRequestedYears >= years,
-        isCurrentFinancialsAssemblyFingerprint(storedAssemblyFingerprint)
-    else { return nil }
+    guard storedHighWater == currentHighWater, storedRequestedYears >= years else { return nil }
+    let fields: Set<FinancialsPatchField>?
     if storedCacheVersion == companyFinancialsCacheVersion {
-        return requested
+        fields = requested
+    } else if let changed = financialsPatchFields(fromCacheVersion: storedCacheVersion) {
+        if let requested {
+            fields = changed.isSubset(of: requested) ? requested : nil
+        } else {
+            fields = changed
+        }
+    } else {
+        fields = nil
     }
-    guard let changed = financialsPatchFields(fromCacheVersion: storedCacheVersion) else { return nil }
-    guard let requested else { return changed }
-    return changed.isSubset(of: requested) ? requested : nil
+    guard let fields,
+        isFieldPatchableFinancialsAssemblyFingerprint(storedAssemblyFingerprint, fields: fields)
+    else { return nil }
+    return fields
 }
 
 /// edinet_documents の企業（証券コード）を走査し、未計算 or バージョン不一致／年数不足のものを計算・格納する。
@@ -583,6 +591,8 @@ func storePatchedCompanyFinancials(
     patched.carryOverFirstHalf(from: existing.response)
     existing.response = patched
     existing.cacheVersion = companyFinancialsCacheVersion
+    // 組み直せる行の指紋は現行と同じか、外した正本の分だけ違う（`financialsFieldPatchFields`）。
+    existing.assemblyFingerprint = financialsAssemblyFingerprint()
     try await existing.update(on: db)
 }
 

@@ -128,7 +128,7 @@ Neon 無料枠は CU-hours 制で、最後のクエリから 5 分で suspend �
 
 - `--limit` は未処理側から消化する。現行 `cache_version` で skip できる行は skip する（ステージごとの skip 条件は実装側）。これが途中再開。
 - `--codes` は limit を無視して指定銘柄を全件。`--doc-ids` は原本 120 の会社-FY 単位で cache_version / needs_review でも skip しない。他 FY は purge しない。定期サイクルでは使わない。
-- `--fields capex,depreciation` は `financials` を項目だけの組み直しにする（`FinancialsPatchField`）。格納行の high-water・年数・組立指紋が現行の会社だけ、その項目を各年度の書類から読み直す。Jev は呼ばず、全組立・新年度の追加はしない。現行版の行も組み直すので、版を上げない狭い修正の反映に使う。`--stages financials` が要り、`--doc-ids` とは併用しない。版を上げた理由が `financialsFieldChangesByVersion` の項目だけなら、`--fields` なしの定例でも前の版の行はその項目だけ組み直す。
+- `--fields capex,depreciation` は `financials` を項目だけの組み直しにする（`FinancialsPatchField`）。格納行の high-water・年数が現行で、組立指紋が現行（または違いが外した正本だけで、その項目を読み直せば済む）の会社だけ、その項目を各年度の書類から読み直す。Jev は呼ばず、全組立・新年度の追加はしない。現行版の行も組み直すので、版を上げない狭い修正の反映に使う。`--stages financials` が要り、`--doc-ids` とは併用しない。版を上げた理由が `financialsFieldChangesByVersion` の項目だけなら、`--fields` なしの定例でも前の版の行はその項目だけ組み直す。
 - `--axes` は `breakdowns` を指定軸だけに絞る（未指定は全軸）。`--doc-ids` は書類の全軸を書き直すので、軸を絞りたいときは行を削除して `--codes` と併用する。定期サイクルでは使わない。
 - ジョブ失敗はそのサイクルを止める。次のスケジュールで、skip されなかった残件から再開する。
 - 書き込みを伴う `blt-ingest` のコマンド（migrate / sync / ingest / master-data-upload / overrides add|revoke）は、`flock` の排他ロックで同時に 1 つだけ。別のプロセスが保持中は、既定ですぐ失敗する（`BLT_INGEST_LOCK_WAIT_SEC` で待てる）。ロックはプロセス終了時に OS が解放するので、古いロックは残らない。定例のジョブ間（sleep 中）には手動実行が入り得る。
