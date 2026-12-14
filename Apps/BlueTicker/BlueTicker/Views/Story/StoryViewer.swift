@@ -48,6 +48,8 @@ struct StoryViewer: View {
     @State private var tableDragOffset: CGFloat = 0
     /// 数値の表のカードの高さ（下へ隠しきる距離と、後ろの画面の縮み具合に使う）。
     @State private var tableHeight: CGFloat = 0
+    /// この画面の下端から、本当の画面の下端までの余白（ホームインジケータやタブの分）。数値の表のカードをその分下げる。
+    @State private var bottomInset: CGFloat = 0
     /// 下へのスワイプで閉じかけている最中か。始まったら、指を離すまで枠が指に付いてくる。
     @State private var dismissing = false
     /// 下へ一定以上下ろして、指を離す前に閉じ始めた。このあとの指の動きは無視する。
@@ -108,6 +110,7 @@ struct StoryViewer: View {
                 .id(company.code)
                 .transition(reduceMotion ? .opacity : .push(from: direction))
         }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
         // 数値の表を出している間は、後ろの画面を少し奥へ小さくし、暗くする（表を指で下げると戻っていく）。
         .clipShape(RoundedRectangle(cornerRadius: Self.tableBackdropCornerRadius * tablePresentation, style: .continuous))
         .scaleEffect(1 - Self.tableBackdropShrink * tablePresentation, anchor: .center)
@@ -117,12 +120,13 @@ struct StoryViewer: View {
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
         }
-        // 数値の表は画面の端から少し離した角丸のカードとして、下から出す。
+        // 数値の表は画面の端から少し離した角丸のカードとして、下から出す。カードの下端は本当の画面の下端の近くに置く。
         .overlay(alignment: .bottom) {
             if showsTable, Self.hasNumberTable(card: card, data: data) {
                 StoryNumberTableCard(kind: card, data: data)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tableHeight = $0 }
-                    .offset(y: tableDragOffset)
+                    // 本当の画面の下端に寄せる（この画面の下の余白の分だけ下げる）。
+                    .offset(y: bottomInset + tableDragOffset)
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom))
             }
         }
@@ -447,7 +451,7 @@ struct StoryViewer: View {
             return
         }
         // 表は画面の外まで滑らせてから外す（外す瞬間に位置が跳ねないよう、外すときはアニメーションを付けない）。
-        let distance = max(tableHeight, 300) + 40
+        let distance = max(tableHeight, 300) + bottomInset + 40
         withAnimation(.smooth(duration: 0.26)) {
             tableDragOffset = distance
         } completion: {
@@ -784,16 +788,17 @@ private struct StoryNumberTableCard: View {
                     .frame(width: 36, height: 5)
                     .accessibilityHidden(true)
                 table(StoryFinancialContext(response))
+                    .environment(\.yearValueTableLarge, true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.top, 8)
             .padding(.horizontal, 18)
-            // カードの下端は画面の下端の近くまで下ろすので、ホームインジケータの分だけ中身を上げる。
+            // カードの下端は画面の下端の近く（StoryViewer が下の余白の分だけずらす）まで下ろすので、
+            // ホームインジケータの分だけ中身を上げる。
             .padding(.bottom, 26)
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
             .padding(.horizontal, 8)
             .padding(.bottom, 8)
-            .ignoresSafeArea(edges: .bottom)
             .contentShape(Rectangle())
             .onTapGesture {}
             .accessibilityElement(children: .contain)
