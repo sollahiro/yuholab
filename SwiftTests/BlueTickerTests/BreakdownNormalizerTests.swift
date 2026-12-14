@@ -1532,28 +1532,6 @@ import Foundation
         #expect(snap.rows.count == 1)
     }
 
-    /// 報告セグメントごとの指標を、smokeの実抽出factsから軸別に
-    /// 正規化する床。各指標の denominator_tag は固定プレースホルダーではなく、
-    /// fixture の実タグ候補のいずれかになることも確認する。
-    @Test func segmentMetricAxesNormalizeSmokeFacts() throws {
-        let golden = try Self.loadGolden()
-        func facts(_ docID: String) throws -> [BreakdownFact] {
-            let entry = try #require(golden[docID])
-            let segments = try #require(entry["segments"] as? [String: Any])
-            return ExtractedBreakdown(dictionary: segments).facts
-        }
-        func expectTag(_ snapshot: BreakdownSnapshot?, _ tags: [String]) throws {
-            let snapshot = try #require(snapshot)
-            #expect(tags.contains(snapshot.denominatorTag))
-            #expect(!snapshot.rows.isEmpty)
-        }
-
-        let nichirei = try facts("S100VYA0")
-        try expectTag(
-            BreakdownNormalizer.normalizeGoodwillAmortization(facts: nichirei),
-            Xbrl.segmentGoodwillAmortizationTags)
-    }
-
     private static func externalRevenueFact(_ member: String, _ millions: Double) -> BreakdownFact {
         BreakdownFact(
             tag: "RevenuesFromExternalCustomers",
@@ -1673,15 +1651,13 @@ import Foundation
         #expect(snap.needsReview == false)
     }
 
-    /// のれん償却額の全社分 3,702 千円が、セグメント表の調整額（ReconcilingItemsMember）と
-    /// のれん表の全社・消去（UnallocatedAmountsAndEliminationMember）の両方に載る。
+    /// 全社分の同じ金額が、セグメント表の調整額（ReconcilingItemsMember）と
+    /// 全社・消去（UnallocatedAmountsAndEliminationMember）の両方に載る。
     /// 片方だけ残し、分母は 3,702 千円（7,404 千円ではない）。
-    // source: code=7320 fy_end=2026-06-30 doc_id=S100Z3SN page=101 field=goodwill_amortization.調整額
-    // source: code=7320 fy_end=2026-06-30 doc_id=S100Z3SN page=102 field=goodwill_amortization.denominator
-    @Test func goodwillAmortizationDoesNotDoubleCountCorporateAmount() throws {
+    @Test func duplicatedReconcilingAmountIsCountedOnce() throws {
         func fact(_ member: String?, _ thousands: Double) -> BreakdownFact {
             BreakdownFact(
-                tag: "AmortizationOfGoodwillSGA",
+                tag: "RevenuesFromExternalCustomers",
                 contextRef: "CurrentYearDuration" + (member.map { "_\($0)" } ?? ""),
                 dimensions: member.map { ["OperatingSegmentsAxis": $0] } ?? [:],
                 value: thousands * 1_000, label: nil, unitRef: "JPY", decimals: "-3")
@@ -1696,7 +1672,8 @@ import Foundation
             fact("HomeworthTechBusinessReportableSegmentsMember", 0),
             fact("LifeTechBusinessReportableSegmentMember", 0),
         ]
-        let snapshot = try #require(BreakdownNormalizer.normalizeGoodwillAmortization(facts: facts))
+        let snapshot = try #require(BreakdownNormalizer.normalizeSegmentSalesTotal(
+                facts: facts, tag: "RevenuesFromExternalCustomers"))
         #expect(snapshot.denominator == 3_702_000)
         let reconciling = snapshot.rows.filter { $0.rowKind == "reconciling" }
         #expect(reconciling.count == 1)

@@ -39,7 +39,7 @@ let segmentTransitionsAllEnv = "BLT_SEGMENT_TRANSITIONS_ALL"
 /// 内訳取り込み: product_service/geography・決定論指標軸ともに `listed`（上場全体。日経225=`priority`は
 /// 処理順の先頭寄せのみ）。`--codes` 指定時は全軸その集合。
 /// `axes` は breakdowns ステージを指定した軸だけに絞る（CLI: `--axes capex`。未指定は
-/// `onDemandBreakdownAxes` を除く全軸）。
+/// 全軸）。
 /// 行を削除したあとの特定軸だけの再取り込みや、Jev を使う軸だけを回したいときに使う。
 /// `fields` は financials ステージを項目だけの組み直しにする（CLI: `--fields capex,depreciation`。
 /// `FinancialsPatchField`）。格納行の high-water・年数・組立指紋が現行の会社だけ、その項目を各年度の書類から
@@ -110,7 +110,7 @@ public func runFactsIngestCommand(
         }
         let cachedDocIDs = await context.cachedXbrlDocIDs()
         let publicBreakdownListed = codes ?? listed
-        // 決定論指標軸（employees/rd/goodwill・報告セグメント別指標）・statement-notes の対象母集団。
+        // 決定論指標軸（employees/rd・報告セグメント別指標）・statement-notes の対象母集団。
         // 2026-09: 日経225限定を廃止し上場全体へ拡大（`priority` は処理順の先頭寄せとして残す）。
         let deterministicMetricsListed = codes ?? listed
         let needsListedFilings =
@@ -304,14 +304,6 @@ public func runFactsIngestCommand(
                     candidateSets: unpublishedSets
                 ) { docID in
                     await context.resolveEmployeesBreakdown(
-                        docID: docID, correctionDocIDs: correctionIDsByOriginal[docID] ?? [])
-                },
-                BreakdownStage(
-                    axis: breakdownAxisGoodwill, target: "breakdowns-goodwill",
-                    listedCodes: deterministicMetricsListed, limit: unpublishedLimit,
-                    candidateSets: unpublishedSets
-                ) { docID in
-                    await context.resolveGoodwillBreakdown(
                         docID: docID, correctionDocIDs: correctionIDsByOriginal[docID] ?? [])
                 },
                 BreakdownStage(

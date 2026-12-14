@@ -44,25 +44,10 @@ public func breakdownAmountUnit(axis: String) -> AmountUnit.Code {
 /// 研究開発費のセグメント別内訳軸（2026-08-01追加、2026-11 に廃止）。定数だけ残し、
 /// `retiredBreakdownAxes` に入れて 404 にする。
 public let breakdownAxisResearchAndDevelopment = "research_and_development"
-/// 報告セグメント別ののれん（2026-08-12追加、2026-10 に期首/期末/償却/減損の名前付きセルへ統合）。
-/// 決定論のみ（LLMフォールバックなし）。会社合計の種類別のれんは扱わない。
-/// 本軸はセグメント行と開示された調整行だけ。
+/// 旧公開軸。報告セグメント別ののれん（2026-12 に廃止）。定数だけ残し、`retiredBreakdownAxes` に入れて 404 にする。
 public let breakdownAxisGoodwill = "goodwill"
-/// 旧公開軸。報告セグメント別ののれんの償却額（2026-08-20追加）。`goodwill` の
-/// `amortization` セルへ統合したため REST / MCP / skills から廃止。
+/// 旧公開軸。報告セグメント別ののれんの償却額（`goodwill` 軸へ統合後、軸ごと廃止）。
 public let breakdownAxisGoodwillAmortization = "goodwill_amortization"
-/// goodwill 行の名前付きセル。期首未償却残高（円）。
-public let goodwillCellOpening = "opening"
-/// goodwill 行の名前付きセル。期末未償却残高（円）。
-public let goodwillCellClosing = "closing"
-/// goodwill 行の名前付きセル。当期償却額（円）。IFRS は通常 null。
-public let goodwillCellAmortization = "amortization"
-/// goodwill 行の名前付きセル。のれんの減損損失（円）。固定資産全体の減損表は使わない。
-public let goodwillCellImpairment = "impairment"
-/// goodwill 軸のセル分母の状態。開示された合計がある。
-public let goodwillCellStatusDisclosed = "disclosed"
-/// goodwill 軸のセル分母の状態。注記が「該当事項なし」等と書く（分母 0 は合計 0 の意味）。
-public let goodwillCellStatusNoneDisclosed = "none_disclosed"
 /// 旧公開軸。報告セグメント別の持分法会計処理される投資（2026-08-20追加）。
 /// 2026-11 に `segment` 行のセルへ統合して REST / MCP / skills から廃止。2026-12 にセルも廃止（持分法投資残高は持たない）。
 public let breakdownAxisEquityMethodInvestments = "equity_method_investments"
@@ -298,13 +283,13 @@ public let retiredBreakdownAxes = [
     breakdownAxisCapex,
     breakdownAxisProductService,
     breakdownAxisFixedAssets,
+    breakdownAxisGoodwill,
 ]
 
 /// product_service / geography を除く、報告セグメント別の決定論指標軸。
 /// capex は segment-v3 に統合したためここから外す。
 public let breakdownSegmentMetricAxes = [
     breakdownAxisEmployees,
-    breakdownAxisGoodwill,
 ]
 
 /// `company_breakdowns.axis` として実装済みの軸か。
@@ -763,22 +748,6 @@ public struct CapexMetricTotalsPayload: Codable, Sendable, Equatable {
         return object
     }
 
-    /// goodwill 軸のセル分母。`status` で「該当事項なし」の 0 と開示された合計を分ける。
-    /// 該当事項なしは格納時の `denominatorTag` が `none_disclosed`。公開形では tag を null にする。
-    func goodwillJsonObject() -> [String: Any] {
-        if denominatorTag == goodwillCellStatusNoneDisclosed {
-            return [
-                "status": goodwillCellStatusNoneDisclosed,
-                "denominator": denominator,
-                "denominator_tag": NSNull(),
-            ]
-        }
-        return [
-            "status": goodwillCellStatusDisclosed,
-            "denominator": denominator,
-            "denominator_tag": denominatorTag,
-        ]
-    }
 }
 
 /// BreakdownRow（内部型）の公開 Codable 写経。
@@ -801,14 +770,10 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
     public var categoryGroup: String?
     /// 収益分解・うち内数の明細。フラット表・加算行は nil。
     public var category: String?
-    /// interest_bearing_debt / goodwill 軸の名前付きセル。期首残高（円）。他軸は nil。
+    /// interest_bearing_debt 軸の名前付きセル。期首残高（円）。他軸は nil。
     public var opening: Double?
-    /// interest_bearing_debt / goodwill 軸の名前付きセル。期末残高（円）。他軸は nil。
+    /// interest_bearing_debt 軸の名前付きセル。期末残高（円）。他軸は nil。
     public var closing: Double?
-    /// goodwill 軸の名前付きセル。当期償却額（円）。他軸は nil。
-    public var amortization: Double?
-    /// goodwill 軸の名前付きセル。のれんの減損損失（円）。他軸は nil。
-    public var impairment: Double?
     /// interest_bearing_debt 明細行が合計に入るか。合計行・他軸は nil。
     public var inTotal: Bool?
     /// interest_bearing_debt の in_total=false の理由（`ibdExcludedReasons`）。他は nil。
@@ -866,7 +831,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         capitalExpendituresOverview: Double? = nil,
         categoryGroup: String? = nil, category: String? = nil,
         opening: Double? = nil, closing: Double? = nil,
-        amortization: Double? = nil, impairment: Double? = nil,
         debtSource: String? = nil, maturityClass: String? = nil,
         inTotal: Bool? = nil, excludedReason: String? = nil, pairedRowIndex: Int? = nil,
         sourceTag: String? = nil, segmentBasis: String? = nil, disclosureBasis: String? = nil
@@ -883,8 +847,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         self.category = category
         self.opening = opening
         self.closing = closing
-        self.amortization = amortization
-        self.impairment = impairment
         self.inTotal = inTotal
         self.excludedReason = excludedReason
         self.pairedRowIndex = pairedRowIndex
@@ -918,8 +880,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
             Double.self, forKey: .capitalExpendituresOverview)
         opening = try container.decodeIfPresent(Double.self, forKey: .opening)
         closing = try container.decodeIfPresent(Double.self, forKey: .closing)
-        amortization = try container.decodeIfPresent(Double.self, forKey: .amortization)
-        impairment = try container.decodeIfPresent(Double.self, forKey: .impairment)
         inTotal = try container.decodeIfPresent(Bool.self, forKey: .inTotal)
         excludedReason = try container.decodeIfPresent(String.self, forKey: .excludedReason)
         pairedRowIndex = try container.decodeIfPresent(Int.self, forKey: .pairedRowIndex)
@@ -962,8 +922,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         try container.encodeIfPresent(category, forKey: .category)
         try container.encodeIfPresent(opening, forKey: .opening)
         try container.encodeIfPresent(closing, forKey: .closing)
-        try container.encodeIfPresent(amortization, forKey: .amortization)
-        try container.encodeIfPresent(impairment, forKey: .impairment)
         try container.encodeIfPresent(inTotal, forKey: .inTotal)
         try container.encodeIfPresent(excludedReason, forKey: .excludedReason)
         try container.encodeIfPresent(pairedRowIndex, forKey: .pairedRowIndex)
@@ -1005,11 +963,9 @@ public struct BreakdownSnapshotPayload: Codable, Sendable, Equatable {
     public var flowMetric: String?
     public var flow: CapexMetricTotalsPayload?
     public var capitalExpendituresOverview: CapexMetricTotalsPayload?
-    /// goodwill 軸の指標別分母。開示が無いときは null。
+    /// 指標別分母。開示が無いときは null。
     public var opening: CapexMetricTotalsPayload?
     public var closing: CapexMetricTotalsPayload?
-    public var amortization: CapexMetricTotalsPayload?
-    public var impairment: CapexMetricTotalsPayload?
     /// geography 軸のセル `assets` の分母（地域資産の合計）。開示が無いときは nil。
     public var assets: CapexMetricTotalsPayload?
     /// geography 軸のセル `assets` の指標（`geographyAssetsMetric*`）。
@@ -1045,8 +1001,6 @@ public struct BreakdownSnapshotPayload: Codable, Sendable, Equatable {
         self.capitalExpendituresOverview = capitalExpendituresOverview
         self.opening = opening
         self.closing = closing
-        self.amortization = amortization
-        self.impairment = impairment
     }
 }
 
@@ -1232,21 +1186,6 @@ public extension BreakdownRowPayload {
         return object
     }
 
-    /// goodwill 軸の行。`amount` / `profit` は出さない（名前付きセルが正）。欠測セルは null。
-    /// `in_total` は分母（開示合計）に足し込まれる行か。subtotal だけが false。
-    func goodwillJsonObject() -> [String: Any] {
-        [
-            "label_raw": labelRaw,
-            "label": label,
-            "row_kind": rowKind,
-            "in_total": rowKind != "subtotal",
-            goodwillCellOpening: opening ?? NSNull(),
-            goodwillCellClosing: closing ?? NSNull(),
-            goodwillCellAmortization: amortization ?? NSNull(),
-            goodwillCellImpairment: impairment ?? NSNull(),
-        ]
-    }
-
     /// capex 軸の行。`amount` は出さない（名前付きセルが正）。欠測セルは null。
     func capexJsonObject() -> [String: Any] {
         var object: [String: Any] = [
@@ -1268,9 +1207,6 @@ public extension BreakdownSnapshotPayload {
     func jsonObject() -> [String: Any] {
         if axis == breakdownAxisCapex {
             return capexJsonObject()
-        }
-        if axis == breakdownAxisGoodwill {
-            return goodwillJsonObject()
         }
         if axis == breakdownAxisInterestBearingDebt {
             return [
@@ -1350,22 +1286,6 @@ public extension BreakdownSnapshotPayload {
         guard let rows = value as? [Any] else { return nil }
         let mapped = rows.compactMap { $0 as? [String: Any] }
         return mapped.count == rows.count ? mapped : nil
-    }
-
-    /// goodwill 軸の公開形。単一 `amount` / 単一 `denominator` は出さない。
-    /// 欠測セル・欠測分母は null。分母は開示された合計であり、セグメントの和ではない。
-    func goodwillJsonObject() -> [String: Any] {
-        [
-            "axis": axis,
-            goodwillCellOpening: opening?.goodwillJsonObject() ?? NSNull(),
-            goodwillCellClosing: closing?.goodwillJsonObject() ?? NSNull(),
-            goodwillCellAmortization: amortization?.goodwillJsonObject() ?? NSNull(),
-            goodwillCellImpairment: impairment?.goodwillJsonObject() ?? NSNull(),
-            "rows": rows.map { $0.goodwillJsonObject() },
-            "source_kind": sourceKind,
-            "needs_review": needsReview,
-            "warnings": warnings,
-        ]
     }
 
     /// capex 軸の公開形。単一 `amount` / 単一 `denominator` は出さない。

@@ -98,12 +98,10 @@ private func seedYear(
         }
     }
 
-    @Test func goodwillNeedsAnExplicitAxis() {
-        #expect(!isBreakdownAxisSelected(breakdownAxisGoodwill, axes: nil))
+    @Test func axesNarrowTheBreakdownStages() {
         #expect(isBreakdownAxisSelected(breakdownAxisSegment, axes: nil))
-        #expect(isBreakdownAxisSelected(breakdownAxisInterestBearingDebt, axes: nil))
-        #expect(isBreakdownAxisSelected(breakdownAxisGoodwill, axes: [breakdownAxisGoodwill]))
-        #expect(!isBreakdownAxisSelected(breakdownAxisSegment, axes: [breakdownAxisGoodwill]))
+        #expect(isBreakdownAxisSelected(breakdownAxisEmployees, axes: [breakdownAxisEmployees]))
+        #expect(!isBreakdownAxisSelected(breakdownAxisSegment, axes: [breakdownAxisEmployees]))
     }
 
     @Test func twoFilingsForOnePeriodKeepThePriorYearLink() async throws {
