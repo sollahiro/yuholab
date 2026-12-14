@@ -74,6 +74,8 @@ func registerRoutes(
     // filings は軽量な EDINET 一覧取得のため未格納時のライブ取得を許容する。
     let dbAvailable = !app.databases.ids().isEmpty
 
+    let iconCache = CompanyIconCache()
+
     // GET /v1/companies?q={query}
     // icon_url は company_icons（R2 格納済み）のバッチ lookup で合成する（未格納・R2未設定・
     // DB未接続時は null）。searchCompanies 自体は DB 非依存のファサード（BlueTickerCore）のため、
@@ -84,7 +86,9 @@ func registerRoutes(
         guard case .ok(let results as [[String: Any]]) = response else {
             return makeResponse(response)
         }
-        let merged = await attachIconURLs(to: results, db: dbAvailable ? req.db : nil)
+        // 検索は Neon の起動待ちに引きずられないよう、icon はキャッシュ経由（CompanyIconCache 参照）。
+        let merged = await attachIconURLs(
+            to: results, db: dbAvailable ? req.db : nil, cache: iconCache)
         return jsonResponse(merged, status: .ok)
     }
 
@@ -293,7 +297,9 @@ private func feedJSONResponse(_ result: StoredDataServeResult, db: Database?) as
 /// items（`"code"` を持つ JSON 行）へ `icon_url` を合成して返す。
 /// companies 検索 / feed updates の REST 応答で共通利用する。
 /// `db` が nil のときは全行 `icon_url: null`（companies 検索の従来挙動と同一）。
-private func attachIconURLs(to items: [[String: Any]], db: Database?) async -> [[String: Any]] {
+private func attachIconURLs(
+    to items: [[String: Any]], db: Database?, cache: CompanyIconCache? = nil
+) async -> [[String: Any]] {
     guard let db else {
         return items.map { row in
             var next = row
@@ -301,7 +307,15 @@ private func attachIconURLs(to items: [[String: Any]], db: Database?) async -> [
             return next
         }
     }
-    let icons = await iconURLs(for: items.compactMap { $0["code"] as? String }, db: db)
+    let codes = items.compactMap { $0["code"] as? String }
+    let icons: [String: String]
+    if let cache {
+        icons = await cache.urls(for: codes) { missing in
+            await fetchIconURLs(for: missing, db: db)
+        }
+    } else {
+        icons = await iconURLs(for: codes, db: db)
+    }
     return items.map { row in
         var next = row
         next["icon_url"] = icons[row["code"] as? String ?? ""] ?? NSNull()
@@ -317,11 +331,19 @@ func iconURLs(
     for codes: [String], db: Database,
     environment: [String: String] = ProcessInfo.processInfo.environment
 ) async -> [String: String] {
+    await fetchIconURLs(for: codes, db: db, environment: environment) ?? [:]
+}
+
+/// `iconURLs` の本体。DB クエリ失敗は nil（キャッシュが負の結果として覚えないよう区別する）。
+func fetchIconURLs(
+    for codes: [String], db: Database,
+    environment: [String: String] = ProcessInfo.processInfo.environment
+) async -> [String: String]? {
     guard !codes.isEmpty, let urlConfig = R2PublicURLConfig.resolveFromEnvironment(environment) else {
         return [:]
     }
     guard let rows = try? await CompanyIcon.query(on: db).filter(\.$id ~~ codes).all() else {
-        return [:]
+        return nil
     }
     var result: [String: String] = [:]
     for row in rows {
