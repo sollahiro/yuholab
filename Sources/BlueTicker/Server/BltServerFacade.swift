@@ -59,7 +59,7 @@ public struct BltServerContext: Sendable {
     let employeesTableDecider: (any EmployeesTableDeciding)?
     /// 関係会社表の区分（目印の無い表だけ）。同じキーが無いときは nil（区分は unclassified のまま）。
     let segmentReorgDecider: (any SegmentReorgDeciding)?
-    /// employees / rd / goodwill / 報告セグメント指標軸が同一 doc を軸ループで再パースしないためのメモ。
+    /// employees / rd / 報告セグメント指標軸が同一 doc を軸ループで再パースしないためのメモ。
     let businessSegmentDimensionCache: BusinessSegmentDimensionCache
 
     init(
@@ -899,38 +899,6 @@ public extension BltServerContext {
         return breakdownByRecordingOverlayRegressions(
             .resolved(
                 payload: breakdownSnapshotPayload(from: filled), source: breakdownSourceXbrlFacts,
-                contentHash: hash, audit: nil),
-            xbrlDir: xbrlDir)
-    }
-
-    /// 内訳取り込み: 書類1件分の goodwill 軸内訳を解決する（2026-08-12追加）。決定論のみ、LLMなし。
-    /// セルは opening / closing / amortization / impairment。会社合計の Instant のれんは
-    /// 期末分母のフォールバック（銀行の Goodwill / GoodwillBeforeOffsetting 分離）にだけ使う。
-    func resolveGoodwillBreakdown(docID: String, correctionDocIDs: [String] = []) async -> BreakdownResolveResult {
-        guard let xbrlDir = await downloadAnnualFilingXbrl(
-            docID: docID, correctionDocIDs: correctionDocIDs
-        ) else { return .failed }
-        let cached = await businessSegmentDimensionCache.load(docID: docID, xbrlDir: xbrlDir)
-        let memberParents = XBRLUtils.operatingSegmentMemberParents(in: xbrlDir)
-        let goodwill = BreakdownFinancialsResolver.financialsCanonicalGoodwillItem(xbrlDir: xbrlDir)
-        let companyTotal: (value: Double, tag: String)? =
-            goodwill.value.flatMap { value in
-                guard let tag = goodwill.tag else { return nil }
-                return (value, tag)
-            }
-        let notes = GoodwillNoteFlags.load(from: xbrlDir)
-        guard
-            let payload = GoodwillNormalizer.normalize(
-                facts: cached.facts, labelsByTag: cached.labelsByTag,
-                memberParents: memberParents, companyClosingTotal: companyTotal, notes: notes)
-        else {
-            return .notApplicable(reason: breakdownNotApplicableNotFound)
-        }
-        let extracted = ExtractedBreakdown(method: "xbrl_facts", tables: [], facts: cached.facts)
-        let hash = breakdownPayloadContentHash(payload)
-        return breakdownByRecordingOverlayRegressions(
-            .resolved(
-                payload: payload, source: breakdownSourceXbrlFacts,
                 contentHash: hash, audit: nil),
             xbrlDir: xbrlDir)
     }

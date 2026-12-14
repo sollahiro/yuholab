@@ -6,7 +6,7 @@
 // REST/MCP の read（loadStoredBreakdown）は segment / geography ほか公開軸を返す。
 //
 // 対象母集団は呼び出し元が `listedCodes` に渡す集合。全軸とも上場全体
-// （2026-09: employees/rd/goodwill・報告セグメント別指標軸も日経225限定を廃止して拡大）。
+// （2026-09: employees/rd・報告セグメント別指標軸も日経225限定を廃止して拡大）。
 // 日経225（`priorityCodes`）は処理順の先頭寄せに使う。`--codes` 指定時はその集合に絞る。
 //
 // 候補選定ロジック自体は有報セクション取り込み（`annualReportCandidates`、「対象 × 有報(120) × 直近 years 件」）を再利用する

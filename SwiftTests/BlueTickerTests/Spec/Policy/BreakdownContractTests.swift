@@ -19,14 +19,8 @@ import Testing
         #expect(employeesBreakdownCacheVersion == "breakdown-employees-v2")
         #expect(retiredBreakdownAxes.contains(breakdownAxisResearchAndDevelopment))
         #expect(isSupportedBreakdownAxis(breakdownAxisResearchAndDevelopment) == false)
-        #expect(goodwillBreakdownCacheVersion == "breakdown-goodwill-v3")
-        #expect(goodwillBreakdownMinServableVersion == 3)
-        #expect(isServableBreakdown(
-            source: breakdownSourceXbrlFacts, cacheVersion: "breakdown-goodwill-v2",
-            axis: breakdownAxisGoodwill) == false)
-        #expect(isServableBreakdown(
-            source: breakdownSourceXbrlFacts, cacheVersion: goodwillBreakdownCacheVersion,
-            axis: breakdownAxisGoodwill))
+        #expect(retiredBreakdownAxes.contains(breakdownAxisGoodwill))
+        #expect(isSupportedBreakdownAxis(breakdownAxisGoodwill) == false)
         #expect(retiredBreakdownAxes.contains(breakdownAxisGoodwillAmortization))
         #expect(isSupportedBreakdownAxis(breakdownAxisGoodwillAmortization) == false)
         #expect(segmentAssetsBreakdownCacheVersion == "breakdown-segment-assets-v4")

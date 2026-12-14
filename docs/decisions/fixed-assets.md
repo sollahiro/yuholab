@@ -16,7 +16,7 @@
 * 行 = 開示されたクラス。`label` は有報の日本語。行ごとに `asset_class`（`property_plant_equipment` / `intangible_assets`。のれんは無形に含む）と `source_tag`。
 * IFRS は連結の注記（有形固定資産、のれん及び無形資産）。日本基準は連結 BS の区分科目（計算リンクの内訳）。内訳は正味なので、取得原価と減価償却累計額は行にしない。米国基準は `not_found`。
 * payload の `property_plant_equipment` / `intangible_assets` は区分ごとの合計。`denominator` は開示された区分合計の和。
-* 報告セグメント別ののれんは軸 `goodwill` に残す（責務を分ける）。
+* 報告セグメント別ののれんの軸 `goodwill` は 2026-12 に廃止した。
 
 以下は元チケットの方針メモ（調査時点）。列セットや `category_group: goodwill` の独立は、上の現行契約が勝つ。
 

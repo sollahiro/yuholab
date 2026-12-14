@@ -653,58 +653,6 @@ enum BreakdownNormalizer {
             applyTaggedTotalEqualToDenominator: applyTaggedTotalEqualToDenominator)
     }
 
-    /// のれんのセグメント別内訳（内訳取り込み goodwill 軸、2026-08-12追加）。
-    /// `normalizeCountBasis` と異なり、候補タグ（`Xbrl.goodwillSegmentClosingTags`）は「最初に現れたタグ」
-    /// ではなく「セグメント dimension 付き fact を実際に持つ最初のタグ」を選ぶ。実データ検証
-    /// （三井住友・三菱UFJ）: 全社合計は無dimensionの`Goodwill`タグにしか無く、セグメント別内訳は
-    /// 別タグ`GoodwillBeforeOffsetting`にしかない（同一タグの中に両方が同居するオークマ型とは限らない）。
-    /// `normalizeCountBasis`のタグ選択（"最初に現れる"）だと`Goodwill`が先に見つかった時点で確定し、
-    /// dimension付きfactを1件も持たないまま`perMember`が空になり誤ってnilを返してしまう。
-    /// Instant を優先し、無ければ Duration（会社拡張の未償却残高）。分母は開示合計であり
-    /// セグメントの和では埋めない。
-    static func normalizeGoodwill(
-        facts: [BreakdownFact], total: Double?, totalTag: String? = nil, axis: String,
-        labelsByTag: [String: String] = [:], memberParents: [String: String] = [:],
-        period: BreakdownFactPeriod = .current,
-        unallocatedToReportableSegments: Bool = false
-    ) -> BreakdownSnapshot? {
-        var amountTag: String?
-        var perMember: [String: BreakdownFact] = [:]
-        var requireInstant: Bool?
-        for tag in Xbrl.goodwillSegmentClosingTags {
-            let instant = resolvePerMember(
-                facts: facts, tag: tag, period: period, requireInstant: true)
-            if !instant.isEmpty {
-                amountTag = tag
-                perMember = instant
-                requireInstant = true
-                break
-            }
-            let duration = resolvePerMember(
-                facts: facts, tag: tag, period: period, requireInstant: false)
-            if !duration.isEmpty {
-                amountTag = tag
-                perMember = duration
-                requireInstant = false
-                break
-            }
-        }
-        guard let amountTag, !perMember.isEmpty else { return nil }
-        // EntityTotal は分母だけに使う（会社合計の種類別は本軸の行にしない）。
-        let entity = resolveEntityTotal(
-            facts: facts, tag: amountTag, period: period, requireInstant: requireInstant)
-        let taggedTotal = perMember[countBasisReportableSegmentsMemberName]?.value
-        let resolvedTotal = total ?? entity?.value ?? taggedTotal
-        let resolvedTag = totalTag ?? entity?.tag ?? amountTag
-
-        return buildCountBasisSnapshot(
-            perMember: perMember, amountTag: resolvedTag, total: resolvedTotal, axis: axis,
-            warningPrefix: "goodwill", labelsByTag: labelsByTag, memberParents: memberParents,
-            warnOnDerivedTotal: false, useEntityTotalAsDenominator: resolvedTotal != nil,
-            allowDerivedSumAsDenominator: false,
-            unallocatedToReportableSegments: unallocatedToReportableSegments)
-    }
-
     /// 「報告セグメントごとの情報」に載る数値指標を、指標ごとの breakdown 軸へ正規化する。
     ///
     /// 分母は通常 segment + reconciling。`segment_assets` は連結資産の内訳軸として、連結の無
@@ -777,42 +725,7 @@ enum BreakdownNormalizer {
             allowDerivedSumAsDenominator: false)
     }
 
-    /// のれんの償却額。
-    static func normalizeGoodwillAmortization(
-        facts: [BreakdownFact], axis: String = breakdownAxisGoodwillAmortization,
-        labelsByTag: [String: String] = [:], memberParents: [String: String] = [:]
-    ) -> BreakdownSnapshot? {
-        normalizeSegmentMetric(
-            facts: facts, amountTags: Xbrl.segmentGoodwillAmortizationTags, axis: axis,
-            warningPrefix: "goodwill_amortization", labelsByTag: labelsByTag,
-            memberParents: memberParents,
-            useConsolidatedEntityTotalAsDenominatorWhenPresent: true,
-            allowDerivedSumAsDenominator: false,
-            fallbackDenominatorToReportableSegmentsMember: true)
-    }
-
-    /// のれん専用の減損損失。`ImpairmentLossEL`（固定資産全体）は候補に入れない。
-    static func normalizeGoodwillImpairment(
-        facts: [BreakdownFact], axis: String = breakdownAxisGoodwill,
-        labelsByTag: [String: String] = [:], memberParents: [String: String] = [:]
-    ) -> BreakdownSnapshot? {
-        var tags = Xbrl.segmentGoodwillImpairmentTags
-        for tag in Set(facts.map(\.tag)).sorted() where Xbrl.isGoodwillImpairmentTag(tag) {
-            if !tags.contains(tag) { tags.append(tag) }
-        }
-        return normalizeSegmentMetric(
-            facts: facts, amountTags: tags, axis: axis,
-            warningPrefix: "goodwill_impairment", labelsByTag: labelsByTag,
-            memberParents: memberParents,
-            useConsolidatedEntityTotalAsDenominatorWhenPresent: true,
-            allowDerivedSumAsDenominator: false,
-            fallbackDenominatorToReportableSegmentsMember: true)
-    }
-
-    /// `normalizeCountBasis`/`normalizeGoodwill` 共通の後処理（member 分類・分母解決・行組み立て）。
-    /// `amountTag`（`denominatorTag`として使う）は呼び出し側がタグ選択方式ごとに解決済みの値を渡す
-    /// （`normalizeGoodwill` は全社合計の実タグ名=`totalTag` を優先し、無ければセグメント側タグに
-    /// フォールバックする——セグメント別内訳タグと全社合計タグが別物のケースがあるため）。
+    /// `normalizeCountBasis` 等の後処理（member 分類・分母解決・行組み立て）。
     private static func buildCountBasisSnapshot(
         perMember: [String: BreakdownFact], amountTag: String, total: Double?, axis: String,
         warningPrefix: String, labelsByTag: [String: String], memberParents: [String: String] = [:],
@@ -820,8 +733,7 @@ enum BreakdownNormalizer {
         useEntityTotalAsDenominator: Bool = true,
         allowDerivedSumAsDenominator: Bool = true,
         applyOfWhichNestedChildDemotion: Bool = false,
-        applyTaggedTotalEqualToDenominator: Bool = false,
-        unallocatedToReportableSegments: Bool = false
+        applyTaggedTotalEqualToDenominator: Bool = false
     ) -> BreakdownSnapshot? {
         var kinds: [String: String] = [:]
         for member in perMember.keys {
@@ -838,8 +750,6 @@ enum BreakdownNormalizer {
             }
         }
         promoteSoleReportableSegmentsMember(kinds: &kinds)
-        reclassifyUnallocatedReportableSegments(
-            kinds: &kinds, unallocated: unallocatedToReportableSegments)
         var amounts: [String: Double] = [:]
         for (member, fact) in perMember {
             amounts[member] = fact.value
@@ -932,24 +842,11 @@ enum BreakdownNormalizer {
         guard kinds[countBasisReportableSegmentsMemberName] == "subtotal" else { return }
         let segmentMembers = kinds.keys.filter { kinds[$0] == "segment" }
         // 子が0件（報告セグメント計＋全社だけ）でも昇格する。実データ: 1605 S100L16P 従業員は
-        // 報告セグメント 2,893 人＋全社 270 人。報告セグメントに配分していないのれんは
-        // 後段の `reclassifyUnallocatedReportableSegments` が調整行へ戻す。
+        // 報告セグメント 2,893 人＋全社 270 人。
         guard segmentMembers.allSatisfy({ Xbrl.segmentOtherBusinessMemberNames.contains($0) }) else {
             return
         }
         kinds[countBasisReportableSegmentsMemberName] = "segment"
-    }
-
-    /// 子セグメント値が無く、注記が報告セグメントへ配分していないと書くとき、親を調整行にする。
-    private static func reclassifyUnallocatedReportableSegments(
-        kinds: inout [String: String], unallocated: Bool
-    ) {
-        guard unallocated, kinds[countBasisReportableSegmentsMemberName] != nil else { return }
-        let childSegments = kinds.keys.filter {
-            $0 != countBasisReportableSegmentsMemberName && kinds[$0] == "segment"
-        }
-        guard childSegments.isEmpty else { return }
-        kinds[countBasisReportableSegmentsMemberName] = "reconciling"
     }
 
     /// 入れ子の「小計」member（ラベルまたは名前）。ReportableSegment とタグされていても小計。

@@ -40,7 +40,8 @@ import Foundation
 /// （breaking。設備投資は financials の capital_expenditures（キャッシュ・フロー計算書の支出）だけにする）。
 /// v29（2026-12-14）: feed/updates の `doc_type` 省略時を 120 から 120,160（有報と半期報告書）にした（既定の意味変更で breaking。
 /// 有報だけが要るときは `doc_type=120` を付ける。応答の形と `feed` の `schema_version` は変えない）。
-public let apiSkillsSchemaVersion = 29
+/// v30（2026-12-15）: breakdown の axis `goodwill` を廃止した（breaking。常に 404）。
+public let apiSkillsSchemaVersion = 30
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -351,11 +352,11 @@ public func apiSkillsCatalog() -> [ApiSkill] {
             id: "get-breakdown",
             name: "報告セグメント・地域別売上内訳",
             description: """
-                有価証券報告書から報告セグメント別（segment）、地域別売上高、従業員数、のれん、
+                有価証券報告書から報告セグメント別（segment）、地域別売上高、従業員数、
                 有利子負債（interest_bearing_debt）を取得します（格納済みデータのみ）。
                 対象は取り込み済みの上場企業です。doc_id を省略すると最新の有価証券報告書を使用します。
-                axis は segment（既定）/ geography / employees / goodwill /
-                interest_bearing_debt に対応。旧 axis=product_service は廃止（404）。axis=fixed_assets も廃止（404）。
+                axis は segment（既定）/ geography / employees /
+                interest_bearing_debt に対応。旧 axis=goodwill は廃止（404）。旧 axis=product_service は廃止（404）。axis=fixed_assets も廃止（404）。
                 segment はセグメント情報の報告セグメント表（segment-v3）。行に segment_key・prefix・
                 segment_basis（business / geographic）が付きます。
                 行のセルは開示があるキーだけ出します: external_sales / profit。
@@ -378,14 +379,6 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 省略している書類は disclosure_basis=other_segments_omitted（開示された 1 つだけを返します）。関連情報の省略は same_as=segment（値は複製しません）。
                 従業員表の区分が合わないときは employees_join=unavailable です。
                 数値タグとセグメント fact から解決します。合計のみの開示は分母だけの行になります。
-                axis=goodwill は報告セグメント別ののれんです。行は名前付きセル opening（期首未償却残高）/
-                closing（期末未償却残高）/ amortization（当期償却額）/ impairment（のれんの減損損失）で、
-                行の amount は使いません。欠測セルは null です。分母はセルごとに開示された合計です
-                （セグメントの和ではありません）。セル分母の status は disclosed（開示された合計）/
-                none_disclosed（該当事項なし。denominator 0、denominator_tag null）です。
-                行の in_total=true（segment / reconciling）を足すと分母になり、subtotal は false です。
-                固定資産全体の減損表は使いません。該当事項なしは 0 です。
-                旧のれん償却額軸は廃止です（unknown axis と同じ 404）。
                 interest_bearing_debt は社債・借入金とリース負債を1表にした有利子負債です。
                 行は名前付きセル opening（期首残高）/ closing（期末残高）、
                 source（balance_sheet / borrowings_schedule / lease_note / financials_bank_components）、maturity_class（current / non_current / null。
@@ -413,7 +406,6 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 金額（amount / denominator / 各セル）は基本単位で、応答の unit（currency_amount、employees 軸は persons）と
                 currency（ISO 4217。employees 軸は null）が単位です。
                 IFRS の区分に合計科目が無いときは区分合計が最上位の行の和で、denominator_tag は要素名を + でつなぎます。
-                goodwill（報告セグメント別ののれん）とは別の軸です。
                 旧 axis=property_plant_equipment / goodwill_and_intangibles は廃止（404）。
                 旧 axis=capex は廃止（404）。設備投資は get-financials の capital_expenditures
                 （キャッシュ・フロー計算書の支出）だけで、セグメント別は持ちません。
@@ -454,13 +446,13 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                     name: "axis",
                     location: .query,
                     type: .string,
-                    description: "内訳の軸（segment / geography / employees / goodwill / interest_bearing_debt。省略時 segment）",
+                    description: "内訳の軸（segment / geography / employees / interest_bearing_debt。省略時 segment）",
                     required: false,
                     defaultValue: .string(breakdownAxisSegment)
                 ),
             ],
             instructions: """
-                Breakdown（報告セグメント/地域別売上、従業員数、のれん、報告セグメント別指標、設備投資マトリクス、
+                Breakdown（報告セグメント/地域別売上、従業員数、報告セグメント別指標、設備投資マトリクス、
                 有利子負債の構造化）。
                 格納済みデータのみ。未算出は 404、DB 非接続は 503。
                 例: GET /v1/companies/6758/breakdown?axis=segment

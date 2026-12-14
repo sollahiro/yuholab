@@ -10,7 +10,7 @@
 //                     relations]
 //                     [--codes 7203,6758] [--doc-ids S100W0S7]
 //                     [--note-types per_share_information,property_plant_equipment_schedule,...]
-//                     [--axes capex,goodwill]
+//                     [--axes segment,geography]
 //                     [--fields capex,depreciation]
 //                                                            対象を DB へ取り込み（--stages で選択、既定は relations / overviews 以外の全て）。
 //                                                            financials-h1: 半期報告書(160)・第2四半期報告書(140)の上期の売上高・純利益を、
@@ -28,9 +28,7 @@
 //                                                            cache_version / needs_review でも skip しない。
 //                                                            statements/statement-notes では --codes を対象母集団にも使う
 //                                                            （nikkei225.csv 未配置でも手動再ingest可能）。
-//                                                            --axes は breakdowns ステージを指定した軸だけに絞る（未指定は goodwill /
-//                                                            goodwill 以外の全軸。goodwill は --axes で
-//                                                            指定したときだけ取り込む）。
+//                                                            --axes は breakdowns ステージを指定した軸だけに絞る（未指定は全軸）。
 //                                                            segment を含む場合の segment transitions の再計算は、--doc-ids 指定時はその書類の会社だけ。
 //                                                            --fields は financials ステージを項目だけの組み直しにする
 //                                                            （格納行の high-water・年数・組立指紋が現行の会社だけ、その項目を
@@ -119,7 +117,7 @@ do {
         let axes = parseIngestAxes(optionValue("--axes", in: argv))
         if axesPresent, axes == nil {
             printError(
-                "blt-ingest error: --axes は内訳の軸のカンマ区切りで指定してください（例: capex,goodwill）\n")
+                "blt-ingest error: --axes は内訳の軸のカンマ区切りで指定してください（例: segment,geography）\n")
             exit(1)
         }
         let fieldsPresent = argv.contains("--fields")
