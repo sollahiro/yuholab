@@ -100,7 +100,12 @@ enum CapexDepreciationResolver {
         "のれん", "前払", "繰延", "敷金", "保証金", "顧客", "技術", "商標", "特許", "契約関連",
         "識別可能", "使用権", "売却原価", "核燃料", "原子力", "コンテンツ", "株式報酬", "未認識",
         "貸付", "出資", "借地", "営業権", "サービス資産", "新株予約権", "特別損失",
-        "戻入", "除売却", "減損額",
+        "戻入", "除売却", "除却損", "減損額",
+    ]
+
+    /// 「減価償却」で始まらない会社（リース・レンタルなど）で、本体の行にできる資産名。
+    private static let mainAssetPrefixes = [
+        "賃貸資産", "レンタル資産", "社用資産", "その他の営業資産", "ソフトウ",
     ]
 
     /// 減価償却費（円、正）。営業CFに減価償却費の行が無ければ nil。
@@ -108,6 +113,8 @@ enum CapexDepreciationResolver {
     /// 本体の行は「標準タグ・『減価償却』始まり」を先に探し、無い会社だけ次を順に探す。
     /// - 区分の付かない行（表示リンクに営業活動の見出しが無い会社）。タグ名が営業CF（`OpeCF`）の行に限る。
     /// - 「有形固定資産（の）減価償却費…」のように資産名で始まる行。
+    /// - 賃貸・レンタル・社用資産やソフトウェアの償却費の行（リース・レンタルの会社など）。
+    ///   除却損・売却原価が混ざる行は足さない。
     static func depreciation(cashFlow: [StatementLineItem]) -> Double? {
         let rows = cashFlow
             .filter { !$0.isTotal }
@@ -119,15 +126,22 @@ enum CapexDepreciationResolver {
         func label(_ item: StatementLineItem) -> String {
             // 「減価償却費（リース車両除く）」のような除外注記だけ外す。
             stripBracketed(normalizedLabel(item.label), when: { $0.contains("除") })
+                .replacingOccurrences(of: #"^[(（]\d+[)）]\s*"#, with: "", options: .regularExpression)
         }
         func isStandard(_ item: StatementLineItem) -> Bool {
             depreciationTags.contains(item.tag) || label(item).hasPrefix("減価償却")
         }
         func isAssetPrefixed(_ item: StatementLineItem) -> Bool {
             let text = label(item)
-            return text.hasPrefix("有形固定資産") && text.contains("減価償却費")
+            return text.hasPrefix("有形固定資産")
+                && (text.contains("減価償却費") || text.hasSuffix("償却費"))
         }
-        for isMain in [isStandard, isAssetPrefixed] {
+        func isOtherAssetLine(_ item: StatementLineItem) -> Bool {
+            let text = label(item)
+            return mainAssetPrefixes.contains { text.hasPrefix($0) }
+                && text.hasSuffix("償却費") && !containsAny(text, depreciationExcludedWords)
+        }
+        for isMain in [isStandard, isAssetPrefixed, isOtherAssetLine] {
             for candidates in [operating, withUnclassified] {
                 guard let mainIndex = candidates.firstIndex(where: isMain) else { continue }
                 return depreciationTotal(candidates, mainIndex: mainIndex, label: label)

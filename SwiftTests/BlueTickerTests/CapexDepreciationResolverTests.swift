@@ -158,6 +158,29 @@ import Foundation
         #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 1028)
     }
 
+    // リース会社（8593 S100YF4V）: 本体が「賃貸資産…」。除却損の混ざる行は足さない。
+    @Test func depreciationReadsLeaseCompanyLines() {
+        let rows = [
+            line("DepreciationOfLeasedAssetsOpeCFLEA", "賃貸資産減価償却費", 367, .operating, order: 1),
+            line("DepreciationOfOtherOperatingAssetsOpeCF", "その他の営業資産減価償却費", 14, .operating, order: 2),
+            line("DepreciationAndLossOnRetirementOfOwnUsedAssetsOpeCFLEA", "社用資産減価償却費及び除却損", 10, .operating, order: 3),
+            line("OtherDepreciationOpeCFLEA", "その他減価償却費", 4, .operating, order: 4),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 385)
+    }
+
+    @Test func depreciationReadsAmortizationOnlyAndNumberedLines() {
+        let tangibleAndIntangible = [
+            line("DepreciationOfTangibleAssetsNotCurrent", "有形固定資産償却費", 75, .operating, order: 1),
+            line("DepreciationOfIntangibleAssetsOpeCF", "無形固定資産償却費", 6, .operating, order: 2),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: tangibleAndIntangible) == 81)
+        let software = [line("DepreciationOfSoftwareOpeCF", "ソフトウエア償却費", 12, .operating, order: 1)]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: software) == 12)
+        let numbered = [line("USGAAP_HTML_CF_1", "(1) 減価償却費", 123, .operating, order: 1)]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: numbered) == 123)
+    }
+
     @Test func stripBracketedRemovesOnlyMatchingParts() {
         #expect(CapexDepreciationResolver.stripBracketed("減価償却費（リース車両除く）", when: { $0.contains("除") }) == "減価償却費")
         #expect(CapexDepreciationResolver.stripBracketed("減価償却費（リース車両）", when: { $0.contains("除") }) == "減価償却費（リース車両）")
