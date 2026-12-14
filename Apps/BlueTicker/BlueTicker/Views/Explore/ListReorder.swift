@@ -28,6 +28,11 @@ enum ListHaptics {
     static func trayToggled() {
         impact.impactOccurred()
     }
+
+    /// ストーリーで数値の表を引き上げた。
+    static func numberTableShown() {
+        impact.impactOccurred()
+    }
 }
 
 /// スクロール領域（`UIScrollView`）に長押しの認識器を直接付ける。

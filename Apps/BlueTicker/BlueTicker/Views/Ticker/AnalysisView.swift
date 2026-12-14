@@ -729,7 +729,11 @@ struct PerformanceSection: View {
                         HalfStackXLabels(years: years)
                     }
                 }
-                HalfStackLegend(showsMixed: years.contains { $0.salesHalves.isMixed || $0.netProfitHalves.isMixed })
+                HalfStackLegend(
+                    showsNegative: years.contains { year in
+                        (year.salesHalves.values + year.netProfitHalves.values).contains { $0 < 0 }
+                    },
+                    showsMixed: years.contains { $0.salesHalves.isMixed || $0.netProfitHalves.isMixed })
             }
         }
     }
@@ -795,6 +799,36 @@ private enum HalfStackStyle {
 
     /// 上期だけの年度の印。
     static let firstHalfMark = "上期"
+
+    /// 年の間の帯の濃さ（上期は塗りに合わせて濃く、下期は斜線に合わせて薄く）。セグメント別の帯と同じ程度。
+    static let firstHalfRibbonOpacity = 0.28
+    static let secondHalfRibbonOpacity = 0.16
+
+    /// 棒の中の上期・下期の区間（値の下端と上端）と、帯をつなぐ棒の幅。
+    struct Segment {
+        var from: Double
+        var to: Double
+        var barWidth: CGFloat
+
+        var value: Double { to - from }
+    }
+
+    /// 上期の区間。上期だけの年度は棒全体。黒字・赤字が違う年は細めの上期の棒。
+    static func firstHalfSegment(_ stack: HalfStack, isFirstHalfOnly: Bool) -> Segment? {
+        if isFirstHalfOnly, let total = stack.total {
+            return Segment(from: 0, to: total, barWidth: barWidth)
+        }
+        guard let first = stack.firstHalf, stack.secondHalf != nil else { return nil }
+        return Segment(from: 0, to: first, barWidth: stack.isMixed ? innerBarWidth : barWidth)
+    }
+
+    /// 下期の区間。黒字・赤字が違う年は下期が上期を包む形なので、帯をつながない。
+    static func secondHalfSegment(_ stack: HalfStack) -> Segment? {
+        guard !stack.isMixed, let first = stack.firstHalf, let total = stack.total, stack.secondHalf != nil else {
+            return nil
+        }
+        return Segment(from: first, to: total, barWidth: barWidth)
+    }
 }
 
 /// 1 項目（売上高か純利益）の積み上げ棒。上に項目名と単位、左に目盛り。
@@ -854,6 +888,7 @@ private struct HalfStackChart: View {
         let ticks = self.ticks
         let scale = self.scale
         let stacks = self.stacks
+        let years = self.years
         return Canvas { context, size in
             guard let lower = ticks.first, let upper = ticks.last, upper > lower else { return }
             let top = HalfStackStyle.verticalInset
@@ -874,6 +909,48 @@ private struct HalfStackChart: View {
                 context.draw(
                     Text(text).font(.caption2).foregroundStyle(Theme.textMuted),
                     at: CGPoint(x: HalfStackStyle.axisWidth - 4, y: y(tick)), anchor: .trailing)
+            }
+
+            // 年の間の帯（棒の下に描く）。隣の年の上期どうし・下期どうしを、セグメント別売上高と同じ曲線でつなぐ。
+            // 黒字と赤字はつながない（0 をまたぐ帯は描かない）。
+            func ribbon(_ left: HalfStackStyle.Segment, _ right: HalfStackStyle.Segment,
+                        leftCenter: CGFloat, rightCenter: CGFloat, opacity: Double) {
+                guard left.value != 0, right.value != 0, (left.value < 0) == (right.value < 0) else { return }
+                let leftX = leftCenter + left.barWidth / 2
+                let rightX = rightCenter - right.barWidth / 2
+                guard rightX > leftX else { return }
+                let midX = (leftX + rightX) / 2
+                var path = Path()
+                path.move(to: CGPoint(x: leftX, y: y(left.to)))
+                path.addCurve(
+                    to: CGPoint(x: rightX, y: y(right.to)),
+                    control1: CGPoint(x: midX, y: y(left.to)),
+                    control2: CGPoint(x: midX, y: y(right.to)))
+                path.addLine(to: CGPoint(x: rightX, y: y(right.from)))
+                path.addCurve(
+                    to: CGPoint(x: leftX, y: y(left.from)),
+                    control1: CGPoint(x: midX, y: y(right.from)),
+                    control2: CGPoint(x: midX, y: y(left.from)))
+                path.closeSubpath()
+                context.fill(path, with: .color(HalfStackStyle.color(left.value).opacity(opacity)))
+            }
+            for index in stacks.indices.dropLast() {
+                let next = index + 1
+                let leftCenter = HalfStackStyle.centerX(index: index, count: stacks.count, width: size.width)
+                let rightCenter = HalfStackStyle.centerX(index: next, count: stacks.count, width: size.width)
+                let leftOnly = years.indices.contains(index) && years[index].isFirstHalfOnly
+                let rightOnly = years.indices.contains(next) && years[next].isFirstHalfOnly
+                if let left = HalfStackStyle.firstHalfSegment(stacks[index], isFirstHalfOnly: leftOnly),
+                   let right = HalfStackStyle.firstHalfSegment(stacks[next], isFirstHalfOnly: rightOnly) {
+                    ribbon(left, right, leftCenter: leftCenter, rightCenter: rightCenter,
+                           opacity: HalfStackStyle.firstHalfRibbonOpacity)
+                }
+                if !leftOnly, !rightOnly,
+                   let left = HalfStackStyle.secondHalfSegment(stacks[index]),
+                   let right = HalfStackStyle.secondHalfSegment(stacks[next]) {
+                    ribbon(left, right, leftCenter: leftCenter, rightCenter: rightCenter,
+                           opacity: HalfStackStyle.secondHalfRibbonOpacity)
+                }
             }
 
             for (index, stack) in stacks.enumerated() {
@@ -950,6 +1027,8 @@ private struct HalfStackXLabels: View {
 
 /// 凡例。上期（塗り）・下期（斜線）・赤字。黒字・赤字が違う年があれば太枠の下期を 2 行目に足す。
 private struct HalfStackLegend: View {
+    /// 赤字の棒があるか（通期・上期・下期のどれかがマイナス）。無い会社では凡例に赤字を出さない。
+    var showsNegative: Bool
     var showsMixed: Bool
 
     private enum Swatch {
@@ -963,7 +1042,9 @@ private struct HalfStackLegend: View {
             HStack(spacing: 14) {
                 item("上期", .solid(ChartStyle.primaryBar))
                 item("下期", .striped(ChartStyle.primaryBar))
-                item("赤字", .solid(Theme.negative))
+                if showsNegative {
+                    item("赤字", .solid(Theme.negative))
+                }
             }
             if showsMixed {
                 item("下期（上期と黒字・赤字が違う年は太枠）", .framed(Theme.negative))
