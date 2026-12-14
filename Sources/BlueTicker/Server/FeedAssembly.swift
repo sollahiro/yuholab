@@ -41,7 +41,7 @@ public func normalizedTickerCode(_ raw: String?) -> String? {
 private let tickerCodeScalars = CharacterSet(charactersIn: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
 /// クエリ `doc_type`（カンマ区切り）を許可種別へ正規化する。
-/// 未知・空は落とし、残が無ければ有報(120)。順序は入力順（重複除去）。
+/// 未知・空は落とし、残が無ければ既定（有報 120・半期 160）。順序は入力順（重複除去）。
 public func parseFeedDocTypes(_ raw: String?) -> [String] {
     let parts = (raw ?? "")
         .split(separator: ",")

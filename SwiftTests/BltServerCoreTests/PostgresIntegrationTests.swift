@@ -25,7 +25,9 @@ import Vapor
     private static let postgresURL = ProcessInfo.processInfo.environment["BLT_TEST_POSTGRES_URL"]
 
     /// 実 Postgres に対象マイグレーションを適用し、テスト後に revert する。
-    private func withPostgresApp(_ body: (Application) async throws -> Void) async throws {
+    private func withPostgresApp(
+        financials: Bool = false, _ body: (Application) async throws -> Void
+    ) async throws {
         let app = try await Application.make(.testing)
         do {
             let config = try SQLPostgresConfiguration(url: Self.postgresURL!)
@@ -37,6 +39,13 @@ import Vapor
             app.migrations.add(DropEdinetXbrlFacts())
             app.migrations.add(CreateCompanyFilingSections())
             app.migrations.add(AddFeedQueryIndexesToEdinetDocuments())
+            if financials {
+                app.migrations.add(CreateCompanyFinancials())
+                app.migrations.add(CreateCompanyHalfFinancials())
+                app.migrations.add(AddHighWaterToCompanyFinancials())
+                app.migrations.add(AddAssemblyFingerprintToCompanyFinancials())
+                app.migrations.add(AddLlmAuditToCompanyFinancials())
+            }
             try? await app.autoRevert()  // 前回の残骸を掃除（初回は no-op）
             try await app.autoMigrate()
             try await body(app)
@@ -108,6 +117,36 @@ import Vapor
             let state = try #require(
                 try await EdinetSyncState.find(EdinetSyncState.singletonID, on: app.db))
             #expect(state.syncedThrough == "2025-06-20")
+        }
+    }
+
+    /// 上期取り込みの格納状態: JSONB からの SQL 射影が、行を読んで作る状態と一致する。
+    @Test(.enabled(if: postgresURL != nil, "BLT_TEST_POSTGRES_URL not set"))
+    func firstHalfStateProjectionMatchesDecodedRows() async throws {
+        try await withPostgresApp(financials: true) { app in
+            func response(_ json: String) throws -> FinancialsResponse {
+                try JSONDecoder().decode(FinancialsResponse.self, from: Data(json.utf8))
+            }
+            let rows = [
+                ("7201", try response(#"""
+                    {"schema_version":5,"code":"7201","name":"","sector":"","market":"","currency":"JPY","unit":"百万円",
+                     "years":[{"fy_end":"2025-03-31","h1_doc_id":"H25","h1_sales":5982},{"fy_end":"2024-03-31"}],
+                     "latest_h1":{"fy_end":"2026-03-31","doc_id":"H26","sales":null,"net_profit":-2219}}
+                    """#)),
+                ("1301", try response(#"""
+                    {"schema_version":5,"code":"1301","name":"","sector":"","market":"","currency":"JPY","unit":"百万円",
+                     "years":[]}
+                    """#)),
+            ]
+            for (code, resp) in rows {
+                try await storeCompanyFinancials(
+                    existing: nil, code: code, years: 6, response: resp, highWater: nil, db: app.db)
+            }
+            let projected = try await storedFirstHalfStates(db: app.db, codes: ["7201", "1301"])
+            #expect(projected["7201"] == rows[0].1.firstHalfState)
+            #expect(projected["1301"] == rows[1].1.firstHalfState)
+            #expect(projected["7201"]?.latestDocID == "H26")
+            #expect(projected["7201"]?.years.map(\.h1DocID) == ["H25", nil])
         }
     }
 }

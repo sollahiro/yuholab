@@ -101,6 +101,8 @@ struct IndividualAnalyzer {
         applyRoeDuPontToYears(&yearEntries)
         applyWorkingCapitalAndCCCToYears(&yearEntries)
 
+        // 上期（H1）はここでは読まない。financials-h1 取り込みが書類ごとに付け、
+        // 通期の組み直しでは格納行から引き継ぐ（FinancialsResponse.carryOverFirstHalf）。
         var result = MetricsResult()
         result.code = code
         result.latestFyEnd = yearEntries.first?.fyEnd

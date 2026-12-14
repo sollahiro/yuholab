@@ -38,7 +38,9 @@ import Foundation
 /// v28（2026-12-13）: segment の行セル `capital_expenditures` / `noncurrent_asset_additions` と overview ブロックを廃止し、
 /// `GET /waterfall/segment` の `metric=capital_expenditures` / `noncurrent_asset_additions` を 400 にした
 /// （breaking。設備投資は financials の capital_expenditures（キャッシュ・フロー計算書の支出）だけにする）。
-public let apiSkillsSchemaVersion = 28
+/// v29（2026-12-14）: feed/updates の `doc_type` 省略時を 120 から 120,160（有報と半期報告書）にした（既定の意味変更で breaking。
+/// 有報だけが要るときは `doc_type=120` を付ける。応答の形と `feed` の `schema_version` は変えない）。
+public let apiSkillsSchemaVersion = 29
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -699,7 +701,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
             id: "get-feed-updates",
             name: "開示更新フィード",
             description: """
-                直近に提出された上場企業の有報などの書類を、提出日時の新しい順で返します（既定は直近90日・最大10件）。
+                直近に提出された上場企業の有報・半期報告書などの書類を、提出日時の新しい順で返します（既定は直近90日・最大10件）。
                 件数は当日（total.day）と直近1週間（total.week）。銘柄横断の更新情報です。
                 1 社の書類一覧は get-filings を使ってください。
                 """,
@@ -727,9 +729,9 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                     name: "doc_type",
                     location: .query,
                     type: .string,
-                    description: "書類種別（カンマ区切り。120 有報 / 130 訂正有報 / 140 四半期 / 160 半期。省略時 120）",
+                    description: "書類種別（カンマ区切り。120 有報 / 130 訂正有報 / 140 四半期 / 160 半期。省略時 120,160）",
                     required: false,
-                    defaultValue: .string(Api.docTypeAnnualReport)
+                    defaultValue: .string(Api.feedDefaultDocTypes.joined(separator: ","))
                 ),
             ],
             instructions: """
@@ -737,9 +739,9 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 items はクエリ days 窓を新しい暦日から limit 件埋める（既定 90 日・10 件）。同日が残り枠を超えるとその日から安定サンプリングする。
                 `date` は集計した UTC 暦日。`total.day` はその日、`total.week` は直近7日の上場提出件数（limit で切る前。days とは独立）。
                 空でも 200（items=[]）。DB 非接続は 503。ライブ EDINET へはフォールバックしない。
-                RSS は静的フィード（https://feed.yuholab.com/blue-ticker/edinet-filings.xml。日次 19:15 JST・ヘッドラインと会社アイコン URL のみ・有報 120 だけ。直近7日分と最新10件）。REST が契約の正。
+                RSS は静的フィード（https://feed.yuholab.com/blue-ticker/edinet-filings.xml。日次 19:15 JST・ヘッドラインと会社アイコン URL のみ・有報 120 と半期 160。直近7日分と最新10件）。REST が契約の正。
                 例: GET /v1/feed/updates?days=90&limit=10
-                例: GET /v1/feed/updates?doc_type=120,160
+                例: GET /v1/feed/updates?doc_type=120（有報だけ）
                 """
         ),
     ]

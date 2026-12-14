@@ -64,12 +64,15 @@ struct AnalysisView: View {
         let ratioName = response.sector == "銀行業" ? "RORA" : "ROIC"
         let terms = ProfitTerms(sector: response.sector)
         let currency = response.currency ?? Format.latestYear(response.years)?.currency
+        // 売上高・純利益だけは通期 5 年度と、その後の上期だけの年度を出す。
+        let performanceYears = PerformanceSection.shownYears(
+            response.years, latestH1: response.latestH1, currency: currency)
         return ScrollView {
             switch layout {
             case .single:
                 VStack(spacing: Theme.cardContentInset) {
                     if let header { header }
-                    PerformanceSection(years: years, currency: currency)
+                    PerformanceSection(years: performanceYears, currency: currency)
                     BusinessProfitSection(years: years, currency: currency, terms: terms)
                     BreakdownSections(model: breakdown)
                     ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
@@ -83,7 +86,7 @@ struct AnalysisView: View {
             case .twoColumn:
                 HStack(alignment: .top, spacing: Theme.cardContentInset) {
                     VStack(spacing: Theme.cardContentInset) {
-                        PerformanceSection(years: years, currency: currency)
+                        PerformanceSection(years: performanceYears, currency: currency)
                         BreakdownSections(model: breakdown)
                         ProductivitySection(years: years, currency: currency)
                         MajorShareholdersCard(code: code)
@@ -102,7 +105,10 @@ struct AnalysisView: View {
                 let rows = AnalysisTableRows(years: years, currency: currency)
                 // 全画面: グラフ（左）と数値の表（右）を 1 枚のカードにまとめ、同じ幅のカードを縦に並べる。
                 VStack(spacing: Theme.cardContentInset) {
-                    b.mergedCard(PerformanceSection(years: years, currency: currency), rows: rows.performance)
+                    b.mergedCard(
+                        PerformanceSection(years: performanceYears, currency: currency),
+                        rows: AnalysisTableRows(years: performanceYears, currency: currency).performance,
+                        tableYears: performanceYears)
                     b.mergedCard(
                         BusinessProfitSection(years: years, currency: currency, terms: terms),
                         rows: rows.businessProfit(factors: terms))
@@ -156,15 +162,17 @@ private struct FullCardBuilder {
     var currency: String?
 
     /// 全画面の 1 枚。左にグラフ（既存のカード）、右に数値の表を、1 枚のカードにまとめる。
+    /// `tableYears` を渡すと、表はその年度を列にする（売上高・純利益の上期だけの年度など）。
     func mergedCard<Chart: View, Extra: View>(
-        _ chart: Chart, rows: [AnalysisTableRow], @ViewBuilder tableExtra: () -> Extra = { EmptyView() }
+        _ chart: Chart, rows: [AnalysisTableRow], tableYears: [FinancialsYear]? = nil,
+        @ViewBuilder tableExtra: () -> Extra = { EmptyView() }
     ) -> some View {
         let extra = tableExtra()
         return HStack(alignment: .top, spacing: 28) {
             chart
                 .frame(maxWidth: .infinity)
             VStack(alignment: .leading, spacing: 20) {
-                NumberTableCard(years: years, rows: rows)
+                NumberTableCard(years: tableYears ?? years, rows: rows)
                 extra
             }
             .frame(maxWidth: .infinity)
@@ -192,11 +200,18 @@ private struct NumberTableCard: View {
                 GridRow {
                     Text("")
                     ForEach(years) { year in
-                        Text(Format.fy(year.fyEnd))
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Theme.textMuted)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Text(Format.fy(year.fyEnd))
+                                .font(.caption.weight(.semibold))
+                            // 上期だけの年度は、値も上期のもの。
+                            if year.isFirstHalfOnly {
+                                Text("上期")
+                                    .font(.caption2)
+                            }
+                        }
+                        .foregroundStyle(Theme.textMuted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                     }
                 }
                 ForEach(rows) { row in
@@ -427,12 +442,18 @@ struct YearValueTable: View {
                     ForEach(Array(shownYears.enumerated()), id: \.element.id) { index, year in
                         Divider().overlay(Color.white.opacity(0.08))
                         GridRow {
-                            Text(Format.fy(year.fyEnd))
-                                .foregroundStyle(Theme.textMuted)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(Format.fy(year.fyEnd))
+                                firstHalfMark(year)
+                            }
+                            .foregroundStyle(Theme.textMuted)
                             ForEach(rows) { row in
                                 let text = row.value(year)
-                                Text(text)
-                                    .foregroundStyle(text.hasPrefix("-") ? Theme.negative : Theme.text)
+                                VStack(alignment: .trailing, spacing: 0) {
+                                    Text(text)
+                                        .foregroundStyle(text.hasPrefix("-") ? Theme.negative : Theme.text)
+                                    firstHalfMark(year)
+                                }
                             }
                         }
                         .font(index == 0 ? .caption.monospacedDigit().bold() : .caption.monospacedDigit())
@@ -444,6 +465,16 @@ struct YearValueTable: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("数値の表")
+        }
+    }
+
+    /// 上期だけの年度（値も上期のもの）に添える小さな印。
+    @ViewBuilder
+    private func firstHalfMark(_ year: FinancialsYear) -> some View {
+        if year.isFirstHalfOnly {
+            Text("上期")
+                .font(.caption2.weight(.regular))
+                .foregroundStyle(Theme.idleTab)
         }
     }
 }
@@ -624,160 +655,345 @@ private enum ChartMath {
 
 // MARK: - 売上高・純利益
 
-/// 売上高と純利益の棒。売上高は左軸、純利益は右軸（0 の位置は共通）。
+extension FinancialsYear {
+    /// 最新の通期より後の、上期だけの年度。売上高・純利益に上期の値を入れ、グラフと表の右端に置く。
+    init(firstHalfOnly half: FirstHalfAmounts, currency: String?) {
+        self.init()
+        fyEnd = half.fyEnd
+        docId = half.docId
+        self.currency = currency
+        sales = half.sales
+        netProfit = half.netProfit
+        isFirstHalfOnly = true
+    }
+
+    /// 売上高の上期と通期（上期だけの年度は上期の棒 1 本）。
+    var salesHalves: HalfStack {
+        HalfStack(total: sales, firstHalf: isFirstHalfOnly ? nil : h1Sales)
+    }
+
+    /// 純利益の上期と通期（上期だけの年度は上期の棒 1 本）。
+    var netProfitHalves: HalfStack {
+        HalfStack(total: netProfit, firstHalf: isFirstHalfOnly ? nil : h1NetProfit)
+    }
+}
+
+/// 1 項目の上期と通期。`firstHalf` が無い年度は `total` の棒 1 本で描く。下期 = 通期 − 上期。
+struct HalfStack {
+    var total: Double?
+    var firstHalf: Double?
+
+    var secondHalf: Double? {
+        guard let total, let firstHalf else { return nil }
+        return total - firstHalf
+    }
+
+    /// 上期と下期で黒字・赤字が違う年。下期を太枠にして上期を包む。
+    var isMixed: Bool {
+        guard let firstHalf, let secondHalf, firstHalf != 0, secondHalf != 0 else { return false }
+        return (firstHalf < 0) != (secondHalf < 0)
+    }
+
+    /// 目盛りと単位を決める値（上期・下期・通期）。
+    var values: [Double] { [total, firstHalf, secondHalf].compactMap { $0 } }
+}
+
+/// 売上高と純利益。通期の 5 年度を、上期（塗り）と下期（斜線）に分けて積む。
+/// 最新年度が上期だけの会社は、その右に上期の棒を足す。売上高と純利益は別のグラフで、年度の文字は下に 1 段だけ出す。
 struct PerformanceSection: View {
+    /// `PerformanceSection.shownYears` で選んだ年度（古い順）。
     var years: [FinancialsYear]
     var currency: String?
+
+    /// グラフに並べる通期の年度数。
+    static let fullYears = 5
+
+    /// グラフと表に出す年度。通期の新しい 5 年度と、その後の上期だけの年度（あれば）。古い順。
+    static func shownYears(_ years: [FinancialsYear], latestH1: FirstHalfAmounts?, currency: String?) -> [FinancialsYear] {
+        var shown = Array(Format.chronological(years).filter { !($0.fyEnd ?? "").isEmpty }.suffix(fullYears))
+        if let half = latestH1, half.sales != nil || half.netProfit != nil,
+           half.fyEnd > (shown.last?.fyEnd ?? "") {
+            shown.append(FinancialsYear(firstHalfOnly: half, currency: currency))
+        }
+        return shown
+    }
 
     var body: some View {
         AnalysisCard(title: "売上高・純利益") {
             if years.contains(where: { $0.sales != nil || $0.netProfit != nil }) {
-                chart
-                // 軸の単位は凡例に添える（注記の文は出さない）。
-                ChartLegend(items: [
-                    LegendItem(title: Self.axisTitle("売上高", side: "左軸", unit: salesScale?.unit), color: ChartStyle.primaryBar, shape: .bar),
-                    LegendItem(
-                        title: Self.axisTitle("純利益", side: "右軸", unit: netScale?.unit ?? salesScale?.unit),
-                        color: ChartStyle.secondaryBar, shape: .bar),
-                ])
+                VStack(alignment: .leading, spacing: 10) {
+                    HalfStackChart(name: "売上高", years: years, stacks: years.map(\.salesHalves), currency: currency)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HalfStackChart(
+                            name: "純利益", years: years, stacks: years.map(\.netProfitHalves), currency: currency)
+                        HalfStackXLabels(years: years)
+                    }
+                }
+                HalfStackLegend(showsMixed: years.contains { $0.salesHalves.isMixed || $0.netProfitHalves.isMixed })
             }
         }
     }
-
-    private var labels: [String] { years.map { Format.fy($0.fyEnd) } }
 
     /// 凡例の名前。「売上高（左軸・兆円）」のように軸と単位を添える。
     static func axisTitle(_ name: String, side: String, unit: String?) -> String {
         guard let unit, !unit.isEmpty else { return "\(name)（\(side)）" }
         return "\(name)（\(side)・\(unit)）"
     }
+}
 
-    private var salesValues: [Double?] { years.map(\.sales) }
-    private var netValues: [Double?] { years.map(\.netProfit) }
+/// 積み上げ棒の寸法と描き方。売上高・純利益のグラフ、年度の文字、凡例で共通に使う。
+private enum HalfStackStyle {
+    /// 左の目盛りの文字の幅と、グラフとの間。
+    static let axisWidth: CGFloat = 40
+    static let axisGap: CGFloat = 6
+    static let plotHeight: CGFloat = 120
+    /// 上下の目盛りの文字が切れない余白。
+    static let verticalInset: CGFloat = 7
+    static let barWidth: CGFloat = 24
+    /// 黒字・赤字が違う年の上期の棒と、それを包む下期の枠。
+    static let innerBarWidth: CGFloat = 20
+    static let frameWidth: CGFloat = 30
+    /// 下期の枠を上期の端より先まで伸ばし、包んでいるのが見えるようにする分。
+    static let framePad: CGFloat = 4
+    static let stripeSpacing: CGFloat = 5
 
-    private var salesScale: Format.YenScale? {
-        Format.commonScale(for: salesValues, currency: currency)
+    static var plotLeft: CGFloat { axisWidth + axisGap }
+
+    static func color(_ value: Double) -> Color {
+        value < 0 ? Theme.negative : ChartStyle.primaryBar
     }
 
-    private var netScale: Format.YenScale? {
-        Format.commonScale(for: netValues, currency: currency)
+    static func centerX(index: Int, count: Int, width: CGFloat) -> CGFloat {
+        let plotWidth = width - plotLeft
+        return plotLeft + plotWidth * (CGFloat(index) + 0.5) / CGFloat(max(count, 1))
     }
 
-    private var salesTicks: [Double] {
-        let values = salesValues.compactMap { $0 }
-        return ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
+    static func fill(_ context: GraphicsContext, _ rect: CGRect, color: Color) {
+        context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(color))
     }
 
-    /// 左軸の罫線。純利益がマイナスの年があるとき、0 より下にも同じ間隔で点線を引く。
-    private var leftGridTicks: [Double] {
-        var ticks = salesTicks
-        guard ticks.count >= 2, domain.lowerBound < 0 else { return ticks }
-        let step = ticks[1] - ticks[0]
-        guard step > 0 else { return ticks }
-        var value = (ticks.min() ?? 0) - step
-        while value >= domain.lowerBound {
-            ticks.append(value)
-            value -= step
+    /// 右上がりの斜線。
+    static func stripes(_ context: GraphicsContext, _ rect: CGRect, color: Color) {
+        var clipped = context
+        clipped.clip(to: Path(roundedRect: rect, cornerRadius: 2))
+        var path = Path()
+        var x = rect.minX - rect.height
+        while x < rect.maxX {
+            path.move(to: CGPoint(x: x, y: rect.maxY))
+            path.addLine(to: CGPoint(x: x + rect.height, y: rect.minY))
+            x += stripeSpacing
         }
-        return ticks
+        clipped.stroke(path, with: .color(color), lineWidth: 1.5)
     }
 
-    private var netTicks: [Double] {
-        let values = netValues.compactMap { $0 }
-        return ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
+    /// 内側に引く枠。
+    static func frame(_ context: GraphicsContext, _ rect: CGRect, color: Color, lineWidth: CGFloat) {
+        let inset = rect.insetBy(dx: lineWidth / 2, dy: lineWidth / 2)
+        guard inset.width > 0, inset.height > 0 else { return }
+        context.stroke(Path(roundedRect: inset, cornerRadius: 2), with: .color(color), lineWidth: lineWidth)
     }
 
-    /// 純利益を左軸（売上高）の目盛りに重ねる倍率。0 は共通。
-    /// どの年も純利益の棒が売上高の棒より高く見えないよう、年ごとの 売上高 ÷ 純利益 の最小値で頭打ちにする
-    /// （左右の軸が違うことで、売上高より大きな純利益と誤読されるのを防ぐ）。
-    private var netFactor: Double {
-        let leftUpper = salesTicks.max() ?? 0
-        let leftLower = salesTicks.min() ?? 0
-        let rightUpper = netTicks.max() ?? 0
-        let rightLower = netTicks.min() ?? 0
-        var ratios: [Double] = []
-        if leftUpper > 0, rightUpper > 0 { ratios.append(leftUpper / rightUpper) }
-        if leftLower < 0, rightLower < 0 { ratios.append(leftLower / rightLower) }
-        for year in years {
-            if let sales = year.sales, let net = year.netProfit, sales > 0, net > 0 {
-                ratios.append(sales / net)
-            }
-        }
-        // さらに 8 割に抑え、純利益の棒は最も高い年でも、その年の売上高の棒の 8 割以下に収める。
-        return (ratios.min() ?? 1) * Self.netHeightLimit
+    /// 上期だけの年度の印。
+    static let firstHalfMark = "上期"
+}
+
+/// 1 項目（売上高か純利益）の積み上げ棒。上に項目名と単位、左に目盛り。
+private struct HalfStackChart: View {
+    var name: String
+    var years: [FinancialsYear]
+    var stacks: [HalfStack]
+    var currency: String?
+
+    private var scale: Format.YenScale? {
+        Format.commonScale(for: stacks.flatMap(\.values), currency: currency)
     }
 
-    private static let netHeightLimit = 0.8
-
-    private var domain: ClosedRange<Double> {
-        let factor = netFactor
-        let lower = min(salesTicks.min() ?? 0, (netTicks.min() ?? 0) * factor)
-        let upper = max(salesTicks.max() ?? 0, (netTicks.max() ?? 0) * factor)
-        let pad = (upper - lower) * 0.05
-        return (lower - (lower < 0 ? pad : 0))...(upper + pad)
+    private var ticks: [Double] {
+        let values = stacks.flatMap(\.values)
+        return NiceTicks.make(lower: values.min() ?? 0, upper: values.max() ?? 0, count: 3)
     }
 
-    private var chart: some View {
-        let factor = netFactor
-        return Chart {
-            ForEach(years) { year in
-                let label = Format.fy(year.fyEnd)
-                if let sales = year.sales {
-                    BarMark(x: .value("年度", label), y: .value("売上高", sales), width: .fixed(12))
-                        .position(by: .value("系列", "売上高"))
-                        .foregroundStyle(ChartStyle.primaryBar)
-                        .cornerRadius(3)
-                        .accessibilityLabel("\(label) 売上高")
-                        .accessibilityValue(Format.autoYen(sales, currency: currency))
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(name)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                if let unit = scale?.unit {
+                    Text(unit)
+                        .font(.caption2)
+                        .foregroundStyle(Theme.textMuted)
                 }
-                if let net = year.netProfit {
-                    BarMark(x: .value("年度", label), y: .value("純利益", net * factor), width: .fixed(12))
-                        .position(by: .value("系列", "純利益"))
-                        .foregroundStyle(net < 0 ? Theme.negative : ChartStyle.secondaryBar)
-                        .cornerRadius(3)
-                        .accessibilityLabel("\(label) 純利益")
-                        .accessibilityValue(Format.autoYen(net, currency: currency))
+            }
+            canvas
+                .frame(height: HalfStackStyle.plotHeight + HalfStackStyle.verticalInset * 2)
+                .accessibilityElement()
+                .accessibilityLabel("\(name)の棒グラフ")
+                .accessibilityValue(accessibilityText)
+        }
+    }
+
+    private var accessibilityText: String {
+        zip(years, stacks).compactMap { year, stack in
+            guard let total = stack.total else { return nil }
+            let label = Format.fy(year.fyEnd)
+            if year.isFirstHalfOnly {
+                return "\(label) 上期 \(Format.autoYen(total, currency: currency))"
+            }
+            if let first = stack.firstHalf, let second = stack.secondHalf {
+                return "\(label) 通期 \(Format.autoYen(total, currency: currency))、"
+                    + "上期 \(Format.autoYen(first, currency: currency))、下期 \(Format.autoYen(second, currency: currency))"
+            }
+            return "\(label) 通期 \(Format.autoYen(total, currency: currency))"
+        }
+        .joined(separator: "。")
+    }
+
+    private var canvas: some View {
+        let ticks = self.ticks
+        let scale = self.scale
+        let stacks = self.stacks
+        return Canvas { context, size in
+            guard let lower = ticks.first, let upper = ticks.last, upper > lower else { return }
+            let top = HalfStackStyle.verticalInset
+            let height = size.height - HalfStackStyle.verticalInset * 2
+            func y(_ value: Double) -> CGFloat { top + height * CGFloat(1 - (value - lower) / (upper - lower)) }
+
+            // 目盛りの線と文字。0 の線だけ実線。
+            for tick in ticks {
+                var line = Path()
+                line.move(to: CGPoint(x: HalfStackStyle.plotLeft, y: y(tick)))
+                line.addLine(to: CGPoint(x: size.width, y: y(tick)))
+                if tick == 0 {
+                    context.stroke(line, with: .color(ChartStyle.zeroLine), lineWidth: 1)
+                } else {
+                    context.stroke(line, with: .color(ChartStyle.gridColor), style: ChartStyle.grid)
                 }
+                let text = scale.map { Format.scaledYen(tick, scale: $0) } ?? Format.autoYen(tick)
+                context.draw(
+                    Text(text).font(.caption2).foregroundStyle(Theme.textMuted),
+                    at: CGPoint(x: HalfStackStyle.axisWidth - 4, y: y(tick)), anchor: .trailing)
             }
-            RuleMark(y: .value("zero", 0))
-                .foregroundStyle(Theme.textMuted.opacity(0.6))
-                .lineStyle(StrokeStyle(lineWidth: 0.5))
-        }
-        .chartXScale(domain: labels)
-        .chartYScale(domain: domain)
-        .chartXAxis {
-            AxisMarks { _ in
-                AxisValueLabel()
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textMuted)
-            }
-        }
-        .chartYAxis {
-            AxisMarks(position: .leading, values: leftGridTicks) { value in
-                AxisGridLine(stroke: ChartStyle.grid)
-                    .foregroundStyle(ChartStyle.gridColor)
-                AxisValueLabel {
-                    // マイナス側の罫線には、売上高の目盛りの文字を出さない（売上高にマイナスはないため）。
-                    if let number = value.as(Double.self), number >= (salesTicks.min() ?? 0) {
-                        Text(salesScale.map { Format.scaledYen(number, scale: $0) } ?? Format.autoYen(number))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
+
+            for (index, stack) in stacks.enumerated() {
+                let center = HalfStackStyle.centerX(index: index, count: stacks.count, width: size.width)
+                /// `a` から `b` までの棒。高さは最低 `minHeight`。
+                func bar(_ a: Double, _ b: Double, width: CGFloat, minHeight: CGFloat = 1) -> CGRect {
+                    let y1 = y(a)
+                    let y2 = y(b)
+                    var rect = CGRect(x: center - width / 2, y: min(y1, y2), width: width, height: abs(y2 - y1))
+                    if rect.height < minHeight {
+                        // 0 から伸びる向きに最低の高さを取る。
+                        rect.size.height = minHeight
+                        if b < a { rect.origin.y = y1 } else { rect.origin.y = y1 - minHeight }
                     }
+                    return rect
                 }
-            }
-            AxisMarks(position: .trailing, values: netTicks.map { $0 * factor }) { value in
-                AxisValueLabel {
-                    if let number = value.as(Double.self) {
-                        let net = factor == 0 ? 0 : number / factor
-                        Text(netScale.map { Format.scaledYen(net, scale: $0) } ?? Format.autoYen(net))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
+
+                guard let total = stack.total else { continue }
+                guard let first = stack.firstHalf, let second = stack.secondHalf else {
+                    HalfStackStyle.fill(context, bar(0, total, width: HalfStackStyle.barWidth), color: HalfStackStyle.color(total))
+                    continue
+                }
+                if stack.isMixed {
+                    let secondColor = HalfStackStyle.color(second)
+                    // 0 を越えた先（通期が下期と同じ側にある年）だけ斜線にする。
+                    if total != 0, (total < 0) == (second < 0) {
+                        HalfStackStyle.stripes(context, bar(0, total, width: HalfStackStyle.frameWidth), color: secondColor)
                     }
+                    HalfStackStyle.fill(
+                        context, bar(0, first, width: HalfStackStyle.innerBarWidth, minHeight: 4),
+                        color: HalfStackStyle.color(first))
+                    // 下期の枠は上期の端から通期まで。上期の側は少し先まで伸ばし、上期を包んでいるのを見せる。
+                    var frame = bar(first, total, width: HalfStackStyle.frameWidth)
+                    if y(first) <= y(total) {
+                        frame.origin.y -= HalfStackStyle.framePad
+                    }
+                    frame.size.height += HalfStackStyle.framePad
+                    HalfStackStyle.frame(context, frame, color: secondColor, lineWidth: 2)
+                } else {
+                    HalfStackStyle.fill(
+                        context, bar(0, first, width: HalfStackStyle.barWidth), color: HalfStackStyle.color(first))
+                    let secondRect = bar(first, total, width: HalfStackStyle.barWidth)
+                    let secondColor = HalfStackStyle.color(second)
+                    HalfStackStyle.stripes(context, secondRect, color: secondColor)
+                    HalfStackStyle.frame(context, secondRect, color: secondColor, lineWidth: 1)
                 }
             }
         }
-        .chartLegend(.hidden)
-        .frame(height: ChartStyle.height)
+    }
+}
+
+/// グラフの下の年度。上期だけの年度は「上期」を 2 行目に添える。
+private struct HalfStackXLabels: View {
+    var years: [FinancialsYear]
+
+    var body: some View {
+        Canvas { context, size in
+            for (index, year) in years.enumerated() {
+                let center = HalfStackStyle.centerX(index: index, count: years.count, width: size.width)
+                context.draw(
+                    Text(Format.fy(year.fyEnd)).font(.caption2).foregroundStyle(Theme.textMuted),
+                    at: CGPoint(x: center, y: 0), anchor: .top)
+                if year.isFirstHalfOnly {
+                    context.draw(
+                        Text(HalfStackStyle.firstHalfMark).font(.caption2).foregroundStyle(Theme.textMuted),
+                        at: CGPoint(x: center, y: 14), anchor: .top)
+                }
+            }
+        }
+        .frame(height: years.contains(where: \.isFirstHalfOnly) ? 28 : 14)
+        .accessibilityHidden(true)
+    }
+}
+
+/// 凡例。上期（塗り）・下期（斜線）・赤字。黒字・赤字が違う年があれば太枠の下期を 2 行目に足す。
+private struct HalfStackLegend: View {
+    var showsMixed: Bool
+
+    private enum Swatch {
+        case solid(Color)
+        case striped(Color)
+        case framed(Color)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 14) {
+                item("上期", .solid(ChartStyle.primaryBar))
+                item("下期", .striped(ChartStyle.primaryBar))
+                item("赤字", .solid(Theme.negative))
+            }
+            if showsMixed {
+                item("下期（上期と黒字・赤字が違う年は太枠）", .framed(Theme.negative))
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+    }
+
+    private func item(_ title: String, _ swatch: Swatch) -> some View {
+        HStack(spacing: 5) {
+            Canvas { context, size in
+                let rect = CGRect(origin: .zero, size: size)
+                switch swatch {
+                case .solid(let color):
+                    HalfStackStyle.fill(context, rect, color: color)
+                case .striped(let color):
+                    HalfStackStyle.stripes(context, rect, color: color)
+                    HalfStackStyle.frame(context, rect, color: color, lineWidth: 1)
+                case .framed(let color):
+                    HalfStackStyle.stripes(context, rect, color: color)
+                    HalfStackStyle.frame(context, rect, color: color, lineWidth: 2)
+                }
+            }
+            .frame(width: 12, height: 12)
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(Theme.textMuted)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

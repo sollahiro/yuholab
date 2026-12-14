@@ -1,25 +1,24 @@
 // Feed RSS の抽出条件。`/v1/feed/updates`（Sources/BltServerCore/FeedServe.swift と
 // Sources/BlueTicker/Server/FeedAssembly.swift）の listed 判定と揃える。
-// 違いは 2 つ。RSS に載せる書類種別は有報（120）だけ（RSS_DOC_TYPES）で、
+// 違いは 2 つ。RSS に載せる書類種別は有報（120）と半期報告書（160）だけ（RSS_DOC_TYPES）で、
 // 同日過多の安定サンプリングもしない（RSS は窓内を時系列で全部出す）。
 
 // Api.feedAllowedDocTypes（= 同期対象の全書類種別）。parity.test.js が fixture / Swift と照合する。
 // RSS の抽出には使わない（同期・REST / MCP のフィードの種別はこちら）。
 export const FEED_DOC_TYPES = ["120", "130", "140", "160"];
 
-// 公開 RSS に載せる書類種別。有価証券報告書（120）だけ。訂正（130）・四半期（140）・半期（160）は出さない。
-// FEED_DOC_TYPES の部分集合であること（parity.test.js）。
-export const RSS_DOC_TYPES = ["120"];
+// 公開 RSS に載せる書類種別。有価証券報告書（120）と半期報告書（160）。訂正（130）・四半期（140）は出さない。
+// REST の既定（Api.feedDefaultDocTypes）と同じ。FEED_DOC_TYPES の部分集合であること（parity.test.js）。
+export const RSS_DOC_TYPES = ["120", "160"];
 
 // 直近 14 暦日（今日を含む）。iOS の Top feed（ホームのキュレーション）が直近 2 週間を出すため。
 // 下限の数え方は `feedInclusiveCutoffDateString(days:)` と同じ。REST / MCP のフィードの期間とは別。
 export const FEED_DAYS = 14;
 export const FEED_ITEM_LIMIT = 200;
 
-// 有報は期間に関係なく、新しい順にこの件数を必ず載せる。
-// 14 暦日の窓でも閑散期は有報が数件しか無く、iOS の Top feed（有報だけを出す）が
-// REST の既定（有報 10 件）より少なくなるため。期間ではなく件数で区切るのは、
-// 6 月の決算期に期間を延ばすと有報だけで FEED_ITEM_LIMIT を超えるから。
+// 有報・半期報告書は期間に関係なく、新しい順にこの件数を必ず載せる。
+// 14 暦日の窓でも閑散期は数件しか無く、iOS の Top feed が REST の既定（10 件）より少なくなるため。
+// 期間ではなく件数で区切るのは、6 月の決算期に期間を延ばすと有報だけで FEED_ITEM_LIMIT を超えるから。
 export const FEED_LATEST_MIN = 10;
 
 // 会社開示府令（Api.ordinanceCompanyDisclosure）。

@@ -106,6 +106,7 @@ public func isCurrentFinancialsAssemblyFingerprint(_ stored: String?) -> Bool {
 // | interest_bearing_debt | breakdown `interest_bearing_debt` 軸の合計（decider 無し。銀行は bank components 行）。軸が needs_review / not_found / 解決不能なら既存 IBDExtractor.extractCanonical 値をそのまま使い、内部 method `legacy_ibd_extractor_fallback` と warnings に理由を残す（公開フィールドは増やさない。null へ退行させない）。無借金の 0 は旧 Extractor の zero_debt のまま | BreakdownFinancialsResolver.financialsCanonicalInterestBearingDebt | done |
 // | interest_expense | statement PL 行（US-GAAP は △ を絶対値）。無ければ IFRS notes の支払利息タグ / TextBlock（PL の FinanceCostsIFRS は使わない） | StatementFinancialsResolver / StatementNotesResolver.financialsCanonicalInterestExpense | done |
 // | buyback, cf_treasury_stock | statement SS/CF 行（US-GAAP は HTML の取得行。△ はキャッシュアウト正） | StatementFinancialsResolver | done |
+// | h1_sales, h1_net_profit, h1_doc_id, 封筒 latest_h1 | 例外: 半期報告書(160)・第2四半期報告書(140) の当期累計タグ（業績カード専用。statement 正本は通らない。通期の組立では読まず、`financials-h1` 取り込みが書類ごとに格納行へ足す。通期の組み直しは格納行から引き継ぐ。`docs/financials-summary-separation.md`「上期（H1）」） | FirstHalfIncomeResolver / firstHalfTargets / FinancialsResponse.applyFirstHalf・carryOverFirstHalf | extractor |
 // | gross_profit_margin, operating_margin, nopat, nopat_margin | 派生（入力フィールドの組立後に再計算）。営業利益より前（営業費用内）に金融費用がある会社（リース・信販・消費者金融・オリックス型）は、nopat に金融費用を足し戻し、interest_expense もその金融費用にする（2026-11-08） | IndividualAnalyzer 内計算 / StatementFinancialsResolver.operatingFinanceCost | derived |
 // | roe, roic, net_cash, net_de, cfc, working_capital, dso/dio/dpo/ccc | 派生 | IndividualAnalyzer / Waterfall 投影 | derived |
 // | （金融業）net_cash, net_de, roic, nopat_margin, invested_capital_turnover | 銀行（IBD の `isBank` = `DepositsLiabilitiesBNK` または EDINET 提出者業種＝銀行業）と、証券・保険（EDINET 提出者業種。全会計基準。その他金融業は対象外。2026-11-08）は null。預金を IBD に含めないため有利子負債ベースの比率は意味を持たない（2026-10-12）。interest_bearing_debt は残す。Waterfall の net_cash_change / debt_change_impact も null。例外: 銀行（IBD の `isBank` または提出者業種＝銀行業）の `roic` は RORA = 親会社株主に帰属する当期純利益 ÷ 期末リスク・アセット（％。MD&A の連結自己資本比率の表から `BankRiskWeightedAssets`。連結なしは単体。検算に合わなければ null）。キーは増やさず、iOS は sector＝銀行業のとき「RORA」と表示する。証券・保険は null のまま（2026-12-06） | IndividualAnalyzer.applyInterestBearingDebtRatios / FinancialsYear.withholdsBankRatios | derived |
@@ -136,6 +137,11 @@ struct FinancialsYear: Codable, Sendable {
     var nopat: Double?
     var netProfit: Double?
     var effectiveTaxRate: Double?
+
+    // 同じ年度の上期（期首から6か月の累計）。下期 = 通期 − 上期。
+    var h1Sales: Double?
+    var h1NetProfit: Double?
+    var h1DocId: String?
 
     var roe: Double?
     var roic: Double?
@@ -221,6 +227,9 @@ struct FinancialsYear: Codable, Sendable {
         case nopat
         case netProfit = "net_profit"
         case effectiveTaxRate = "effective_tax_rate"
+        case h1Sales = "h1_sales"
+        case h1NetProfit = "h1_net_profit"
+        case h1DocId = "h1_doc_id"
         case roe
         case roic
         case nopatMargin = "nopat_margin"
@@ -301,6 +310,9 @@ struct FinancialsYear: Codable, Sendable {
             case .nopat: try container.encode(nopat, forKey: key)
             case .netProfit: try container.encode(netProfit, forKey: key)
             case .effectiveTaxRate: try container.encode(effectiveTaxRate, forKey: key)
+            case .h1Sales: try container.encode(h1Sales, forKey: key)
+            case .h1NetProfit: try container.encode(h1NetProfit, forKey: key)
+            case .h1DocId: try container.encode(h1DocId, forKey: key)
             case .roe: try container.encode(roe, forKey: key)
             case .roic: try container.encode(roic, forKey: key)
             case .nopatMargin: try container.encode(nopatMargin, forKey: key)
@@ -385,6 +397,9 @@ extension FinancialsYear {
         nopat = calc.nopat
         netProfit = raw.np
         effectiveTaxRate = calc.effectiveTaxRate
+        h1Sales = raw.h1Sales
+        h1NetProfit = raw.h1NP
+        h1DocId = raw.h1DocID
 
         roe = calc.roe
         roic = calc.roic
@@ -468,6 +483,9 @@ extension FinancialsYear {
         raw.bps = bps
         raw.shOutFY = issuedShares
         raw.cashEq = cashEquivalents
+        raw.h1Sales = h1Sales
+        raw.h1NP = h1NetProfit
+        raw.h1DocID = h1DocId
 
         var calc = CalculatedData.blank
         calc.docID = docId
@@ -616,6 +634,7 @@ let financialsUnits: [String: AmountUnit.Code] = {
     var units: [String: AmountUnit.Code] = [:]
     let amounts = [
         "sales", "gross_profit", "sga", "operating_profit", "nopat", "net_profit",
+        "h1_sales", "h1_net_profit",
         "interest_bearing_debt", "interest_expense", "total_assets", "current_assets",
         "non_current_assets", "ppe_total", "current_liabilities", "non_current_liabilities",
         "net_assets", "accounts_receivable", "inventory", "accounts_payable", "working_capital",
@@ -691,6 +710,9 @@ public struct FinancialsResponse: Codable, Sendable {
     var currency: String
     var unit: String
     var years: [FinancialsYear]
+    /// 最新の通期（`years` の先頭）より後の年度で、上期だけ提出済みのもの（売上高・純利益）。無ければ nil。
+    /// 公開応答では封筒の `latest_h1`（無ければ null）。格納行に無いキーは nil で読む。
+    var latestFirstHalf: FirstHalfIncome?
     /// 非公開。Codable / `/financials` には出さない。ingest が `company_financials.llm_audit` へ書く。
     var sgaJevAudits: [SegmentNoteJevAuditPayload] = []
     /// 非公開。資金配分の財務CF行を Jev で区分した監査。`company_financials.llm_audit` へ書く。
@@ -699,6 +721,7 @@ public struct FinancialsResponse: Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case code, name, sector, market, currency, unit, years
+        case latestFirstHalf = "latest_h1"
     }
 }
 
@@ -728,6 +751,7 @@ extension FinancialsResponse {
         currency = "JPY"
         unit = "百万円"
         years = uniquedYearsByFyEnd((result.years ?? []).map { FinancialsYear($0) })
+        latestFirstHalf = result.latestFirstHalf
         sgaJevAudits = (result.years ?? []).compactMap { year in
             guard var audit = year.calculatedData.sgaJevAudit else { return nil }
             if audit.code.isEmpty { audit.code = code }
@@ -745,6 +769,7 @@ extension FinancialsResponse {
         var result = MetricsResult.blank
         result.code = code
         result.years = years.map { $0.toYearEntry() }
+        result.latestFirstHalf = latestFirstHalf
         return result
     }
 
@@ -829,7 +854,25 @@ extension FinancialsResponse {
             "currency": currencies.count <= 1 ? (currencies.first ?? AmountUnit.jpy) as Any : NSNull(),
             "units": financialsUnits.filter { unitKeys.contains($0.key) }.mapValues(\.rawValue),
             "years": converted,
+            "latest_h1": latestFirstHalfPublicObject() as Any,
         ]
+    }
+
+    /// 封筒の `latest_h1`。金額は基本単位の整数（`years[]` と同じ変換）。無ければ NSNull。
+    /// 書類を読んだが売上高・純利益とも取れなかったとき（`doc_id` だけの記録）も NSNull。
+    private func latestFirstHalfPublicObject() -> Any {
+        guard let half = latestFirstHalf, half.sales != nil || half.netProfit != nil else {
+            return NSNull()
+        }
+        func amount(_ value: Double?) -> Any {
+            value.map { ($0 * Financial.millionYen).rounded() as Any } ?? NSNull()
+        }
+        return [
+            "fy_end": half.fyEnd,
+            "doc_id": half.docID.map { $0 as Any } ?? NSNull(),
+            "sales": amount(half.sales),
+            "net_profit": amount(half.netProfit),
+        ] as [String: Any]
     }
 
     /// years を新しい順の先頭 n 件に縮めたコピーを返す（n 以上ならそのまま）。
