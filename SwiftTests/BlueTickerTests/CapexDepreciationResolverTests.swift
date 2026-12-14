@@ -111,6 +111,44 @@ import Foundation
         #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == nil)
     }
 
+    // NTT（9432 S100YCP3）: 表示リンクに営業活動の見出しが無く、営業CFの行に区分が付かない。
+    @Test func depreciationReadsUnclassifiedOperatingLine() {
+        let rows = [
+            line("ProfitLossIFRS", "当期利益", 900, nil, order: 1),
+            line("DepreciationExpenseOpeCFIFRS", "減価償却費", 1700, nil, order: 2),
+            line("AmortizationOfGoodwillOpeCF", "のれん償却額", 9, nil, order: 3),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 1700)
+    }
+
+    // ソニー（6758 S100LM4N、米国基準）: 行の名前が資産名で始まる。
+    @Test func depreciationReadsAssetPrefixedLine() {
+        let rows = [
+            line(
+                "USGAAP_HTML_CF_1", "有形固定資産の減価償却費及び無形固定資産の 償却費（繰延保険契約費及び契約コストの償却を含む）",
+                390, .operating, order: 1),
+            line("USGAAP_HTML_CF_2", "繰延映画製作費の償却費", 273, .operating, order: 2),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 390)
+    }
+
+    @Test func depreciationAddsIntangibleLineToAssetPrefixedLine() {
+        let rows = [
+            line("DepreciationOfFixedAssetsOpeCF", "有形固定資産減価償却費", 96, .operating, order: 1),
+            line("DepreciationOfIntangibleAssets", "無形固定資産減価償却費", 477, .operating, order: 2),
+            line("AmortizationOfGoodwillOpeCF", "のれん償却額", 6, .operating, order: 3),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 573)
+    }
+
+    @Test func depreciationKeepsOperatingLinesWhenMainLineIsClassified() {
+        let rows = [
+            line("DepreciationAndAmortizationOpeCF", "減価償却費", 80, .operating, order: 1),
+            line("AmortizationOfIntangibleAssetsOpeCF", "無形固定資産償却費", 15, nil, order: 2),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 80)
+    }
+
     @Test func stripBracketedRemovesOnlyMatchingParts() {
         #expect(CapexDepreciationResolver.stripBracketed("減価償却費（リース車両除く）", when: { $0.contains("除") }) == "減価償却費")
         #expect(CapexDepreciationResolver.stripBracketed("減価償却費（リース車両）", when: { $0.contains("除") }) == "減価償却費（リース車両）")
