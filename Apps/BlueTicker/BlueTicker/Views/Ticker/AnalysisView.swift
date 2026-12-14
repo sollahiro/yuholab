@@ -339,7 +339,7 @@ struct AnalysisTableRows {
         ]
     }
 
-    /// 設備投資と減価償却。2 つの金額は同じ単位にそろえ、投資÷償却の倍率を添える。
+    /// 設備投資と減価償却。2 つの金額は同じ単位にそろえる。
     var capexDepreciation: [AnalysisTableRow] {
         let scale = Format.commonScale(for: years.map(\.capex) + years.map(\.depreciation), currency: currency)
         func scaled(_ label: String, _ value: @escaping (FinancialsYear) -> Double?) -> AnalysisTableRow {
@@ -351,9 +351,6 @@ struct AnalysisTableRows {
         return [
             scaled("設備投資") { $0.capex },
             scaled("減価償却費") { $0.depreciation },
-            .init("投資÷償却", unit: "倍") { year in
-                CapexDepreciationSection.ratio(year).map { Format.groupedNumber($0, fractionDigits: 1) } ?? "—"
-            },
         ]
     }
 
@@ -2035,12 +2032,6 @@ struct CapexDepreciationSection: View {
     private static func legendTitle(_ name: String, unit: String?) -> String {
         guard let unit, !unit.isEmpty else { return name }
         return "\(name)（\(unit)）"
-    }
-
-    /// 設備投資 ÷ 減価償却費（倍）。どちらかが無い年、償却が 0 以下の年は nil。
-    static func ratio(_ year: FinancialsYear) -> Double? {
-        guard let capex = year.capex, let depreciation = year.depreciation, depreciation > 0 else { return nil }
-        return capex / depreciation
     }
 
     private var scale: Format.YenScale? {
