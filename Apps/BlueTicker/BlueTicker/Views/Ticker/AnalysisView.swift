@@ -411,6 +411,7 @@ struct YearValueTable: View {
     var rows: [AnalysisTableRow]
     /// 表に出す年数（新しい方から）。
     var limit = 5
+    @Environment(\.yearValueTableLarge) private var large
 
     private var shownYears: [FinancialsYear] {
         Array(Format.chronological(years).filter { $0.fyEnd != nil }.suffix(limit).reversed())
@@ -419,7 +420,7 @@ struct YearValueTable: View {
     var body: some View {
         if !rows.isEmpty, !shownYears.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 10) {
+                Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: large ? 12 : 10) {
                     GridRow {
                         Text("年度")
                             .gridColumnAlignment(.leading)
@@ -427,12 +428,12 @@ struct YearValueTable: View {
                             VStack(alignment: .trailing, spacing: 0) {
                                 Text(row.label)
                                 Text(row.unit.isEmpty ? " " : row.unit)
-                                    .font(.footnote)
+                                    .font(large ? .subheadline : .footnote)
                                     .foregroundStyle(Theme.idleTab)
                             }
                         }
                     }
-                    .font(.subheadline)
+                    .font(large ? .body : .subheadline)
                     .foregroundStyle(Theme.textMuted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -453,7 +454,7 @@ struct YearValueTable: View {
                                 }
                             }
                         }
-                        .font(index == 0 ? .body.monospacedDigit().bold() : .body.monospacedDigit())
+                        .font(valueFont(newest: index == 0))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                     }
@@ -465,12 +466,18 @@ struct YearValueTable: View {
         }
     }
 
+    /// 値の文字。いちばん新しい年度だけ太字にする。
+    private func valueFont(newest: Bool) -> Font {
+        let base: Font = large ? .title3.monospacedDigit() : .body.monospacedDigit()
+        return newest ? base.bold() : base
+    }
+
     /// 上期だけの年度（値も上期のもの）に添える小さな印。
     @ViewBuilder
     private func firstHalfMark(_ year: FinancialsYear) -> some View {
         if year.isFirstHalfOnly {
             Text("上期")
-                .font(.footnote.weight(.regular))
+                .font((large ? Font.subheadline : .footnote).weight(.regular))
                 .foregroundStyle(Theme.idleTab)
         }
     }
@@ -482,7 +489,17 @@ private struct AnalysisCardChromeKey: EnvironmentKey {
     static let defaultValue = true
 }
 
+private struct YearValueTableLargeKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
+    /// `true` のとき、年度ごとの数値の表（`YearValueTable`）の文字を一段大きくする（ストーリーの数値の表のカード用）。
+    var yearValueTableLarge: Bool {
+        get { self[YearValueTableLargeKey.self] }
+        set { self[YearValueTableLargeKey.self] = newValue }
+    }
+
     /// `false` のとき、分析カードの余白と背景を付けない（グラフと表を 1 枚のカードにまとめる全画面表示と、iPhone のストーリー用）。
     var analysisCardChrome: Bool {
         get { self[AnalysisCardChromeKey.self] }
