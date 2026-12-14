@@ -102,6 +102,13 @@ struct StoryViewer: View {
                 .id(company.code)
                 .transition(reduceMotion ? .opacity : .push(from: direction))
         }
+        // 数値の表は画面の下端まで覆うシートとして出す（カードの下の案内も隠す）。
+        .overlay(alignment: .bottom) {
+            if showsTable, Self.hasNumberTable(card: card, data: data) {
+                StoryNumberTableCard(kind: card, data: data)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+            }
+        }
         // 見出しのアイコンの位置は、横スライドの前の座標で測る。
         .coordinateSpace(.named(Self.coordinateSpaceName))
         // 元の会社へ戻る横スライドは中身だけを動かす。背景ごと動かすと、後ろのホームが見えてしまう。
@@ -329,13 +336,6 @@ struct StoryViewer: View {
                 scrollAtBottom = atBottom
             }
             .frame(maxHeight: .infinity)
-            .overlay(alignment: .bottom) {
-                if showsTable, Self.hasNumberTable(card: card, data: data) {
-                    StoryNumberTableCard(kind: card, data: data)
-                        .padding(.horizontal, 8)
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                }
-            }
             Text(hint(card: card, data: data))
                 .font(.caption)
                 .foregroundStyle(Theme.textMuted)
@@ -687,7 +687,7 @@ private struct StoryFinancialContext {
     }
 }
 
-/// 上へのスワイプで下から出す、財務のカードの数値の表。下へのスワイプで隠す。
+/// 上へのスワイプで下から出す、財務のカードの数値の表。画面の幅いっぱいで、下端まで覆う。下へのスワイプで隠す。
 /// 表の上のタップはカード送りに渡さない（読んでいる途中でカードが変わらないように）。
 private struct StoryNumberTableCard: View {
     var kind: StoryCardKind
@@ -695,7 +695,7 @@ private struct StoryNumberTableCard: View {
 
     var body: some View {
         if let response = data.response {
-            VStack(spacing: 10) {
+            VStack(spacing: 12) {
                 Capsule()
                     .fill(Theme.idleTab)
                     .frame(width: 36, height: 5)
@@ -704,9 +704,18 @@ private struct StoryNumberTableCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.top, 8)
-            .padding([.horizontal, .bottom], Theme.cardContentInset)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.cardCornerRadius, style: .continuous))
-            .shadow(color: .black.opacity(0.45), radius: 16, y: -2)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+            // 上の角だけ丸め、背景は画面の下端（ホームインジケータの下）まで伸ばす。
+            .background {
+                UnevenRoundedRectangle(
+                    topLeadingRadius: Theme.cardCornerRadius,
+                    topTrailingRadius: Theme.cardCornerRadius,
+                    style: .continuous)
+                    .fill(Theme.card)
+                    .shadow(color: .black.opacity(0.45), radius: 16, y: -2)
+                    .ignoresSafeArea(edges: .bottom)
+            }
             .contentShape(Rectangle())
             .onTapGesture {}
             .accessibilityElement(children: .contain)
