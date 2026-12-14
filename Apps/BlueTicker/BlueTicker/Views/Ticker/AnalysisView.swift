@@ -419,7 +419,7 @@ struct YearValueTable: View {
     var body: some View {
         if !rows.isEmpty, !shownYears.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 7) {
+                Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 9) {
                     GridRow {
                         Text("年度")
                             .gridColumnAlignment(.leading)
@@ -427,12 +427,12 @@ struct YearValueTable: View {
                             VStack(alignment: .trailing, spacing: 0) {
                                 Text(row.label)
                                 Text(row.unit.isEmpty ? " " : row.unit)
-                                    .font(.caption2)
+                                    .font(.caption)
                                     .foregroundStyle(Theme.idleTab)
                             }
                         }
                     }
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(Theme.textMuted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -453,7 +453,7 @@ struct YearValueTable: View {
                                 }
                             }
                         }
-                        .font(index == 0 ? .caption.monospacedDigit().bold() : .caption.monospacedDigit())
+                        .font(index == 0 ? .subheadline.monospacedDigit().bold() : .subheadline.monospacedDigit())
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                     }
@@ -470,7 +470,7 @@ struct YearValueTable: View {
     private func firstHalfMark(_ year: FinancialsYear) -> some View {
         if year.isFirstHalfOnly {
             Text("上期")
-                .font(.caption2.weight(.regular))
+                .font(.caption.weight(.regular))
                 .foregroundStyle(Theme.idleTab)
         }
     }
@@ -760,6 +760,21 @@ private enum HalfStackStyle {
 
     static var plotLeft: CGFloat { axisWidth + axisGap }
 
+    /// 左の目盛りの文字。目盛りの幅に入らない文字（「-10,000」など）は、左が切れないよう縮めて入れる。
+    static func drawAxisLabel(_ context: GraphicsContext, _ text: Text, y: CGFloat) {
+        let maxWidth = axisWidth - 4
+        let resolved = context.resolve(text)
+        let width = resolved.measure(in: CGSize(width: CGFloat.infinity, height: .infinity)).width
+        guard width > maxWidth, width > 0 else {
+            context.draw(resolved, at: CGPoint(x: maxWidth, y: y), anchor: .trailing)
+            return
+        }
+        var scaled = context
+        scaled.translateBy(x: maxWidth, y: y)
+        scaled.scaleBy(x: maxWidth / width, y: maxWidth / width)
+        scaled.draw(resolved, at: .zero, anchor: .trailing)
+    }
+
     static func color(_ value: Double) -> Color {
         value < 0 ? Theme.negative : ChartStyle.primaryBar
     }
@@ -819,12 +834,10 @@ private enum HalfStackStyle {
         return Segment(from: 0, to: first, barWidth: stack.isMixed ? innerBarWidth : barWidth)
     }
 
-    /// 下期の区間。黒字・赤字が違う年は下期が上期を包む形なので、帯をつながない。
+    /// 下期の区間（上期の端から通期まで）。黒字・赤字が違う年は、上期を包む太枠の下期。
     static func secondHalfSegment(_ stack: HalfStack) -> Segment? {
-        guard !stack.isMixed, let first = stack.firstHalf, let total = stack.total, stack.secondHalf != nil else {
-            return nil
-        }
-        return Segment(from: first, to: total, barWidth: barWidth)
+        guard let first = stack.firstHalf, let total = stack.total, stack.secondHalf != nil else { return nil }
+        return Segment(from: first, to: total, barWidth: stack.isMixed ? frameWidth : barWidth)
     }
 }
 
@@ -903,13 +916,11 @@ private struct HalfStackChart: View {
                     context.stroke(line, with: .color(ChartStyle.gridColor), style: ChartStyle.grid)
                 }
                 let text = scale.map { Format.scaledYen(tick, scale: $0) } ?? Format.autoYen(tick)
-                context.draw(
-                    Text(text).font(.caption2).foregroundStyle(Theme.textMuted),
-                    at: CGPoint(x: HalfStackStyle.axisWidth - 4, y: y(tick)), anchor: .trailing)
+                HalfStackStyle.drawAxisLabel(context, Text(text).font(.caption2).foregroundStyle(Theme.textMuted), y: y(tick))
             }
 
             // 年の間の帯（棒の下に描く）。隣の年の上期どうし・下期どうしを、セグメント別売上高と同じ曲線でつなぐ。
-            // 黒字と赤字はつながない（0 をまたぐ帯は描かない）。
+            // 黒字どうし・赤字どうしをつなぎ（赤字の帯は赤）、黒字と赤字はつながない（0 をまたぐ帯は描かない）。
             func ribbon(_ left: HalfStackStyle.Segment, _ right: HalfStackStyle.Segment,
                         leftCenter: CGFloat, rightCenter: CGFloat, opacity: Double) {
                 guard left.value != 0, right.value != 0, (left.value < 0) == (right.value < 0) else { return }
