@@ -155,18 +155,12 @@ public let capexFlowMetricNoncurrentAssetAdditions = "noncurrent_asset_additions
 
 /// segment-v3 行の外部売上セル。セグメント member 上の計（NetSalesIFRS 等）は使わない。
 public let segmentCellExternalSales = "external_sales"
-/// segment-v3 行の資本的支出セル（flow に混ぜない）。
-public let segmentCellCapitalExpenditures = capexFlowMetricCapitalExpenditures
-/// segment-v3 行の非流動資産増加額セル（flow に混ぜない）。
-public let segmentCellNoncurrentAssetAdditions = capexFlowMetricNoncurrentAssetAdditions
 public let breakdownRowSegmentKeyKey = "segment_key"
 public let breakdownRowPrefixKey = "prefix"
 public let breakdownMetricCellBasisExplicitZero = "explicit_zero"
 public let breakdownRowKindDifference = "difference"
 public let segmentWaterfallMetricExternalSales = segmentCellExternalSales
 public let segmentWaterfallMetricProfit = "profit"
-public let segmentWaterfallMetricCapitalExpenditures = segmentCellCapitalExpenditures
-public let segmentWaterfallMetricNoncurrentAssetAdditions = segmentCellNoncurrentAssetAdditions
 public let segmentTransitionDecisionConnect = "connect"
 public let segmentTransitionDecisionBreak = "break"
 public let segmentTransitionDecisionNeedsReview = "needs_review"
@@ -276,8 +270,6 @@ public let segmentRoundingGapsKey = "rounding_gaps"
 public let segmentWaterfallMetrics: Set<String> = [
     segmentWaterfallMetricExternalSales,
     segmentWaterfallMetricProfit,
-    segmentWaterfallMetricCapitalExpenditures,
-    segmentWaterfallMetricNoncurrentAssetAdditions,
 ]
 
 /// 財務諸表計上額（無 dimension の連結計上額）。他の「計」行（`subtotal`）とは別。
@@ -343,6 +335,7 @@ public let productServiceBreakdownCacheVersion = "breakdown-product_service-v2"
 /// v2: 行に報告セグメント表のセル（flow など）を足す（互換追加。床は 1 のまま）。
 /// v3: capex 軸を segment に統合。segment_key、セル {value,basis,source}、CE/NAA 分離、
 /// Overview 別ブロック、差額行。旧 v2 の flow / flow_metric とは比較不能。
+/// 2026-12-13: CE / NAA セルと Overview ブロックを廃止（版は据え置き。格納済みの行のキーは読まずに捨てる）。
 public let segmentBreakdownCacheVersion = "breakdown-segment-v3"
 /// v11: 単位のみ表を捨てて dedicated contextRef の period を通し、うち列を抽出時に落とす。
 /// v12: うち列ドロップの決定論を精緻化（1段うち豪州、地域コンテキスト、軸ゲート）。
@@ -749,57 +742,6 @@ public struct BreakdownMetricCellPayload: Codable, Sendable, Equatable {
     }
 }
 
-/// 設備投資等の概要のカテゴリ。`unassigned` のとき segment_key は無い。
-public struct SegmentOverviewCategoryPayload: Codable, Sendable, Equatable {
-    public var label: String
-    public var segmentKey: String?
-    public var unassigned: Bool
-    public var amount: BreakdownMetricCellPayload
-
-    public init(
-        label: String, segmentKey: String?, unassigned: Bool, amount: BreakdownMetricCellPayload
-    ) {
-        self.label = label
-        self.segmentKey = segmentKey
-        self.unassigned = unassigned
-        self.amount = amount
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case label, unassigned, amount
-        case segmentKey = "segment_key"
-    }
-
-    func jsonObject() -> [String: Any] {
-        var object: [String: Any] = [
-            "label": label,
-            "unassigned": unassigned,
-            "amount": amount.jsonObject(),
-        ]
-        if let segmentKey { object[breakdownRowSegmentKeyKey] = segmentKey }
-        return object
-    }
-}
-
-/// 設備投資等の概要。セグメント行とは別ブロック。
-public struct SegmentOverviewPayload: Codable, Sendable, Equatable {
-    public var total: BreakdownMetricCellPayload?
-    public var categories: [SegmentOverviewCategoryPayload]
-
-    public init(total: BreakdownMetricCellPayload?, categories: [SegmentOverviewCategoryPayload]) {
-        self.total = total
-        self.categories = categories
-    }
-
-    func jsonObject() -> [String: Any] {
-        var object: [String: Any] = [
-            "categories": categories.map { $0.jsonObject() },
-        ]
-        if let total { object["total"] = total.jsonObject() }
-        return object
-    }
-}
-
 /// capex 軸の指標別分母。開示が無いときは null。
 public struct CapexMetricTotalsPayload: Codable, Sendable, Equatable {
     public var denominator: Double
@@ -892,8 +834,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
     public var prefix: String? = nil
     public var externalSales: BreakdownMetricCellPayload? = nil
     public var profitCell: BreakdownMetricCellPayload? = nil
-    public var capitalExpenditures: BreakdownMetricCellPayload? = nil
-    public var noncurrentAssetAdditions: BreakdownMetricCellPayload? = nil
     /// segment 軸の行。この書類の前期列に載る、この書類の区分での前期の外部売上。
     /// 前期の書類が自分の区分で出した値（`externalSales`）とは別。年のつなぎの判定にだけ使う。
     public var priorYearExternalSales: BreakdownMetricCellPayload? = nil
@@ -917,8 +857,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         case prefix
         case externalSales = "external_sales"
         case profitCell = "profit_cell"
-        case capitalExpenditures = "capital_expenditures"
-        case noncurrentAssetAdditions = "noncurrent_asset_additions"
         case priorYearExternalSales = "prior_year_external_sales"
     }
 
@@ -997,10 +935,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
             BreakdownMetricCellPayload.self, forKey: .externalSales)
         profitCell = try container.decodeIfPresent(
             BreakdownMetricCellPayload.self, forKey: .profitCell)
-        capitalExpenditures = try container.decodeIfPresent(
-            BreakdownMetricCellPayload.self, forKey: .capitalExpenditures)
-        noncurrentAssetAdditions = try container.decodeIfPresent(
-            BreakdownMetricCellPayload.self, forKey: .noncurrentAssetAdditions)
         priorYearExternalSales = try container.decodeIfPresent(
             BreakdownMetricCellPayload.self, forKey: .priorYearExternalSales)
         if let categoryGroup {
@@ -1043,8 +977,6 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
         try container.encodeIfPresent(prefix, forKey: .prefix)
         try container.encodeIfPresent(externalSales, forKey: .externalSales)
         try container.encodeIfPresent(profitCell, forKey: .profitCell)
-        try container.encodeIfPresent(capitalExpenditures, forKey: .capitalExpenditures)
-        try container.encodeIfPresent(noncurrentAssetAdditions, forKey: .noncurrentAssetAdditions)
         try container.encodeIfPresent(priorYearExternalSales, forKey: .priorYearExternalSales)
     }
 
@@ -1082,9 +1014,6 @@ public struct BreakdownSnapshotPayload: Codable, Sendable, Equatable {
     public var assets: CapexMetricTotalsPayload?
     /// geography 軸のセル `assets` の指標（`geographyAssetsMetric*`）。
     public var assetsMetric: String?
-    public var capitalExpendituresTotals: CapexMetricTotalsPayload? = nil
-    public var noncurrentAssetAdditionsTotals: CapexMetricTotalsPayload? = nil
-    public var overview: SegmentOverviewPayload? = nil
     public var salesBasis: String? = nil
     /// `segmentStructureSingle` / `segmentStructureMultiple`。判定できないときは nil。
     public var segmentStructure: String? = nil
@@ -1399,13 +1328,6 @@ public extension BreakdownSnapshotPayload {
         if let roundingGaps, !roundingGaps.isEmpty {
             object[segmentRoundingGapsKey] = roundingGaps.mapValues(breakdownJSONAmount)
         }
-        if let capitalExpendituresTotals {
-            object[segmentCellCapitalExpenditures] = capitalExpendituresTotals.jsonObject()
-        }
-        if let noncurrentAssetAdditionsTotals {
-            object[segmentCellNoncurrentAssetAdditions] = noncurrentAssetAdditionsTotals.jsonObject()
-        }
-        if let overview { object["overview"] = overview.jsonObject() }
         guard var rowObjects = jsonObjectRows(object["rows"]), rowObjects.count == rows.count
         else { return }
         for index in rows.indices {
@@ -1417,12 +1339,6 @@ public extension BreakdownSnapshotPayload {
             if let prefix = source.prefix { row[breakdownRowPrefixKey] = prefix }
             if let cell = source.externalSales { row[segmentCellExternalSales] = cell.jsonObject() }
             if let cell = source.profitCell { row[segmentWaterfallMetricProfit] = cell.jsonObject() }
-            if let cell = source.capitalExpenditures {
-                row[segmentCellCapitalExpenditures] = cell.jsonObject()
-            }
-            if let cell = source.noncurrentAssetAdditions {
-                row[segmentCellNoncurrentAssetAdditions] = cell.jsonObject()
-            }
             rowObjects[index] = row
         }
         object["rows"] = rowObjects

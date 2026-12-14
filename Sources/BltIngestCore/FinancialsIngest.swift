@@ -28,11 +28,39 @@ public struct FinancialsIngestSummary: Sendable, Equatable {
     public let notApplicable: Int
     /// 既に現行バージョン・十分な年数で計算済みのためスキップした企業数。
     public let skipped: Int
+    /// `stored` のうち、新しい有報の年度だけを解いて格納行に足した企業数（全組立しなかった数）。
+    public var appendedNewYears: Int = 0
 }
 
 /// 証券コードを受けて財務サマリを返す計算器（成功／対象外／失敗を区別する）。
 /// 本番は `context.computeFinancials`、テストはフェイクを注入する。
 public typealias FinancialsComputer = @Sendable (String) async -> FinancialsComputeResult
+
+/// 格納行（応答と `llm_audit`）に新しい有報の年度だけを足す計算器。足せないときは
+/// `.needsFullRebuild` を返し、取り込みは `FinancialsComputer` の全組立へ戻る。
+/// 本番は `context.appendNewFinancialsYears`、テストはフェイクを注入する。
+public typealias FinancialsNewYearsComputer = @Sendable (
+    String, FinancialsResponse, FinancialsLlmAuditPayload?
+) async -> FinancialsNewYearsResult
+
+/// 格納行が、新しい有報の年度だけを足せば済む状態か（全組立が要らないか）。
+/// high-water だけがずれていて（新しい提出がある）、版・組立指紋・年数は現行で、格納行の high-water より後に
+/// 訂正有報(130) が出ていないとき true。新しく出たのが有報(120) だけなので、古い年度の値は変わらない。
+/// 書類の中身（格納最新年より新しい有報か等）は計算器側（`planNewFinancialsYears`）で確かめる。
+func isNewAnnualOnlyCandidate(
+    storedHighWater: String?, currentHighWater: String?, amendmentHighWater: String?,
+    storedRequestedYears: Int, years: Int, storedCacheVersion: String,
+    storedAssemblyFingerprint: String?
+) -> Bool {
+    guard let stored = storedHighWater, !stored.isEmpty,
+        let current = currentHighWater, current > stored
+    else { return false }
+    guard storedRequestedYears >= years,
+        storedCacheVersion == companyFinancialsCacheVersion,
+        isCurrentFinancialsAssemblyFingerprint(storedAssemblyFingerprint)
+    else { return false }
+    return (amendmentHighWater ?? "") <= stored
+}
 
 /// edinet_documents の企業（証券コード）を走査し、未計算 or バージョン不一致／年数不足のものを計算・格納する。
 /// `limit` は新規計算件数の上限（計算が重いためバッチ実行用）。
@@ -40,14 +68,18 @@ public typealias FinancialsComputer = @Sendable (String) async -> FinancialsComp
 /// 無駄なリトライを避ける。`nil` は絞り込みなし＝従来どおり全企業）。
 /// `explicitCodes` を渡すと候補をその集合に絞る（`--codes` 手動指定。`nil` は絞り込みなし）。
 /// `priorityCodes` に含まれる企業は候補の中で先頭へ寄せる（対象選定ではなく処理順序のみ。空集合は無効化）。
+/// `appendNewYears` を渡すと、新しい有報(120) だけが増えた企業（`isNewAnnualOnlyCandidate`）は
+/// 格納行に新しい年度だけを足す。足せなければ `compute` で全組立する。`nil` は従来どおり全組立。
 func runFinancialsIngest(
     db: Database, years: Int, limit: Int?, listedCodes: Set<String>? = nil,
     explicitCodes: Set<String>? = nil, priorityCodes: Set<String> = [],
     forceCodes: Set<String> = [], logger: Logger? = nil,
+    appendNewYears: FinancialsNewYearsComputer? = nil,
     compute: FinancialsComputer
 ) async throws -> FinancialsIngestSummary {
-    let (allCodes, highWaterMap, newestAnnualMap) = try await distinctCompanyCodesWithHighWater(
-        db: db, docTypes: Api.financialsFreshnessDocTypes, logger: logger)
+    let (allCodes, highWaterMap, newestAnnualMap, amendmentHighWaterMap) =
+        try await distinctCompanyCodesWithHighWater(
+            db: db, docTypes: Api.financialsFreshnessDocTypes, logger: logger)
     let listedFiltered = listedCodes.map { listed in allCodes.filter { listed.contains($0) } } ?? allCodes
     let codes = explicitCodes.map { explicit in listedFiltered.filter { explicit.contains($0) } } ?? listedFiltered
 
@@ -59,6 +91,8 @@ func runFinancialsIngest(
     var staleVersion: [(code: String, highWater: String?)] = []
     var staleYears: [(code: String, highWater: String?)] = []
     var staleHighWater: [(code: String, highWater: String?)] = []
+    /// staleHighWater のうち、新しい年度だけを足せば済みそうな企業。
+    var newYearCodes = Set<String>()
 
     let classifyRows = try await withDbRetry(
         logger: logger, context: "財務取り込み 分類", onRetry: { unhealthyRetries += 1 }
@@ -79,6 +113,16 @@ func runFinancialsIngest(
         }
         if row.highWater != highWater {
             staleHighWater.append((code, highWater))
+            if appendNewYears != nil,
+                isNewAnnualOnlyCandidate(
+                    storedHighWater: row.highWater, currentHighWater: highWater,
+                    amendmentHighWater: amendmentHighWaterMap[code],
+                    storedRequestedYears: row.requestedYears, years: years,
+                    storedCacheVersion: row.cacheVersion,
+                    storedAssemblyFingerprint: row.assemblyFingerprint)
+            {
+                newYearCodes.insert(code)
+            }
         } else if row.requestedYears < years {
             staleYears.append((code, highWater))
         } else if row.cacheVersion != companyFinancialsCacheVersion
@@ -99,6 +143,13 @@ func runFinancialsIngest(
     // 計算（XBRL 取得・LLM）は DB を触らずに進める。縮小ガード用の既存行の読み取りと書き込みは
     // DeferredWriteBuffer に積み、まとめて流す（Neon の compute を起こし続けない）。
     let tally = FinancialsIngestTally()
+    var appendedNewYears = 0
+    // 差分組立の候補は格納行（応答と llm_audit）が要る。1 社ずつ読むと Neon を起こし続けるので、
+    // 処理順で先の候補をまとめて読む。
+    var storedForNewYears: [String: StoredFinancialsForNewYears] = [:]
+    var prefetchedNewYearCodes = Set<String>()
+    let newYearCodesInOrder = candidates.map(\.code).filter { newYearCodes.contains($0) }
+    var newYearCursor = 0
     try await DeferredWriteBuffer.run(db: db, label: "財務取り込み", logger: logger) { buffer in
         for cand in candidates {
             let code = cand.code
@@ -111,13 +162,61 @@ func runFinancialsIngest(
             }
             if let lim = limit, attempted >= lim { break }
             attempted += 1
-            let computed = await compute(code)
+            var computed: FinancialsComputeResult?
+            if let appendNewYears, newYearCodes.contains(code) {
+                if !prefetchedNewYearCodes.contains(code) {
+                    while newYearCursor < newYearCodesInOrder.count,
+                        newYearCodesInOrder[newYearCursor] != code
+                    {
+                        newYearCursor += 1
+                    }
+                    let chunk = Array(
+                        newYearCodesInOrder[newYearCursor..<min(
+                            newYearCursor + newYearsPrefetchChunk, newYearCodesInOrder.count)])
+                    newYearCursor += chunk.count
+                    prefetchedNewYearCodes.formUnion(chunk)
+                    if !chunk.isEmpty {
+                        let rows = try await withDbRetry(
+                            logger: logger, context: "財務取り込み 差分用の格納行",
+                            onRetry: { unhealthyRetries += 1 }
+                        ) {
+                            try await CompanyFinancials.query(on: db).filter(\.$id ~~ chunk).all()
+                        }
+                        for row in rows {
+                            guard let id = row.id else { continue }
+                            storedForNewYears[id] = StoredFinancialsForNewYears(
+                                response: row.response, llmAudit: row.llmAudit)
+                        }
+                    }
+                }
+                if let stored = storedForNewYears.removeValue(forKey: code) {
+                    switch await appendNewYears(code, stored.response, stored.llmAudit) {
+                    case .appended(let response):
+                        computed = .success(response)
+                        appendedNewYears += 1
+                    case .needsFullRebuild(let reason):
+                        logger?.info(
+                            "財務取り込み 新年度だけの組立をやめて全組立: code=\(code) reason=\(reason)",
+                            metadata: [
+                                "event": "financials_new_years_fallback", "code": .string(code),
+                                "reason": .string(reason),
+                            ])
+                    }
+                }
+            }
+            let result: FinancialsComputeResult
+            if let computed {
+                result = computed
+            } else {
+                result = await compute(code)
+            }
             let newestAnnual = newestAnnualMap[code]
-            switch computed {
+            switch result {
             case .success(let computedResponse):
                 try await buffer.add(context: "code=\(code)") { db in
                     let existing = try await CompanyFinancials.find(code, on: db)
-                    // 通期の組み直しでは上期の書類を読まない。格納行の上期（financials-h1 が足した分）を引き継ぐ。
+                    // 通期の組み立て（全組立・新年度だけの差分とも）では上期の書類を読まない。
+                    // 格納行の上期（financials-h1 が足した分）を引き継ぐ。
                     var response = computedResponse
                     response.carryOverFirstHalf(from: existing?.response)
                     // 計算結果の最新 fy_end が格納済み行や DB の最新有報より古い（＝ローカル EDINET 年次インデックスが
@@ -163,9 +262,23 @@ func runFinancialsIngest(
         }
     }
 
+    if appendedNewYears > 0 {
+        logger?.info(
+            "財務取り込み 新年度だけを足した企業: \(appendedNewYears)",
+            metadata: ["event": "financials_new_years_appended", "count": "\(appendedNewYears)"])
+    }
     return FinancialsIngestSummary(
         attempted: attempted, stored: tally.stored, failed: failed, refused: tally.refusedCount,
-        notApplicable: tally.notApplicable, skipped: skipped)
+        notApplicable: tally.notApplicable, skipped: skipped, appendedNewYears: appendedNewYears)
+}
+
+/// 差分組立の候補を一度に読む件数。
+let newYearsPrefetchChunk = 50
+
+/// 差分組立に渡す格納行。
+struct StoredFinancialsForNewYears {
+    let response: FinancialsResponse
+    let llmAudit: FinancialsLlmAuditPayload?
 }
 
 /// バッファ flush 内（@Sendable）で更新する件数。flush は 1 本の async ループから逐次実行される。
@@ -270,9 +383,13 @@ func financialsStoreRefusal(
 /// （辞書順）を構築する。信託受益証券等の 120 では通期再計算を起こさない。
 /// 該当種別の書類が無い社は high-water map に現れない（nil 扱い）。
 /// `newestAnnual` は code ごとの最新有報（会社開示府令の 120 で period_end 最大。縮小ガード用）。
+/// `amendmentHighWater` は code ごとの会社開示府令の訂正有報(130) の max(submitDateTime)（差分組立の判定用）。
 func distinctCompanyCodesWithHighWater(
     db: Database, docTypes: Set<String>, logger: Logger? = nil
-) async throws -> (codes: [String], highWater: [String: String], newestAnnual: [String: NewestAnnualFiling]) {
+) async throws -> (
+    codes: [String], highWater: [String: String], newestAnnual: [String: NewestAnnualFiling],
+    amendmentHighWater: [String: String]
+) {
     let listedSecByEdinet = await listedSecCodeByEdinetCode()
     let issuers = try await withDbRetry(logger: logger, context: "全書類一覧") {
         try await issuerHighWaterRows(db: db, docTypes: docTypes)
@@ -281,6 +398,7 @@ func distinctCompanyCodesWithHighWater(
     var codes: [String] = []
     var highWater: [String: String] = [:]
     var newestAnnual: [String: NewestAnnualFiling] = [:]
+    var amendmentHighWater: [String: String] = [:]
     for issuer in issuers {
         guard let code = listedIssuerCode(
             secCode: issuer.secCode, edinetCode: issuer.edinetCode,
@@ -290,13 +408,16 @@ func distinctCompanyCodesWithHighWater(
         if let water = issuer.highWater, water > (highWater[code] ?? "") {
             highWater[code] = water
         }
+        if let water = issuer.amendmentHighWater, water > (amendmentHighWater[code] ?? "") {
+            amendmentHighWater[code] = water
+        }
         if let packed = issuer.newestAnnual, let sep = packed.firstIndex(of: "|") {
             let filing = NewestAnnualFiling(
                 periodEnd: String(packed[..<sep]), docID: String(packed[packed.index(after: sep)...]))
             if filing.periodEnd > (newestAnnual[code]?.periodEnd ?? "") { newestAnnual[code] = filing }
         }
     }
-    return (codes, highWater, newestAnnual)
+    return (codes, highWater, newestAnnual, amendmentHighWater)
 }
 
 /// 計算済みサマリを company_financials へ書き込む（既存行があれば更新、無ければ作成）。

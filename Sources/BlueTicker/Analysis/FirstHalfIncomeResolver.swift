@@ -231,10 +231,13 @@ extension FinancialsResponse {
         years[index].h1DocId = target.filing.docID
     }
 
-    /// 通期を組み立て直した行へ、格納行の上期を引き継ぐ（通期の再計算では上期の書類を読まない）。
-    /// 同じ fy_end の年度の `h1_*` と、なお最新の通期より後の年度の `latest_h1` だけを残す。
-    /// 通期になった年度の上期は次の financials-h1 取り込みが付け直す。
+    /// 通期を組み立てた行（全組立・新しい有報の年度だけを足す差分とも）へ、格納行の上期を引き継ぐ
+    /// （通期の組み立てでは上期の書類を読まない）。同じ fy_end の年度の `h1_*` を残し、`latest_h1` は
+    /// なお最新の通期より後なら残す。`latest_h1` の年度が通期になったら、その年度の上期へ移す。
     public mutating func carryOverFirstHalf(from stored: FinancialsResponse?) {
+        let newest = newestFiscalYearEnd?.fyEnd ?? ""
+        // 差分組立は格納行を土台にするので、通期になった年度の latest_h1 が残っていれば外す。
+        if let own = latestFirstHalf, own.fyEnd <= newest { latestFirstHalf = nil }
         guard let stored else { return }
         var storedByFyEnd: [String: FinancialsYear] = [:]
         for year in stored.years {
@@ -248,8 +251,15 @@ extension FinancialsResponse {
             years[index].h1NetProfit = old.h1NetProfit
             years[index].h1DocId = old.h1DocId
         }
-        if let latest = stored.latestFirstHalf, latest.fyEnd > (newestFiscalYearEnd?.fyEnd ?? "") {
+        guard let latest = stored.latestFirstHalf else { return }
+        if latest.fyEnd > newest {
             latestFirstHalf = latest
+        } else if let index = years.firstIndex(where: { ($0.fyEnd ?? "").hasPrefix(latest.fyEnd) }),
+            years[index].h1DocId == nil
+        {
+            years[index].h1Sales = firstHalfSales(latest.sales, fullYearSales: years[index].sales)
+            years[index].h1NetProfit = latest.netProfit
+            years[index].h1DocId = latest.docID
         }
     }
 

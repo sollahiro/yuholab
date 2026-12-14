@@ -1,6 +1,6 @@
-// segment-v3 スナップショット組立。売上・利益・CE・NAA を member 和集合の
-// 1 行骨格に載せ、設備投資概要は別ブロック、連結は無 dimension タグ。
-// セグメント資産と持分法投資残高は 2026-12 に廃止した（外部売上・利益・設備投資の 3 本に絞る）。
+// segment-v3 スナップショット組立。売上・利益を member 和集合の 1 行骨格に載せ、連結は無 dimension タグ。
+// セグメント資産と持分法投資残高は 2026-12 に廃止した。セグメント別の設備投資（CE・NAA・設備投資等の概要）も
+// 2026-12-13 に廃止した（設備投資は financials の CF 本表の値だけにする）。
 // 丸め幅の差額は差額行に出さず rounding_gaps に生値だけ残す。値自体は丸めない。
 
 import Foundation
@@ -10,10 +10,6 @@ enum SegmentV3 {
 
     static func assemble(
         segment: BreakdownSnapshotPayload,
-        capitalExpenditures: BreakdownSnapshot?,
-        noncurrentAssetAdditions: BreakdownSnapshot?,
-        overview: BreakdownSnapshot?,
-        overviewTotal: BreakdownMetricCellPayload?,
         external: BreakdownSnapshot?,
         externalSalesBasis: String? = nil,
         priorYearExternal: BreakdownSnapshot? = nil,
@@ -107,69 +103,22 @@ enum SegmentV3 {
             }
         }
 
-        mergeMetric(
-            capitalExpenditures, into: &rows, index: &index, edinetCode: edinetCode,
-            memberPrefixes: memberPrefixes, labelsByTag: labelsByTag, llmSkeleton: llmSkeleton
-        ) { row, amount, basis, source, decimals in
-            row.capitalExpenditures = cell(
-                value: amount, basis: basis, source: source, decimals: decimals)
-        }
-        mergeMetric(
-            noncurrentAssetAdditions, into: &rows, index: &index, edinetCode: edinetCode,
-            memberPrefixes: memberPrefixes, labelsByTag: labelsByTag, llmSkeleton: llmSkeleton
-        ) { row, amount, basis, source, decimals in
-            row.noncurrentAssetAdditions = cell(
-                value: amount, basis: basis, source: source, decimals: decimals)
-        }
-        if capitalExpenditures == nil, let overview {
-            let operatingOverview = overview.rows.filter { $0.rowKind == "segment" }
-            if !operatingOverview.isEmpty {
-                mergeMetric(
-                    overview, into: &rows, index: &index, edinetCode: edinetCode,
-                    memberPrefixes: memberPrefixes, labelsByTag: labelsByTag,
-                    skipCorporateShared: true, createMissingRows: false, llmSkeleton: llmSkeleton
-                ) { row, amount, basis, source, decimals in
-                    if row.capitalExpenditures == nil {
-                        row.capitalExpenditures = cell(
-                            value: amount, basis: basis, source: source, decimals: decimals)
-                    }
-                }
-            }
-        }
-
         demoteAggregateParents(&rows, fallbackTotal: segment.denominator)
 
         applyExplicitZeros(&rows)
         let differenced = addDifferenceRows(
             rows, edinetCode: edinetCode,
-            metrics: differenceMetrics(
-                capitalExpenditures: capitalExpenditures,
-                noncurrentAssetAdditions: noncurrentAssetAdditions,
-                external: externalSource, segment: segment))
+            metrics: differenceMetrics(external: externalSource, segment: segment))
         rows = differenced.rows
 
-        let assignment = SegmentOverviewAssign.assign(
-            overview: overview, overviewTotal: overviewTotal, segmentRows: rows,
-            edinetCode: edinetCode)
-
         var warnings = segment.warnings
-        for snapshot in [capitalExpenditures, noncurrentAssetAdditions, overview, external]
-            .compactMap({ $0 })
-        {
-            for warning in snapshot.warnings where !warnings.contains(warning) {
-                warnings.append(warning)
-            }
-        }
-        for warning in assignment.warnings where !warnings.contains(warning) {
+        for warning in external?.warnings ?? [] where !warnings.contains(warning) {
             warnings.append(warning)
         }
         if !differenced.beyondTolerance.isEmpty, !warnings.contains(warningDifference) {
             warnings.append(warningDifference)
         }
         let needsReview = segment.needsReview
-            || [capitalExpenditures, noncurrentAssetAdditions, overview]
-                .compactMap { $0 }.contains { requiresReview($0) }
-            || assignment.needsReview
 
         var out = segment
         out.rows = rows
@@ -179,28 +128,7 @@ enum SegmentV3 {
         out.flowMetric = nil
         out.salesBasis = salesBasis
         out.roundingGaps = differenced.roundingGaps.isEmpty ? nil : differenced.roundingGaps
-        out.capitalExpendituresTotals = totals(capitalExpenditures)
-        out.noncurrentAssetAdditionsTotals = totals(noncurrentAssetAdditions)
-        out.overview = SegmentOverviewPayload(
-            total: assignment.total, categories: assignment.categories)
-        out.capitalExpendituresOverview = nil
         return out
-    }
-
-    /// 設備投資の内訳合計が連結総額・表の小計とずれているだけの警告は注記に留め、要確認にしない。
-    /// 値は開示どおりで、ずれは「その他」「新設分」など内訳に載らない支出で起きるため。
-    static func isInformationalCapexWarning(_ warning: String) -> Bool {
-        warning.hasSuffix("_segment_sum_far_from_total")
-            || warning == "capital_expenditures_overview_subtotal_differs_from_segment_sum"
-    }
-
-    /// スナップショットの `needsReview` のうち、注記扱いの警告だけが理由のものを除く。
-    static func requiresReview(_ snapshot: BreakdownSnapshot) -> Bool {
-        guard snapshot.needsReview else { return false }
-        if !snapshot.warnings.isEmpty, snapshot.warnings.allSatisfy(isInformationalCapexWarning) {
-            return false
-        }
-        return true
     }
 
     /// 表由来（LLM）の骨格に XBRL の member が足されたあと、子の合計に一致する親・合計の行
@@ -245,16 +173,6 @@ enum SegmentV3 {
             let segments = rows.filter { $0.rowKind == "segment" }.count
             return segments >= 2 ? segmentStructureMultiple : nil
         }
-    }
-
-    /// 設備投資等の概要の出どころ。HTML 表にカテゴリ行があるときだけ HTML、無ければタグ付き fact。
-    /// HTML が総額 1 行だけのとき（5283 / 4680 / 3199）に fact のカテゴリ行を捨てない。
-    static func pickOverview(html: BreakdownSnapshot?, facts: BreakdownSnapshot?) -> BreakdownSnapshot? {
-        func hasCategories(_ snapshot: BreakdownSnapshot?) -> Bool {
-            snapshot?.rows.contains { $0.rowKind == "segment" || $0.rowKind == "reconciling" } ?? false
-        }
-        if hasCategories(html) { return html }
-        return facts ?? html
     }
 
     static func salesBasis(of segment: BreakdownSnapshotPayload, external: BreakdownSnapshot?)
@@ -312,14 +230,6 @@ enum SegmentV3 {
         BreakdownMetricCellPayload(value: value, basis: basis, source: source, decimals: decimals)
     }
 
-    private static func totals(_ snapshot: BreakdownSnapshot?) -> CapexMetricTotalsPayload? {
-        guard let snapshot, snapshot.denominator != 0 else { return nil }
-        let decimals = snapshot.rows.first { $0.labelRaw == Xbrl.entityTotalMemberName }?.decimals
-        return CapexMetricTotalsPayload(
-            denominator: snapshot.denominator, denominatorTag: snapshot.denominatorTag,
-            decimals: decimals)
-    }
-
     private static func mergeMetric(
         _ snapshot: BreakdownSnapshot?,
         into rows: inout [BreakdownRowPayload],
@@ -327,17 +237,12 @@ enum SegmentV3 {
         edinetCode: String,
         memberPrefixes: [String: String],
         labelsByTag: [String: String],
-        skipCorporateShared: Bool = false,
         createMissingRows: Bool = true,
         llmSkeleton: Bool = false,
         write: (inout BreakdownRowPayload, Double, String, String, Int?) -> Void
     ) {
         guard let snapshot else { return }
         for source in snapshot.rows {
-            if skipCorporateShared, source.labelRaw == "CorporateSharedMember" { continue }
-            if skipCorporateShared, SegmentLabelMatch.isOverviewCorporateShared(source.label ?? "") {
-                continue
-            }
             let kind = SegmentMemberKind.classify(
                 localName: source.labelRaw, label: source.label ?? labelsByTag[source.labelRaw])
             let label = source.label ?? labelsByTag[source.labelRaw] ?? source.labelRaw
@@ -365,8 +270,7 @@ enum SegmentV3 {
             } else if !createMissingRows || (llmSkeleton && kind == .segment)
                 || (llmSkeleton && Self.isExtensionSegmentNamedMember(source.labelRaw, kind: kind))
             {
-                // 概要のカテゴリは報告セグメントとは限らない（「新設によるもの」、概要だけの member）。
-                // 既にある行にだけセルを載せ、行は増やさない。載らなかった分は overview.categories に残る。
+                // 既にある行にだけセルを載せ、行は増やさない。
                 continue
             } else {
                 let prefix = memberPrefixes[source.labelRaw]
@@ -402,12 +306,6 @@ enum SegmentV3 {
             if let sales = rows[index].externalSales, sales.value == 0 {
                 rows[index].externalSales?.basis = breakdownMetricCellBasisExplicitZero
             }
-            if let ce = rows[index].capitalExpenditures, ce.value == 0 {
-                rows[index].capitalExpenditures?.basis = breakdownMetricCellBasisExplicitZero
-            }
-            if let naa = rows[index].noncurrentAssetAdditions, naa.value == 0 {
-                rows[index].noncurrentAssetAdditions?.basis = breakdownMetricCellBasisExplicitZero
-            }
         }
     }
 
@@ -428,9 +326,7 @@ enum SegmentV3 {
     }
 
     private static func differenceMetrics(
-        capitalExpenditures: BreakdownSnapshot?,
-        noncurrentAssetAdditions: BreakdownSnapshot?, external: BreakdownSnapshot?,
-        segment: BreakdownSnapshotPayload
+        external: BreakdownSnapshot?, segment: BreakdownSnapshotPayload
     ) -> [DifferenceSpec] {
         [
             DifferenceSpec(
@@ -446,25 +342,6 @@ enum SegmentV3 {
                         ? entityAmount(segment.rows) ?? nonzero(segment.denominator) : nil),
                 consolidatedDecimals: entityDecimals(external?.rows ?? []),
                 source: external?.denominatorTag ?? segment.denominatorTag),
-            DifferenceSpec(
-                key: segmentCellCapitalExpenditures,
-                read: { $0.capitalExpenditures?.value },
-                decimals: { $0.capitalExpenditures?.decimals },
-                write: { $0.capitalExpenditures = $1 },
-                consolidated: entityAmount(capitalExpenditures?.rows.map(payloadRow) ?? [])
-                    ?? nonzero(capitalExpenditures?.denominator),
-                consolidatedDecimals: entityDecimals(capitalExpenditures?.rows ?? []),
-                source: capitalExpenditures?.denominatorTag ?? segmentCellCapitalExpenditures),
-            DifferenceSpec(
-                key: segmentCellNoncurrentAssetAdditions,
-                read: { $0.noncurrentAssetAdditions?.value },
-                decimals: { $0.noncurrentAssetAdditions?.decimals },
-                write: { $0.noncurrentAssetAdditions = $1 },
-                consolidated: entityAmount(noncurrentAssetAdditions?.rows.map(payloadRow) ?? [])
-                    ?? nonzero(noncurrentAssetAdditions?.denominator),
-                consolidatedDecimals: entityDecimals(noncurrentAssetAdditions?.rows ?? []),
-                source: noncurrentAssetAdditions?.denominatorTag
-                    ?? segmentCellNoncurrentAssetAdditions),
             DifferenceSpec(
                 key: segmentWaterfallMetricProfit,
                 read: { $0.profitCell?.value ?? $0.profit },

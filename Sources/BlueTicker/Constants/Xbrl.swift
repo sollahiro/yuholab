@@ -1028,26 +1028,6 @@ enum Xbrl {
         "AmortizationOfGoodwillIFRS",
     ]
 
-    static let segmentCapitalExpenditureTags: [String] = [
-        "CapitalExpendituresIFRS",
-        "CapitalExpenditures",
-    ]
-
-    static let segmentNoncurrentAssetAdditionTags: [String] = [
-        "IncreaseInPropertyPlantAndEquipmentAndIntangibleAssets",
-        // J-GAAP 銀行の「固定資産の増加額」（実データ: 三菱UFJ S100W4FB）。
-        "AdditionsOfFixedAssets",
-        "AdditionsToNoncurrentAssetsIFRS",
-        "AdditionsToNonCurrentAssetsIFRS",
-        "AdditionsToNonCurrentAssets",
-    ]
-
-    // MARK: - 設備投資タグ
-
-    static let capexOverviewTags: [String] = [
-        "CapitalExpendituresOverviewOfCapitalExpendituresEtc",
-    ]
-
     // MARK: - 現金タグ
 
     static let cashEquivalentsTags: [String] = [

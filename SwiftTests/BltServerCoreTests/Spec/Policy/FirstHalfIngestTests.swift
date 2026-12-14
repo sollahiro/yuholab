@@ -62,6 +62,17 @@ private func makeResponse(code: String, years: [(fyEnd: String, sales: Double)])
         FinancialsResponse.self, from: JSONSerialization.data(withJSONObject: dict))
 }
 
+/// 通期の組み立ての呼び出し回数（@Sendable クロージャから数える）。
+private final class FirstHalfIngestCallCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _full = 0
+    private var _append = 0
+    var full: Int { lock.withLock { _full } }
+    var append: Int { lock.withLock { _append } }
+    func addFull() { lock.withLock { _full += 1 } }
+    func addAppend() { lock.withLock { _append += 1 } }
+}
+
 /// 読んだ書類を記録するフェイク。
 private final class FakeFirstHalfReader: @unchecked Sendable {
     private let lock = NSLock()
@@ -206,6 +217,52 @@ private let nissanValues: [String: FirstHalfIncomeReadResult] = [
             #expect(row.response.years[0].h1DocId == "H25")
             #expect(row.response.years[1].h1DocId == "Q24")
             #expect(row.response.latestFirstHalf?.docID == "H26")
+
+            let again = try await runFirstHalfIngest(db: app.db, limit: nil) { reader.read($0) }
+            #expect(again.attempted == 0)
+        }
+    }
+
+    /// 新しい有報で新しい年度だけを足す取り込みでも、格納行の上期は消えない。
+    /// latest_h1 の年度が通期になったら、その年度の上期へ移り、書類は読み直さない。
+    @Test func newYearOnlyAppendKeepsFirstHalf() async throws {
+        try await withMigratedApp { app in
+            try await seedNissanLikeDocuments(db: app.db)
+            try await seedFinancialsRow(db: app.db)
+            let reader = FakeFirstHalfReader(nissanValues)
+            _ = try await runFirstHalfIngest(db: app.db, limit: nil) { reader.read($0) }
+            try await seedDocument(
+                "A26", docTypeCode: "120", periodStart: "2025-04-01", periodEnd: "2026-03-31",
+                submit: "2026-06-23 15:00", db: app.db)
+
+            let calls = FirstHalfIngestCallCounter()
+            let summary = try await runFinancialsIngest(
+                db: app.db, years: 6, limit: nil,
+                appendNewYears: { code, stored, _ in
+                    calls.addAppend()
+                    // 差分組立は格納行を土台に新しい年度を前へ足す（上期も latest_h1 も持ったまま）。
+                    var response = stored
+                    guard let newYear = try? makeResponse(code: code, years: [("2026-03-31", 12_000)]).years.first
+                    else { return .needsFullRebuild(reason: "test") }
+                    response.years.insert(newYear, at: 0)
+                    return .appended(response)
+                }
+            ) { _ in
+                calls.addFull()
+                return .failed
+            }
+
+            #expect(calls.append == 1)
+            #expect(calls.full == 0)
+            #expect(summary.appendedNewYears == 1)
+            let row = try #require(try await CompanyFinancials.find("7201", on: app.db))
+            #expect(row.highWater == "2026-06-23 15:00")
+            #expect(row.response.years.map(\.h1DocId) == ["H26", "H25", "Q24"])
+            #expect(row.response.years[0].h1Sales == 5_578)
+            #expect(row.response.years[0].h1NetProfit == -2_219)
+            #expect(row.response.years[1].h1Sales == 5_982)
+            #expect(row.response.years[2].h1NetProfit == 286)
+            #expect(row.response.latestFirstHalf == nil)
 
             let again = try await runFirstHalfIngest(db: app.db, limit: nil) { reader.read($0) }
             #expect(again.attempted == 0)

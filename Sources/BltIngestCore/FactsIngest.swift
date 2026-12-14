@@ -188,7 +188,13 @@ public func runFactsIngestCommand(
                 explicitCodes: financialsExplicitCodes, priorityCodes: priority,
                 forceCodes: (docIDs == nil ? [] : (financialsExplicitCodes ?? [])).union(
                     overrideForce.codes),
-                logger: app.logger
+                logger: app.logger,
+                appendNewYears: { code, stored, storedAudit in
+                    // 新しい有報だけが増えた会社は、その年度だけ解いて格納行に足す（古い年度は解き直さない）。
+                    await context.appendNewFinancialsYears(
+                        code: code, years: financialsIngestYears, stored: stored,
+                        storedAudit: storedAudit)
+                }
             ) { code in
                 // capex は CF 本表の取得支出（`CapexDepreciationResolver`）。設備投資等の概要の総額
                 // （本文由来の格納値・手動 capex 上書き）は基準が違うので載せない。

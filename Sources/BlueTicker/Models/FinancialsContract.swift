@@ -46,6 +46,7 @@ public func isServableCompanyFinancialsCacheVersion(_ version: String) -> Bool {
 /// `company_financials` 組立が読む正本の現行 `cache_version` を固定順で連結した指紋。
 /// statement / notes / breakdown の抽出世代が変わったら `fin-vN` を上げなくても再組立する。
 /// IA 配線だけの変更では指紋も `fin-vN` も変えない。
+/// 設備投資等の概要の breakdown は 2026-12-13 に外した（capex は statement の CF 本表から取る）。
 ///
 /// 対象は Summary 水準値が実際に読む正本だけ（PPE / goodwill 明細、business / geography 軸は含めない）。
 public func financialsAssemblyFingerprint() -> String {
@@ -53,7 +54,6 @@ public func financialsAssemblyFingerprint() -> String {
         statementCacheVersion,
         perShareInformationNoteCacheVersion,
         issuedSharesAndCapitalNoteCacheVersion,
-        capitalExpendituresOverviewBreakdownCacheVersion,
         borrowingsScheduleNoteCacheVersion,
         leaseLiabilitiesNoteCacheVersion,
         employeesBreakdownCacheVersion,

@@ -218,15 +218,29 @@ import Testing
         #expect(same.years[1].h1NetProfit == 286)
         #expect(same.latestFirstHalf?.docID == "H26")
 
-        // 新しい有報で 2026-03 期が通期になった: latest_h1 は落とし、次の上期取り込みが年度へ付け直す。
+        // 新しい有報で 2026-03 期が通期になった: latest_h1 はその年度の上期へ移る（読み直さない）。
         var next = try response([
             ["fy_end": "2026-03-31", "sales": 12_000.0],
             ["fy_end": "2025-03-31", "sales": 12_633.0],
         ])
         next.carryOverFirstHalf(from: stored)
         #expect(next.latestFirstHalf == nil)
-        #expect(next.years[0].h1DocId == nil)
+        #expect(next.years[0].h1DocId == "H26")
+        #expect(next.years[0].h1Sales == 5_578)
+        #expect(next.years[0].h1NetProfit == -2_219)
         #expect(next.years[1].h1DocId == "H25")
+
+        // 差分組立は格納行を土台にするので latest_h1 を持ったまま来る。通期になった年度なら外して年度へ移す。
+        var appended = try response(
+            [
+                ["fy_end": "2026-03-31", "sales": 12_000.0],
+                ["fy_end": "2025-03-31", "sales": 12_633.0, "h1_sales": 5_982.0, "h1_net_profit": 19.0, "h1_doc_id": "H25"],
+            ],
+            latest: ["fy_end": "2026-03-31", "doc_id": "H26", "sales": 5_578.0, "net_profit": -2_219.0])
+        appended.carryOverFirstHalf(from: stored)
+        #expect(appended.latestFirstHalf == nil)
+        #expect(appended.years[0].h1DocId == "H26")
+        #expect(appended.years[1].h1DocId == "H25")
 
         var fresh = try response([["fy_end": "2025-03-31"]])
         fresh.carryOverFirstHalf(from: nil)
