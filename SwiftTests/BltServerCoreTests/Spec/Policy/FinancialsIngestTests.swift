@@ -1686,6 +1686,36 @@ private var previousFinancialsVersion: String {
         }
     }
 
+    /// 外した正本だけが違う指紋の行も項目だけ組み直し、指紋を現行にする（次の回で全組立しない）。
+    @Test func retiredSourceFingerprintRowIsPatchedAndBecomesCurrent() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "D2025", secCode: "72030", submitDateTime: "2025-06-20 09:00", periodEnd: "2025-03-31",
+                db: app.db)
+            try await seedPatchRow(
+                code: "7203", version: previousFinancialsVersion, highWater: "2025-06-20 09:00",
+                db: app.db)
+            let seeded = try #require(try await CompanyFinancials.find("7203", on: app.db))
+            var parts = financialsAssemblyFingerprint().split(separator: "|").map(String.init)
+            parts.insert("breakdown-capital-expenditures-overview-v3", at: 3)
+            seeded.assemblyFingerprint = parts.joined(separator: "|")
+            try await seeded.update(on: app.db)
+
+            let calls = PatchCalls()
+            let summary = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil, patchFields: fakePatch(calls)
+            ) { code in
+                calls.addFull()
+                return fakeSuccess(code: code, years: 5)
+            }
+
+            #expect(calls.full == 0)
+            #expect(summary.patchedFields == 1)
+            let row = try #require(try await CompanyFinancials.find("7203", on: app.db))
+            #expect(row.assemblyFingerprint == financialsAssemblyFingerprint())
+        }
+    }
+
     @Test func declinedPatchFallsBackToFullRebuild() async throws {
         try await withMigratedApp { app in
             try await seedDocument(
@@ -1973,6 +2003,15 @@ private var previousFinancialsVersion: String {
         #expect(check(now: "2026-06-19 15:00") == nil)
         #expect(check(requested: 5) == nil)
         #expect(check(fingerprint: "stale") == nil)
+        // 設備投資等の概要を正本から外す前の指紋は、capex を読み直す組み直しなら通す。
+        var parts = fp.split(separator: "|").map(String.init)
+        parts.insert("breakdown-capital-expenditures-overview-v3", at: 3)
+        let retired = parts.joined(separator: "|")
+        #expect(check(fingerprint: retired) == declared)
+        #expect(check(version: current, fingerprint: retired, fields: [.capex]) == [.capex])
+        #expect(check(version: current, fingerprint: retired, fields: [.depreciation]) == nil)
+        #expect(check(version: current, fingerprint: retired) == nil)
+        #expect(check(fingerprint: retired + "|unknown-v1") == nil)
         #expect(check(version: "fin-v1") == nil)
         #expect(check(version: "fin-v1", fields: Set(FinancialsPatchField.allCases)) == nil)
         if let declared {
