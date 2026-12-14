@@ -1,5 +1,6 @@
 import SwiftData
 import SwiftUI
+import UIKit
 
 /// 会社のストーリー。上に Overview を常に出し、下に分析カードを 1 枚ずつ出す。
 /// 左 1/3 をタップで前のカード、それ以外をタップで次のカード。触らなければ 45 秒で次のカードへ自動で送る
@@ -46,6 +47,8 @@ struct StoryViewer: View {
     @State private var tableContentHeight: CGFloat = 380
     /// 数値の表のシートの中の下の余白（ホームインジケータの分）。
     @State private var tableSheetBottomInset: CGFloat = 0
+    /// 後ろの画面を縮めているか。シートが下がり始めた時点で戻すため、`showsTable`（シートが消えきってから変わる）とは分けて持つ。
+    @State private var tableBackdropShrunk = false
     /// 下へのスワイプで閉じかけている最中か。始まったら、指を離すまで枠が指に付いてくる。
     @State private var dismissing = false
     /// 下へ一定以上下ろして、指を離す前に閉じ始めた。このあとの指の動きは無視する。
@@ -107,9 +110,9 @@ struct StoryViewer: View {
                 .transition(reduceMotion ? .opacity : .push(from: direction))
         }
         // 数値の表を出している間は、後ろの画面を少し奥へ小さくする。
-        .clipShape(RoundedRectangle(cornerRadius: showsTable ? Self.tableBackdropCornerRadius : 0, style: .continuous))
-        .scaleEffect(showsTable ? 1 - Self.tableBackdropShrink : 1, anchor: .center)
-        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.35, bounce: 0.1), value: showsTable)
+        .clipShape(RoundedRectangle(cornerRadius: tableBackdropShrunk ? Self.tableBackdropCornerRadius : 0, style: .continuous))
+        .scaleEffect(tableBackdropShrunk ? 1 - Self.tableBackdropShrink : 1, anchor: .center)
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.35, bounce: 0.1), value: tableBackdropShrunk)
         // 数値の表は OS のシート（高さは中身に合わせる）で下から出す。iOS 26 では画面の端から少し離れた角丸のガラスのカードになり、
         // 下端は画面の下端の近くまで下りる（株価アプリのニュースと同じ）。指に付く引き下げ・外のタップで隠す動きも OS に任せる。
         // 2026-12-15: 自前のカードを safe area やウィンドウの大きさから測って下げる形では、実機で下に隙間が残ったので替えた。
@@ -124,6 +127,11 @@ struct StoryViewer: View {
                 .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { tableSheetBottomInset = $0 }
                 .presentationDetents([.height(tableContentHeight + tableSheetBottomInset)])
                 .presentationDragIndicator(.visible)
+                // OS がシートを隠し終えて `isPresented` を戻すのは、シートが画面から消えきった後。
+                // それを待つと後ろの画面が戻るのが遅れるので、シートが下がり始めた時点で戻す。
+                .background(SheetDismissObserver(
+                    onWillDismiss: { interactive in tableSheetWillDismiss(interactive: interactive) },
+                    onInteractionEnded: { cancelled in tableSheetInteractionEnded(cancelled: cancelled) }))
         }
         // 見出しのアイコンの位置は、横スライドの前の座標で測る。
         .coordinateSpace(.named(Self.coordinateSpaceName))
@@ -142,6 +150,7 @@ struct StoryViewer: View {
         // カード・会社が変わったら、自動送りの時間を数え直す。
         .onChange(of: autoAdvanceKey(company: company, card: card), initial: true) {
             showsTable = false
+            tableBackdropShrunk = false
             tableToggledInDrag = false
             cardElapsed = 0
             cardRunningSince = autoAdvancePaused ? nil : .now
@@ -425,18 +434,37 @@ struct StoryViewer: View {
             guard !showsTable else { return }
             ListHaptics.numberTableShown()
             showsTable = true
+            tableBackdropShrunk = true
         } else {
             hideTable()
         }
     }
 
-    /// 数値の表を隠す。Haptic あり。
+    /// 数値の表を隠す。Haptic あり（シートが下がり始めた時点で鳴らし済みなら鳴らさない）。
     private func hideTable() {
         guard showsTable else { return }
-        ListHaptics.numberTableHidden()
+        if tableBackdropShrunk { ListHaptics.numberTableHidden() }
+        tableBackdropShrunk = false
         showsTable = false
         // シートが出た瞬間に指のスワイプが打ち切られて、終わりの知らせが来ないことがある。次のスワイプを受けられるよう戻す。
         tableToggledInDrag = false
+    }
+
+    /// シートが下がり始めた。外のタップなどで指を使わずに隠すときはそのまま戻し、指で引き下げているときも後ろの画面は先に戻す。
+    private func tableSheetWillDismiss(interactive: Bool) {
+        guard tableBackdropShrunk else { return }
+        tableBackdropShrunk = false
+        if !interactive { ListHaptics.numberTableHidden() }
+    }
+
+    /// 指を離した。引き下げをやめてシートが戻ったら、後ろの画面も縮め直す。隠しきるときは Haptic を鳴らす。
+    private func tableSheetInteractionEnded(cancelled: Bool) {
+        guard showsTable else { return }
+        if cancelled {
+            tableBackdropShrunk = true
+        } else {
+            ListHaptics.numberTableHidden()
+        }
     }
 
     // MARK: - 操作
@@ -812,5 +840,46 @@ private struct StoryProgressCapsule: View {
                 }
             }
             .frame(height: 3)
+    }
+}
+
+
+/// シートの中に置き、シートが下がり始めたこと（`viewWillDisappear`）と、指での引き下げの終わり（やめたか・隠しきるか）を知らせる。
+/// SwiftUI の `isPresented` が戻るのはシートが消えきった後なので、それより早く後ろの画面を戻すのに使う。
+private struct SheetDismissObserver: UIViewControllerRepresentable {
+    var onWillDismiss: (_ interactive: Bool) -> Void
+    var onInteractionEnded: (_ cancelled: Bool) -> Void
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.onWillDismiss = onWillDismiss
+        controller.onInteractionEnded = onInteractionEnded
+    }
+
+    final class Controller: UIViewController {
+        var onWillDismiss: (Bool) -> Void = { _ in }
+        var onInteractionEnded: (Bool) -> Void = { _ in }
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            guard let coordinator = transitionCoordinator else {
+                onWillDismiss(false)
+                return
+            }
+            let interactive = coordinator.isInteractive
+            onWillDismiss(interactive)
+            if interactive {
+                coordinator.notifyWhenInteractionChanges { [weak self] context in
+                    self?.onInteractionEnded(context.isCancelled)
+                }
+            }
+        }
     }
 }
