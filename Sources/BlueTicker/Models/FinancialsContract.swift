@@ -106,7 +106,7 @@ public func isCurrentFinancialsAssemblyFingerprint(_ stored: String?) -> Bool {
 // | interest_bearing_debt | breakdown `interest_bearing_debt` 軸の合計（decider 無し。銀行は bank components 行）。軸が needs_review / not_found / 解決不能なら既存 IBDExtractor.extractCanonical 値をそのまま使い、内部 method `legacy_ibd_extractor_fallback` と warnings に理由を残す（公開フィールドは増やさない。null へ退行させない）。無借金の 0 は旧 Extractor の zero_debt のまま | BreakdownFinancialsResolver.financialsCanonicalInterestBearingDebt | done |
 // | interest_expense | statement PL 行（US-GAAP は △ を絶対値）。無ければ IFRS notes の支払利息タグ / TextBlock（PL の FinanceCostsIFRS は使わない） | StatementFinancialsResolver / StatementNotesResolver.financialsCanonicalInterestExpense | done |
 // | buyback, cf_treasury_stock | statement SS/CF 行（US-GAAP は HTML の取得行。△ はキャッシュアウト正） | StatementFinancialsResolver | done |
-// | h1_sales, h1_net_profit, h1_doc_id, 封筒 latest_h1 | 例外: 半期報告書(160)・第2四半期報告書(140) の当期累計タグ（業績カード専用。statement 正本は通らない。通期の組立では読まず、`financials-h1` 取り込みが書類ごとに格納行へ足す。通期の組み直しは格納行から引き継ぐ。`docs/financials-summary-separation.md`「上期（H1）」） | FirstHalfIncomeResolver / firstHalfTargets / FinancialsResponse.applyFirstHalf・carryOverFirstHalf | extractor |
+// | h1_sales, h1_operating_profit, h1_net_profit, h1_doc_id, 封筒 latest_h1 | 例外: 半期報告書(160)・第2四半期報告書(140) の当期累計タグ（業績カード専用。statement 正本は通らない。通期の組立では読まず、`financials-h1` 取り込みが書類ごとに格納行へ足す。通期の組み直しは格納行から引き継ぐ。`docs/financials-summary-separation.md`「上期（H1）」。上期の営業利益は通期の営業利益が「営業利益」の年度だけ（業務純益・経常利益・事業利益の年度は null）） | FirstHalfIncomeResolver / firstHalfTargets / FinancialsResponse.applyFirstHalf・carryOverFirstHalf | extractor |
 // | gross_profit_margin, operating_margin, nopat, nopat_margin | 派生（入力フィールドの組立後に再計算）。営業利益より前（営業費用内）に金融費用がある会社（リース・信販・消費者金融・オリックス型）は、nopat に金融費用を足し戻し、interest_expense もその金融費用にする（2026-11-08） | IndividualAnalyzer 内計算 / StatementFinancialsResolver.operatingFinanceCost | derived |
 // | roe, roic, net_cash, net_de, cfc, working_capital, dso/dio/dpo/ccc | 派生 | IndividualAnalyzer / Waterfall 投影 | derived |
 // | （金融業）net_cash, net_de, roic, nopat_margin, invested_capital_turnover | 銀行（IBD の `isBank` = `DepositsLiabilitiesBNK` または EDINET 提出者業種＝銀行業）と、証券・保険（EDINET 提出者業種。全会計基準。その他金融業は対象外。2026-11-08）は null。預金を IBD に含めないため有利子負債ベースの比率は意味を持たない（2026-10-12）。interest_bearing_debt は残す。Waterfall の net_cash_change / debt_change_impact も null。例外: 銀行（IBD の `isBank` または提出者業種＝銀行業）の `roic` は RORA = 親会社株主に帰属する当期純利益 ÷ 期末リスク・アセット（％。MD&A の連結自己資本比率の表から `BankRiskWeightedAssets`。連結なしは単体。検算に合わなければ null）。キーは増やさず、iOS は sector＝銀行業のとき「RORA」と表示する。証券・保険は null のまま（2026-12-06） | IndividualAnalyzer.applyInterestBearingDebtRatios / FinancialsYear.withholdsBankRatios | derived |
@@ -140,6 +140,7 @@ struct FinancialsYear: Codable, Sendable {
 
     // 同じ年度の上期（期首から6か月の累計）。下期 = 通期 − 上期。
     var h1Sales: Double?
+    var h1OperatingProfit: Double?
     var h1NetProfit: Double?
     var h1DocId: String?
 
@@ -228,6 +229,7 @@ struct FinancialsYear: Codable, Sendable {
         case netProfit = "net_profit"
         case effectiveTaxRate = "effective_tax_rate"
         case h1Sales = "h1_sales"
+        case h1OperatingProfit = "h1_operating_profit"
         case h1NetProfit = "h1_net_profit"
         case h1DocId = "h1_doc_id"
         case roe
@@ -311,6 +313,7 @@ struct FinancialsYear: Codable, Sendable {
             case .netProfit: try container.encode(netProfit, forKey: key)
             case .effectiveTaxRate: try container.encode(effectiveTaxRate, forKey: key)
             case .h1Sales: try container.encode(h1Sales, forKey: key)
+            case .h1OperatingProfit: try container.encode(h1OperatingProfit, forKey: key)
             case .h1NetProfit: try container.encode(h1NetProfit, forKey: key)
             case .h1DocId: try container.encode(h1DocId, forKey: key)
             case .roe: try container.encode(roe, forKey: key)
@@ -398,6 +401,7 @@ extension FinancialsYear {
         netProfit = raw.np
         effectiveTaxRate = calc.effectiveTaxRate
         h1Sales = raw.h1Sales
+        h1OperatingProfit = raw.h1OP
         h1NetProfit = raw.h1NP
         h1DocId = raw.h1DocID
 
@@ -484,6 +488,7 @@ extension FinancialsYear {
         raw.shOutFY = issuedShares
         raw.cashEq = cashEquivalents
         raw.h1Sales = h1Sales
+        raw.h1OP = h1OperatingProfit
         raw.h1NP = h1NetProfit
         raw.h1DocID = h1DocId
 
@@ -634,7 +639,7 @@ let financialsUnits: [String: AmountUnit.Code] = {
     var units: [String: AmountUnit.Code] = [:]
     let amounts = [
         "sales", "gross_profit", "sga", "operating_profit", "nopat", "net_profit",
-        "h1_sales", "h1_net_profit",
+        "h1_sales", "h1_operating_profit", "h1_net_profit",
         "interest_bearing_debt", "interest_expense", "total_assets", "current_assets",
         "non_current_assets", "ppe_total", "current_liabilities", "non_current_liabilities",
         "net_assets", "accounts_receivable", "inventory", "accounts_payable", "working_capital",
@@ -859,9 +864,11 @@ extension FinancialsResponse {
     }
 
     /// 封筒の `latest_h1`。金額は基本単位の整数（`years[]` と同じ変換）。無ければ NSNull。
-    /// 書類を読んだが売上高・純利益とも取れなかったとき（`doc_id` だけの記録）も NSNull。
+    /// 書類を読んだが売上高・営業利益・純利益とも取れなかったとき（`doc_id` だけの記録）も NSNull。
     private func latestFirstHalfPublicObject() -> Any {
-        guard let half = latestFirstHalf, half.sales != nil || half.netProfit != nil else {
+        guard let half = latestFirstHalf,
+            half.sales != nil || half.operatingProfit != nil || half.netProfit != nil
+        else {
             return NSNull()
         }
         func amount(_ value: Double?) -> Any {
@@ -871,6 +878,7 @@ extension FinancialsResponse {
             "fy_end": half.fyEnd,
             "doc_id": half.docID.map { $0 as Any } ?? NSNull(),
             "sales": amount(half.sales),
+            "operating_profit": amount(half.operatingProfit),
             "net_profit": amount(half.netProfit),
         ] as [String: Any]
     }

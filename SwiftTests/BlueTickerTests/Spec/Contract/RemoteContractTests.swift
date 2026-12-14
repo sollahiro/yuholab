@@ -13,7 +13,7 @@ import Testing
           "sales": null, "gross_profit": null, "gross_profit_margin": null, "sga": null,
           "operating_profit": null, "operating_margin": null, "nopat": null,
           "net_profit": null, "effective_tax_rate": null,
-          "h1_sales": null, "h1_net_profit": null, "h1_doc_id": null,
+          "h1_sales": null, "h1_operating_profit": null, "h1_net_profit": null, "h1_doc_id": null,
           "roe": null, "roic": null,
           "nopat_margin": null, "invested_capital_turnover": null,
           "interest_bearing_debt": null, "interest_expense": null,

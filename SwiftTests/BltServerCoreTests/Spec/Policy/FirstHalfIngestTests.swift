@@ -56,7 +56,9 @@ private func makeResponse(code: String, years: [(fyEnd: String, sales: Double)])
     let dict: [String: Any] = [
         "schema_version": 5, "code": code, "name": "テスト", "sector": "", "market": "",
         "currency": "JPY", "unit": "百万円",
-        "years": years.map { ["fy_end": $0.fyEnd, "sales": $0.sales, "net_profit": 100.0] },
+        "years": years.map {
+            ["fy_end": $0.fyEnd, "sales": $0.sales, "operating_profit": 500.0, "net_profit": 100.0]
+        },
     ]
     return try JSONDecoder().decode(
         FinancialsResponse.self, from: JSONSerialization.data(withJSONObject: dict))
@@ -121,8 +123,8 @@ private func seedFinancialsRow(db: Database) async throws {
 }
 
 private let nissanValues: [String: FirstHalfIncomeReadResult] = [
-    "H26": .values(sales: 5_578_000_000, netProfit: -2_219_000_000),
-    "H25": .values(sales: 5_982_000_000, netProfit: 19_000_000),
+    "H26": .values(sales: 5_578_000_000, operatingProfit: -27_700_000_000, netProfit: -2_219_000_000),
+    "H25": .values(sales: 5_982_000_000, operatingProfit: 32_900_000_000, netProfit: 19_000_000),
     "Q24": .values(sales: 6_177_000_000, netProfit: 286_000_000),
 ]
 
@@ -142,12 +144,15 @@ private let nissanValues: [String: FirstHalfIncomeReadResult] = [
             #expect(row.cacheVersion == companyFinancialsCacheVersion)
             #expect(row.response.years[0].h1Sales == 5_982)
             #expect(row.response.years[0].h1NetProfit == 19)
+            #expect(row.response.years[0].h1OperatingProfit == 32_900)
             #expect(row.response.years[0].h1DocId == "H25")
             #expect(row.response.years[0].sales == 12_633)
+            #expect(row.response.years[1].h1OperatingProfit == nil)
             #expect(row.response.years[1].h1DocId == "Q24")
             #expect(row.response.years[1].h1NetProfit == 286)
             #expect(row.response.latestFirstHalf?.docID == "H26")
             #expect(row.response.latestFirstHalf?.netProfit == -2_219)
+            #expect(row.response.latestFirstHalf?.operatingProfit == -27_700)
 
             // 2 回目は読み済みなので何も読まない。
             let second = try await runFirstHalfIngest(db: app.db, limit: nil) { reader.read($0) }

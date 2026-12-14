@@ -1,6 +1,6 @@
 // 上期（H1）取り込み（`blt-ingest ingest --stages financials-h1`）。
 // 半期報告書(160)・第2四半期報告書(140)を書類ごとに読み、company_financials の格納行へ
-// 年度の `h1_sales` / `h1_net_profit` / `h1_doc_id` と封筒の `latest_h1` を足す。
+// 年度の `h1_sales` / `h1_operating_profit` / `h1_net_profit` / `h1_doc_id` と封筒の `latest_h1` を足す。
 //
 // 通期の値・high_water・assembly_fingerprint・cache_version には触れない（通期は組み直さない）。
 // どの書類を読んだかは格納行の `h1_doc_id` / `latest_h1.doc_id` で持つので、新しい半期報告書が
@@ -210,11 +210,12 @@ func runFirstHalfIngest(
             }
             if let limit, attempted >= limit { break }
             attempted += 1
-            var readings: [(target: FirstHalfTarget, sales: Double?, netProfit: Double?)] = []
+            var readings:
+                [(target: FirstHalfTarget, sales: Double?, operatingProfit: Double?, netProfit: Double?)] = []
             for target in candidate.targets {
                 switch await read(target.filing) {
-                case .values(let sales, let netProfit):
-                    readings.append((target, sales, netProfit))
+                case .values(let sales, let operatingProfit, let netProfit):
+                    readings.append((target, sales, operatingProfit, netProfit))
                 case .failed:
                     logger?.warning(
                         "上期取り込み 書類を読めません: code=\(candidate.code) doc_id=\(target.filing.docID)")
@@ -232,7 +233,8 @@ func runFirstHalfIngest(
                 var response = row.response
                 for reading in applied {
                     response.applyFirstHalf(
-                        reading.target, sales: reading.sales, netProfit: reading.netProfit)
+                        reading.target, sales: reading.sales,
+                        operatingProfit: reading.operatingProfit, netProfit: reading.netProfit)
                 }
                 row.response = response
                 try await row.update(on: db)
