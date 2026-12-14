@@ -149,6 +149,15 @@ import Foundation
         #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 80)
     }
 
+    // ニデック（6594 S100Z5CA）: 有形固定資産以外の償却は「その他の償却費」の1行。
+    @Test func depreciationAddsOtherAmortizationToTangibleOnlyLine() {
+        let rows = [
+            line("DepreciationExpenseOpeCFIFRS", "有形固定資産減価償却費", 806, .operating, order: 1),
+            line("AmortizationOpeCFIFRS", "その他の償却費", 222, .operating, order: 2),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 1028)
+    }
+
     @Test func stripBracketedRemovesOnlyMatchingParts() {
         #expect(CapexDepreciationResolver.stripBracketed("減価償却費（リース車両除く）", when: { $0.contains("除") }) == "減価償却費")
         #expect(CapexDepreciationResolver.stripBracketed("減価償却費（リース車両）", when: { $0.contains("除") }) == "減価償却費（リース車両）")

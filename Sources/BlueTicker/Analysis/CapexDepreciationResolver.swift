@@ -141,10 +141,14 @@ enum CapexDepreciationResolver {
         _ rows: [StatementLineItem], mainIndex: Int, label: (StatementLineItem) -> String
     ) -> Double {
         var total = rows[mainIndex].value
+        // 本体が有形固定資産だけの行の会社は、残りを「その他の償却費」にまとめる（ニデック: 大部分が無形資産の償却）。
+        let tangibleOnly = label(rows[mainIndex]).hasPrefix("有形固定資産")
+            && !label(rows[mainIndex]).contains("無形")
         for (index, item) in rows.enumerated() where index != mainIndex {
             let text = label(item)
             let isAmortization = text.contains("減価償却")
                 || (text.contains("償却") && containsAny(text, extraAmortizationWords))
+                || (tangibleOnly && text == "その他の償却費")
             guard isAmortization, !containsAny(text, depreciationExcludedWords) else { continue }
             total += item.value
         }
