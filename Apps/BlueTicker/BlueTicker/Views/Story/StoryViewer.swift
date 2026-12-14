@@ -40,8 +40,14 @@ struct StoryViewer: View {
     @State private var scrollAtBottom = true
     /// 数値の表のカードを出しているか。カード・会社が変わると隠す。
     @State private var showsTable = false
-    /// 今のスワイプで数値の表を出した・隠した。指を離すまで、同じスワイプで閉じたり会社を送ったりしない。
+    /// 今のスワイプで数値の表を出した。指を離すまで、同じスワイプで閉じたり会社を送ったりしない。
     @State private var tableToggledInDrag = false
+    /// 数値の表を指で下げている最中か。表は指に付いて下がり、離した位置から隠すか元へ戻す。
+    @State private var tableDragging = false
+    /// 数値の表を下へずらしている量（指で下げている間と、隠すアニメーションの間）。
+    @State private var tableDragOffset: CGFloat = 0
+    /// 数値の表のカードの高さ（下へ隠しきる距離と、後ろの画面の縮み具合に使う）。
+    @State private var tableHeight: CGFloat = 0
     /// 下へのスワイプで閉じかけている最中か。始まったら、指を離すまで枠が指に付いてくる。
     @State private var dismissing = false
     /// 下へ一定以上下ろして、指を離す前に閉じ始めた。このあとの指の動きは無視する。
@@ -102,10 +108,21 @@ struct StoryViewer: View {
                 .id(company.code)
                 .transition(reduceMotion ? .opacity : .push(from: direction))
         }
-        // 数値の表は画面の下端まで覆うシートとして出す（カードの下の案内も隠す）。
+        // 数値の表を出している間は、後ろの画面を少し奥へ小さくし、暗くする（表を指で下げると戻っていく）。
+        .clipShape(RoundedRectangle(cornerRadius: Self.tableBackdropCornerRadius * tablePresentation, style: .continuous))
+        .scaleEffect(1 - Self.tableBackdropShrink * tablePresentation, anchor: .center)
+        .overlay {
+            Color.black
+                .opacity(Self.tableBackdropDim * tablePresentation)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+        }
+        // 数値の表は画面の端から少し離した角丸のカードとして、下から出す。
         .overlay(alignment: .bottom) {
             if showsTable, Self.hasNumberTable(card: card, data: data) {
                 StoryNumberTableCard(kind: card, data: data)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tableHeight = $0 }
+                    .offset(y: tableDragOffset)
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom))
             }
         }
@@ -126,6 +143,8 @@ struct StoryViewer: View {
         // カード・会社が変わったら、自動送りの時間を数え直す。
         .onChange(of: autoAdvanceKey(company: company, card: card), initial: true) {
             showsTable = false
+            tableDragging = false
+            tableDragOffset = 0
             cardElapsed = 0
             cardRunningSince = autoAdvancePaused ? nil : .now
         }
@@ -390,11 +409,54 @@ struct StoryViewer: View {
         return Self.hasNumberTable(card: effectiveCard(in: data.availableCards), data: data)
     }
 
+    /// 後ろの画面を縮める割合・角の丸み・暗さ（表を出しきったとき）。
+    private static let tableBackdropShrink: CGFloat = 0.06
+    private static let tableBackdropCornerRadius: CGFloat = 28
+    private static let tableBackdropDim: Double = 0.35
+
+    /// 数値の表の出具合（0 = 隠している、1 = 出しきっている）。指で下げている間は下げた分だけ減る。
+    private var tablePresentation: CGFloat {
+        guard showsTable else { return 0 }
+        guard tableHeight > 0 else { return 1 }
+        return max(0, 1 - tableDragOffset / tableHeight)
+    }
+
     private func setShowsTable(_ shows: Bool) {
-        guard showsTable != shows else { return }
-        if shows { ListHaptics.numberTableShown() }
-        withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .snappy(duration: 0.28)) {
-            showsTable = shows
+        if shows {
+            guard !showsTable else { return }
+            ListHaptics.numberTableShown()
+            tableDragOffset = 0
+            withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.35, bounce: 0.15)) {
+                showsTable = true
+            }
+        } else {
+            hideTable()
+        }
+    }
+
+    /// 数値の表を、今の位置（指で下げた位置）から下へ滑らせて隠す。Haptic あり。
+    private func hideTable() {
+        guard showsTable else { return }
+        ListHaptics.numberTableHidden()
+        tableDragging = false
+        guard !reduceMotion else {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                showsTable = false
+                tableDragOffset = 0
+            }
+            return
+        }
+        // 表は画面の外まで滑らせてから外す（外す瞬間に位置が跳ねないよう、外すときはアニメーションを付けない）。
+        let distance = max(tableHeight, 300) + 40
+        withAnimation(.smooth(duration: 0.26)) {
+            tableDragOffset = distance
+        } completion: {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                showsTable = false
+                tableDragOffset = 0
+            }
         }
     }
 
@@ -402,6 +464,11 @@ struct StoryViewer: View {
 
     private func tap(at location: CGPoint) {
         guard width > 0 else { return }
+        // 表を出している間、表の外をタップしたら表を隠す（カードは送らない）。
+        if showsTable {
+            hideTable()
+            return
+        }
         if location.x < width / 3 {
             previous()
         } else {
@@ -411,7 +478,7 @@ struct StoryViewer: View {
 
     /// 下へのスワイプで、指を離さなくても閉じ始める距離。
     private static let autoCloseDistance: CGFloat = 130
-    /// 上下のスワイプで、指を離さなくても数値の表を出す・隠す距離。
+    /// 上へのスワイプで、指を離さなくても数値の表を出す距離。下へのスワイプで、離したときに表を隠す距離。
     private static let tableToggleDistance: CGFloat = 60
 
     private var dragGesture: some Gesture {
@@ -422,12 +489,14 @@ struct StoryViewer: View {
                 let dx = value.translation.width
                 let dy = value.translation.height
                 let vertical = abs(dy) > abs(dx)
-                if !dismissing, vertical, showsTable, dy > 0 {
-                    // 表を出している間の下へのスワイプは、閉じずに表を隠す。
-                    if dy > Self.tableToggleDistance {
-                        tableToggledInDrag = true
-                        setShowsTable(false)
-                    }
+                if !dismissing, showsTable, tableDragging || (vertical && dy > 0) {
+                    // 表を出している間の下へのスワイプは、閉じずに表を指に付けて下げる。離した位置で隠すか戻すかを決める。
+                    tableDragging = true
+                    tableDragOffset = max(dy, 0)
+                    return
+                }
+                if showsTable, vertical {
+                    // 表を出している間の上へのスワイプは何もしない。
                     return
                 }
                 if !dismissing, vertical, !showsTable, dy < 0, scrollAtBottom, currentCardHasTable {
@@ -461,6 +530,16 @@ struct StoryViewer: View {
                 }
                 if tableToggledInDrag {
                     tableToggledInDrag = false
+                    return
+                }
+                if tableDragging {
+                    tableDragging = false
+                    let pulled = value.translation.height
+                    if pulled > Self.tableToggleDistance || value.predictedEndTranslation.height > 220 {
+                        hideTable()
+                    } else {
+                        withAnimation(.spring(duration: 0.3, bounce: 0.2)) { tableDragOffset = 0 }
+                    }
                     return
                 }
                 let dx = value.translation.width
@@ -687,11 +766,15 @@ private struct StoryFinancialContext {
     }
 }
 
-/// 上へのスワイプで下から出す、財務のカードの数値の表。画面の幅いっぱいで、下端まで覆う。下へのスワイプで隠す。
+/// 上へのスワイプで下から出す、財務のカードの数値の表。画面の端から少し離した、角の大きく丸いガラスのカード。
+/// 下へのスワイプで隠す。
 /// 表の上のタップはカード送りに渡さない（読んでいる途中でカードが変わらないように）。
 private struct StoryNumberTableCard: View {
     var kind: StoryCardKind
     var data: StoryCompanyData
+
+    /// 画面の角に沿うよう、大きく丸める。
+    static let cornerRadius: CGFloat = 38
 
     var body: some View {
         if let response = data.response {
@@ -704,18 +787,13 @@ private struct StoryNumberTableCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.top, 8)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
-            // 上の角だけ丸め、背景は画面の下端（ホームインジケータの下）まで伸ばす。
-            .background {
-                UnevenRoundedRectangle(
-                    topLeadingRadius: Theme.cardCornerRadius,
-                    topTrailingRadius: Theme.cardCornerRadius,
-                    style: .continuous)
-                    .fill(Theme.card)
-                    .shadow(color: .black.opacity(0.45), radius: 16, y: -2)
-                    .ignoresSafeArea(edges: .bottom)
-            }
+            .padding(.horizontal, 18)
+            // カードの下端は画面の下端の近くまで下ろすので、ホームインジケータの分だけ中身を上げる。
+            .padding(.bottom, 26)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+            .padding(.horizontal, 8)
+            .padding(.bottom, 8)
+            .ignoresSafeArea(edges: .bottom)
             .contentShape(Rectangle())
             .onTapGesture {}
             .accessibilityElement(children: .contain)

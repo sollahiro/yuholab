@@ -419,7 +419,7 @@ struct YearValueTable: View {
     var body: some View {
         if !rows.isEmpty, !shownYears.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 9) {
+                Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 10) {
                     GridRow {
                         Text("年度")
                             .gridColumnAlignment(.leading)
@@ -427,12 +427,12 @@ struct YearValueTable: View {
                             VStack(alignment: .trailing, spacing: 0) {
                                 Text(row.label)
                                 Text(row.unit.isEmpty ? " " : row.unit)
-                                    .font(.caption)
+                                    .font(.footnote)
                                     .foregroundStyle(Theme.idleTab)
                             }
                         }
                     }
-                    .font(.footnote)
+                    .font(.subheadline)
                     .foregroundStyle(Theme.textMuted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -453,7 +453,7 @@ struct YearValueTable: View {
                                 }
                             }
                         }
-                        .font(index == 0 ? .subheadline.monospacedDigit().bold() : .subheadline.monospacedDigit())
+                        .font(index == 0 ? .body.monospacedDigit().bold() : .body.monospacedDigit())
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                     }
@@ -470,7 +470,7 @@ struct YearValueTable: View {
     private func firstHalfMark(_ year: FinancialsYear) -> some View {
         if year.isFirstHalfOnly {
             Text("上期")
-                .font(.caption.weight(.regular))
+                .font(.footnote.weight(.regular))
                 .foregroundStyle(Theme.idleTab)
         }
     }
