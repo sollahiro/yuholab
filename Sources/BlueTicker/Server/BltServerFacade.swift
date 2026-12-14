@@ -318,7 +318,8 @@ public extension BltServerContext {
     func readFirstHalfIncome(docID: String, docTypeCode: String) async -> FirstHalfIncomeReadResult {
         guard let xbrlDir = await edinetClient.downloadDocument(docID) else { return .failed }
         let values = FirstHalfIncomeResolver.resolve(xbrlDir: xbrlDir, docTypeCode: docTypeCode)
-        return .values(sales: values.sales, netProfit: values.netProfit)
+        return .values(
+            sales: values.sales, operatingProfit: values.operatingProfit, netProfit: values.netProfit)
     }
 
     /// 上場ユニバース（東証上場）の 4 桁コード集合。有報セクション取り込みの対象選定に使う

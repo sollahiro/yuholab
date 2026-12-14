@@ -39,14 +39,15 @@ struct RawData: Codable {
     var cashEq: Double?
     /// 金額の通貨（ISO 4217）。nil は円（通貨を持つ前の格納行）。
     var currency: String?
-    /// 同じ年度の上期（期首から6か月の累計）の売上高・純利益（百万）と、その書類。
+    /// 同じ年度の上期（期首から6か月の累計）の売上高・営業利益・純利益（百万）と、その書類。
     /// 半期報告書(160)、2024-04 開始より前の年度は第2四半期報告書(140)。通期と同じ 12 か月の年度だけ。
     var h1Sales: Double?
+    var h1OP: Double?
     var h1NP: Double?
     var h1DocID: String?
 
     enum CodingKeys: String, CodingKey {
-        case h1Sales = "H1Sales"; case h1NP = "H1NP"; case h1DocID = "H1DocID"
+        case h1Sales = "H1Sales"; case h1OP = "H1OP"; case h1NP = "H1NP"; case h1DocID = "H1DocID"
         case curPerType = "CurPerType"; case curFYSt = "CurFYSt"; case curFYEn = "CurFYEn"
         case discDate = "DiscDate"; case salesLabel = "SalesLabel"; case sales = "Sales"
         case op = "OP"; case np = "NP"; case netAssets = "NetAssets"; case parentEquity = "ParentEquity"
@@ -238,12 +239,14 @@ struct FirstHalfIncome: Codable, Sendable, Equatable {
     var fyEnd: String
     var docID: String?
     var sales: Double?
+    var operatingProfit: Double?
     var netProfit: Double?
 
     enum CodingKeys: String, CodingKey {
         case fyEnd = "fy_end"
         case docID = "doc_id"
         case sales
+        case operatingProfit = "operating_profit"
         case netProfit = "net_profit"
     }
 
@@ -253,6 +256,7 @@ struct FirstHalfIncome: Codable, Sendable, Equatable {
         try container.encode(fyEnd, forKey: .fyEnd)
         try container.encode(docID, forKey: .docID)
         try container.encode(sales, forKey: .sales)
+        try container.encode(operatingProfit, forKey: .operatingProfit)
         try container.encode(netProfit, forKey: .netProfit)
     }
 }

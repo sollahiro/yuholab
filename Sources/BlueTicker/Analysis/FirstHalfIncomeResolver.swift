@@ -1,19 +1,23 @@
 import Foundation
 
-// MARK: - 上期（H1）の売上高・純利益
+// MARK: - 上期（H1）の売上高・営業利益・純利益
 
 /// 半期報告書(160)・第2四半期報告書(140)の XBRL から、上期（期首から6か月の累計）の
-/// 売上高と純利益だけを読む。業績カードの通期棒を上期・下期に分けるための値で、
+/// 売上高・営業利益・純利益だけを読む。業績カードの通期棒を上期・下期に分けるための値で、
 /// 他の項目は読まない。
 ///
 /// 当期の累計コンテキスト（160 は `InterimDuration`、140 は `CurrentYTDDuration`）だけを残すので、
 /// 前年同期・第2四半期の3か月（`CurrentQuarterDuration`）・前期通期は拾わない。
 /// 売上高・純利益のタグ順は通期の Summary と同じ（`Xbrl.netSalesTags` / `Xbrl.netProfitTags`。
-/// 純利益は親会社株主に帰属する額が先。US-GAAP は経営指標等の要約タグ）。決定論のみ。
+/// 純利益は親会社株主に帰属する額が先。US-GAAP は経営指標等の要約タグ）。
+/// 営業利益は通期と同じ `OperatingProfitExtractor`（直接タグ、無ければ売上総利益 − 販管費などの計算）。
+/// 経常利益・事業利益・業務純益に落ちる会社は通期と定義がそろわないので読まない（null）。決定論のみ。
 enum FirstHalfIncomeResolver {
     /// 抽出結果。金額は円（通貨の基本単位）。
     struct Values: Equatable, Sendable {
         var sales: Double?
+        /// 「営業利益」として読めたときだけ（経常利益・事業利益などのフォールバックは入れない）。
+        var operatingProfit: Double?
         var netProfit: Double?
     }
 
@@ -35,13 +39,31 @@ enum FirstHalfIncomeResolver {
         let currentOnly = currentPeriodElements(tagElements, docTypeCode: docTypeCode)
         guard !currentOnly.isEmpty else { return Values() }
         let fieldSet = fieldSetFromDuration(currentOnly, fillMissingIfrsPnLFromNonConsolidated: true)
+        let accountingStandard = detectAccountingStandard(tagElements)
         let income = IncomeStatementExtractor.extract(
-            fieldSet: fieldSet, accountingStandard: detectAccountingStandard(tagElements))
+            fieldSet: fieldSet, accountingStandard: accountingStandard)
         var sales = income.sales
         if sales == nil {
             sales = NetRevenueExtractor.extract(fieldSet: fieldSet).netRevenue
         }
-        return Values(sales: sales, netProfit: income.netProfit)
+        return Values(
+            sales: sales,
+            operatingProfit: operatingProfit(fieldSet: fieldSet, accountingStandard: accountingStandard),
+            netProfit: income.netProfit)
+    }
+
+    /// 上期の営業利益。通期の「営業利益」と同じ求め方のときだけ値を返す。
+    /// US-GAAP は通期が HTML の営業利益行を読むが、上期は XBRL の営業利益タグ（要約を含む）を読む。
+    static func operatingProfit(fieldSet: FieldSet, accountingStandard: String) -> Double? {
+        guard !Xbrl.isInsuranceFiling(fieldSet) else { return nil }
+        if accountingStandard == "US-GAAP" {
+            return resolveItem(fieldSet, tags: Xbrl.operatingProfitDirectTags).current
+        }
+        let result = OperatingProfitExtractor.extract(
+            fieldSet: fieldSet, accountingStandard: accountingStandard)
+        guard result.method != "ordinary_income", result.label == firstHalfOperatingProfitLabel
+        else { return nil }
+        return result.operatingProfit
     }
 
     /// 上期累計コンテキストの fact だけを、通期の当期コンテキスト名へ付け替えて返す。
@@ -119,9 +141,9 @@ public struct StoredFirstHalfState: Sendable, Equatable {
     }
 }
 
-/// 上期の書類 1 件の読み取り結果。金額は円。読めた値が無ければ両方 nil（書類は読めた）。
+/// 上期の書類 1 件の読み取り結果。金額は円。読めた値が無ければすべて nil（書類は読めた）。
 public enum FirstHalfIncomeReadResult: Sendable, Equatable {
-    case values(sales: Double?, netProfit: Double?)
+    case values(sales: Double?, operatingProfit: Double? = nil, netProfit: Double?)
     /// ダウンロードできなかった（次回また読む）。
     case failed
 }
@@ -211,15 +233,22 @@ extension FinancialsResponse {
     /// 記録し、同じ書類を次回また読まない。
     ///
     /// - 売上高は 0 より大きく、通期の売上高以下のときだけ採る（定義の食い違いを表示しない）。
+    /// - 営業利益は、その年度（`latest_h1` は最新の通期）の営業利益が「営業利益」のときだけ採る
+    ///   （銀行の業務純益・経常利益・事業利益の会社は通期と定義がそろわない）。
     /// - `latest_h1` は最新の通期より後の年度のときだけ置く。
-    public mutating func applyFirstHalf(_ target: FirstHalfTarget, sales: Double?, netProfit: Double?) {
+    public mutating func applyFirstHalf(
+        _ target: FirstHalfTarget, sales: Double?, operatingProfit: Double? = nil, netProfit: Double?
+    ) {
         let salesMillions = sales.map { $0 / Financial.millionYen }
+        let operatingProfitMillions = operatingProfit.map { $0 / Financial.millionYen }
         let netProfitMillions = netProfit.map { $0 / Financial.millionYen }
         if target.isLatest {
             guard target.fyEnd > (newestFiscalYearEnd?.fyEnd ?? "") else { return }
+            let newestYear = years.max { ($0.fyEnd ?? "") < ($1.fyEnd ?? "") }
             latestFirstHalf = FirstHalfIncome(
                 fyEnd: target.fyEnd, docID: target.filing.docID,
                 sales: firstHalfSales(salesMillions, fullYearSales: nil),
+                operatingProfit: firstHalfOperatingProfit(operatingProfitMillions, fullYear: newestYear),
                 netProfit: netProfitMillions)
             return
         }
@@ -227,6 +256,8 @@ extension FinancialsResponse {
             return
         }
         years[index].h1Sales = firstHalfSales(salesMillions, fullYearSales: years[index].sales)
+        years[index].h1OperatingProfit = firstHalfOperatingProfit(
+            operatingProfitMillions, fullYear: years[index])
         years[index].h1NetProfit = netProfitMillions
         years[index].h1DocId = target.filing.docID
     }
@@ -248,6 +279,8 @@ extension FinancialsResponse {
             guard let fyEnd = years[index].fyEnd, let old = storedByFyEnd[String(fyEnd.prefix(10))]
             else { continue }
             years[index].h1Sales = firstHalfSales(old.h1Sales, fullYearSales: years[index].sales)
+            years[index].h1OperatingProfit = firstHalfOperatingProfit(
+                old.h1OperatingProfit, fullYear: years[index])
             years[index].h1NetProfit = old.h1NetProfit
             years[index].h1DocId = old.h1DocId
         }
@@ -258,6 +291,8 @@ extension FinancialsResponse {
             years[index].h1DocId == nil
         {
             years[index].h1Sales = firstHalfSales(latest.sales, fullYearSales: years[index].sales)
+            years[index].h1OperatingProfit = firstHalfOperatingProfit(
+                latest.operatingProfit, fullYear: years[index])
             years[index].h1NetProfit = latest.netProfit
             years[index].h1DocId = latest.docID
         }
@@ -277,4 +312,15 @@ private func firstHalfSales(_ sales: Double?, fullYearSales: Double?) -> Double?
     guard let sales, sales > 0 else { return nil }
     if let fullYearSales, sales > fullYearSales { return nil }
     return sales
+}
+
+/// 上期の営業利益として採るラベル（通期の `op_label`。旧格納行の nil も営業利益として扱う）。
+let firstHalfOperatingProfitLabel = "営業利益"
+
+/// 通期の営業利益が「営業利益」の年度（値があり、ラベルが営業利益か未記録）のときだけ上期の営業利益を残す。
+private func firstHalfOperatingProfit(_ value: Double?, fullYear: FinancialsYear?) -> Double? {
+    guard let value, let fullYear, fullYear.operatingProfit != nil,
+        (fullYear.opLabel ?? firstHalfOperatingProfitLabel) == firstHalfOperatingProfitLabel
+    else { return nil }
+    return value
 }
