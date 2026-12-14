@@ -111,6 +111,76 @@ import Foundation
         #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == nil)
     }
 
+    // NTT（9432 S100YCP3）: 表示リンクに営業活動の見出しが無く、営業CFの行に区分が付かない。
+    @Test func depreciationReadsUnclassifiedOperatingLine() {
+        let rows = [
+            line("ProfitLossIFRS", "当期利益", 900, nil, order: 1),
+            line("DepreciationExpenseOpeCFIFRS", "減価償却費", 1700, nil, order: 2),
+            line("AmortizationOfGoodwillOpeCF", "のれん償却額", 9, nil, order: 3),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 1700)
+    }
+
+    // ソニー（6758 S100LM4N、米国基準）: 行の名前が資産名で始まる。
+    @Test func depreciationReadsAssetPrefixedLine() {
+        let rows = [
+            line(
+                "USGAAP_HTML_CF_1", "有形固定資産の減価償却費及び無形固定資産の 償却費（繰延保険契約費及び契約コストの償却を含む）",
+                390, .operating, order: 1),
+            line("USGAAP_HTML_CF_2", "繰延映画製作費の償却費", 273, .operating, order: 2),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 390)
+    }
+
+    @Test func depreciationAddsIntangibleLineToAssetPrefixedLine() {
+        let rows = [
+            line("DepreciationOfFixedAssetsOpeCF", "有形固定資産減価償却費", 96, .operating, order: 1),
+            line("DepreciationOfIntangibleAssets", "無形固定資産減価償却費", 477, .operating, order: 2),
+            line("AmortizationOfGoodwillOpeCF", "のれん償却額", 6, .operating, order: 3),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 573)
+    }
+
+    @Test func depreciationKeepsOperatingLinesWhenMainLineIsClassified() {
+        let rows = [
+            line("DepreciationAndAmortizationOpeCF", "減価償却費", 80, .operating, order: 1),
+            line("AmortizationOfIntangibleAssetsOpeCF", "無形固定資産償却費", 15, nil, order: 2),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 80)
+    }
+
+    // ニデック（6594 S100Z5CA）: 有形固定資産以外の償却は「その他の償却費」の1行。
+    @Test func depreciationAddsOtherAmortizationToTangibleOnlyLine() {
+        let rows = [
+            line("DepreciationExpenseOpeCFIFRS", "有形固定資産減価償却費", 806, .operating, order: 1),
+            line("AmortizationOpeCFIFRS", "その他の償却費", 222, .operating, order: 2),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 1028)
+    }
+
+    // リース会社（8593 S100YF4V）: 本体が「賃貸資産…」。除却損の混ざる行は足さない。
+    @Test func depreciationReadsLeaseCompanyLines() {
+        let rows = [
+            line("DepreciationOfLeasedAssetsOpeCFLEA", "賃貸資産減価償却費", 367, .operating, order: 1),
+            line("DepreciationOfOtherOperatingAssetsOpeCF", "その他の営業資産減価償却費", 14, .operating, order: 2),
+            line("DepreciationAndLossOnRetirementOfOwnUsedAssetsOpeCFLEA", "社用資産減価償却費及び除却損", 10, .operating, order: 3),
+            line("OtherDepreciationOpeCFLEA", "その他減価償却費", 4, .operating, order: 4),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: rows) == 385)
+    }
+
+    @Test func depreciationReadsAmortizationOnlyAndNumberedLines() {
+        let tangibleAndIntangible = [
+            line("DepreciationOfTangibleAssetsNotCurrent", "有形固定資産償却費", 75, .operating, order: 1),
+            line("DepreciationOfIntangibleAssetsOpeCF", "無形固定資産償却費", 6, .operating, order: 2),
+        ]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: tangibleAndIntangible) == 81)
+        let software = [line("DepreciationOfSoftwareOpeCF", "ソフトウエア償却費", 12, .operating, order: 1)]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: software) == 12)
+        let numbered = [line("USGAAP_HTML_CF_1", "(1) 減価償却費", 123, .operating, order: 1)]
+        #expect(CapexDepreciationResolver.depreciation(cashFlow: numbered) == 123)
+    }
+
     @Test func stripBracketedRemovesOnlyMatchingParts() {
         #expect(CapexDepreciationResolver.stripBracketed("減価償却費（リース車両除く）", when: { $0.contains("除") }) == "減価償却費")
         #expect(CapexDepreciationResolver.stripBracketed("減価償却費（リース車両）", when: { $0.contains("除") }) == "減価償却費（リース車両）")

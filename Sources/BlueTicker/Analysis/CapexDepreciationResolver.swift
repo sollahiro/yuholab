@@ -4,7 +4,7 @@
 // 石油ガスの探鉱・評価資産と開発・生産資産）＋ 賃貸・レンタル・リース用資産の取得（投資CF・営業CFのどちらに
 // 載っていても足す。貸すために買って自社の固定資産として持つものは設備投資）。
 // 長期前払費用・使用権資産・会員権・除却による支出・リース債権／リース投資資産（ファイナンス・リース）は含めない。
-// 減価償却費 = 営業CFの減価償却費行（標準タグ、無ければ「減価償却」で始まる行）に、
+// 減価償却費 = 営業CFの減価償却費行（標準タグ、無ければ「減価償却」か「有形固定資産…減価償却費」で始まる行）に、
 // 無形固定資産・ソフトウェア・賃貸資産・リース車両などの償却を別行で開示する会社はその行を足す。のれん・長期前払費用・
 // 顧客関連資産・使用権資産だけの行・コンテンツ等の償却は足さない。
 // 値は円。設備投資は支出を正にする（CF の符号を反転）。行が無ければ nil（0 で埋めない）。
@@ -100,26 +100,69 @@ enum CapexDepreciationResolver {
         "のれん", "前払", "繰延", "敷金", "保証金", "顧客", "技術", "商標", "特許", "契約関連",
         "識別可能", "使用権", "売却原価", "核燃料", "原子力", "コンテンツ", "株式報酬", "未認識",
         "貸付", "出資", "借地", "営業権", "サービス資産", "新株予約権", "特別損失",
-        "戻入", "除売却", "減損額",
+        "戻入", "除売却", "除却損", "減損額",
+    ]
+
+    /// 「減価償却」で始まらない会社（リース・レンタルなど）で、本体の行にできる資産名。
+    private static let mainAssetPrefixes = [
+        "賃貸資産", "レンタル資産", "社用資産", "その他の営業資産", "ソフトウ",
     ]
 
     /// 減価償却費（円、正）。営業CFに減価償却費の行が無ければ nil。
+    ///
+    /// 本体の行は「標準タグ・『減価償却』始まり」を先に探し、無い会社だけ次を順に探す。
+    /// - 区分の付かない行（表示リンクに営業活動の見出しが無い会社）。タグ名が営業CF（`OpeCF`）の行に限る。
+    /// - 「有形固定資産（の）減価償却費…」のように資産名で始まる行。
+    /// - 賃貸・レンタル・社用資産やソフトウェアの償却費の行（リース・レンタルの会社など）。
+    ///   除却損・売却原価が混ざる行は足さない。
     static func depreciation(cashFlow: [StatementLineItem]) -> Double? {
-        let operating = cashFlow
-            .filter { $0.section == .operating && !$0.isTotal }
+        let rows = cashFlow
+            .filter { !$0.isTotal }
             .sorted { ($0.order ?? Int.max) < ($1.order ?? Int.max) }
+        let operating = rows.filter { $0.section == .operating }
+        let withUnclassified = rows.filter {
+            $0.section == .operating || ($0.section == nil && $0.tag.contains("OpeCF"))
+        }
         func label(_ item: StatementLineItem) -> String {
             // 「減価償却費（リース車両除く）」のような除外注記だけ外す。
             stripBracketed(normalizedLabel(item.label), when: { $0.contains("除") })
+                .replacingOccurrences(of: #"^[(（]\d+[)）]\s*"#, with: "", options: .regularExpression)
         }
-        guard let mainIndex = operating.firstIndex(where: {
-            depreciationTags.contains($0.tag) || label($0).hasPrefix("減価償却")
-        }) else { return nil }
-        var total = operating[mainIndex].value
-        for (index, item) in operating.enumerated() where index != mainIndex {
+        func isStandard(_ item: StatementLineItem) -> Bool {
+            depreciationTags.contains(item.tag) || label(item).hasPrefix("減価償却")
+        }
+        func isAssetPrefixed(_ item: StatementLineItem) -> Bool {
+            let text = label(item)
+            return text.hasPrefix("有形固定資産")
+                && (text.contains("減価償却費") || text.hasSuffix("償却費"))
+        }
+        func isOtherAssetLine(_ item: StatementLineItem) -> Bool {
+            let text = label(item)
+            return mainAssetPrefixes.contains { text.hasPrefix($0) }
+                && text.hasSuffix("償却費") && !containsAny(text, depreciationExcludedWords)
+        }
+        for isMain in [isStandard, isAssetPrefixed, isOtherAssetLine] {
+            for candidates in [operating, withUnclassified] {
+                guard let mainIndex = candidates.firstIndex(where: isMain) else { continue }
+                return depreciationTotal(candidates, mainIndex: mainIndex, label: label)
+            }
+        }
+        return nil
+    }
+
+    /// 本体の行に、別行の償却（無形固定資産・ソフトウェア・賃貸資産など）を足す。
+    private static func depreciationTotal(
+        _ rows: [StatementLineItem], mainIndex: Int, label: (StatementLineItem) -> String
+    ) -> Double {
+        var total = rows[mainIndex].value
+        // 本体が有形固定資産だけの行の会社は、残りを「その他の償却費」にまとめる（ニデック: 大部分が無形資産の償却）。
+        let tangibleOnly = label(rows[mainIndex]).hasPrefix("有形固定資産")
+            && !label(rows[mainIndex]).contains("無形")
+        for (index, item) in rows.enumerated() where index != mainIndex {
             let text = label(item)
             let isAmortization = text.contains("減価償却")
                 || (text.contains("償却") && containsAny(text, extraAmortizationWords))
+                || (tangibleOnly && text == "その他の償却費")
             guard isAmortization, !containsAny(text, depreciationExcludedWords) else { continue }
             total += item.value
         }
