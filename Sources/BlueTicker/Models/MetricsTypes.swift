@@ -200,6 +200,9 @@ struct YearEntry: Codable {
     var financialPeriod: String
     var rawData: RawData
     var calculatedData: CalculatedData
+    /// この書類の「主要な経営指標等の推移」（最新年度が先頭）。過年度の EPS・BPS を最新有報の値へ揃えるための
+    /// 組立中の受け渡しで、格納・キャッシュには書かない（`CodingKeys` に無い）。
+    var perShareHistory: [PerShareHistoryPoint]? = nil
 
     enum CodingKeys: String, CodingKey {
         case fyEnd = "fy_end"

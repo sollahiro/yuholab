@@ -97,6 +97,8 @@ struct IndividualAnalyzer {
 
         yearEntries.sort { ($0.fyEnd ?? "") > ($1.fyEnd ?? "") }
 
+        // 過年度の EPS・BPS は最新有報の「主要な経営指標等の推移」へ揃える（株式分割の遡及修正を反映する）。
+        applyPerShareHistory(to: &yearEntries)
         applyOperatingProfitChangeToYears(&yearEntries)
         applyRoeDuPontToYears(&yearEntries)
         applyWorkingCapitalAndCCCToYears(&yearEntries)
@@ -170,8 +172,9 @@ struct IndividualAnalyzer {
         raw.buyback = statementMain?.buyback.map { $0 / millionYen }
         raw.salesLabel = statementMain?.salesLabel
         raw.cashEq = statementMain?.cashEquivalents.map { $0 / millionYen }
-        raw.eps = StatementNotesResolver.financialsCanonicalEps(xbrlDir: xbrlDir)
-        raw.bps = StatementNotesResolver.financialsCanonicalBps(xbrlDir: xbrlDir)
+        let perShare = StatementNotesResolver.financialsPerShare(xbrlDir: xbrlDir)
+        raw.eps = perShare.eps
+        raw.bps = perShare.bps
         raw.shOutFY = StatementNotesResolver.financialsCanonicalIssuedShares(xbrlDir: xbrlDir)
 
         var calc = CalculatedData()
@@ -278,7 +281,8 @@ struct IndividualAnalyzer {
             fyEnd: fyEnd,
             financialPeriod: period,
             rawData: raw,
-            calculatedData: calc
+            calculatedData: calc,
+            perShareHistory: perShare.history
         )
     }
 

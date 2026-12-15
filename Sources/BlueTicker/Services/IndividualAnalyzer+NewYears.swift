@@ -84,6 +84,14 @@ func mergeNewFinancialsYears(
     if !years.isEmpty {
         years[years.count - 1].clearPriorDependentMetrics()
     }
+    // 新しい有報の推移表で、格納年度の EPS・BPS も揃え直す（古い年度は自分の有報の値のままだと、
+    // 新しい有報までに入った株式分割の遡及修正が反映されない）。
+    if let latest = newEntries
+        .filter({ $0.perShareHistory != nil })
+        .max(by: { ($0.fyEnd ?? "") < ($1.fyEnd ?? "") })
+    {
+        applyPerShareHistory(latest.perShareHistory, latestFyEnd: latest.fyEnd, to: &years)
+    }
     return years
 }
 

@@ -582,22 +582,32 @@ enum StatementNotesResolver {
 
     // MARK: - financials 組立向けパススルー（タスク #1–2、`docs/financials-summary-separation.md`）
 
-    /// `company_financials` 組立が読む EPS。正本は `per_share_information` note（`tag == "eps"`）。
+    /// `company_financials` 組立が読む 1 株当たり情報。正本は `per_share_information` note の推移
+    /// （`perShareHistory`、最新年度 years_ago 0）で、推移が無い・その値が無いときだけ個別の値（`items`）を使う。
+    /// 2026-12-15 時点の格納行では、推移を持つ 3,915 行すべてで years_ago 0 の EPS・BPS が `items` と一致し、
+    /// `items` だけにある値は 0 件だった。全社の再取り込みで推移が揃ったら `items` の代替は外せる。
     /// ingest 順序に依存せず、同一 XBRL パス内で `resolvePerShareInformation` を直接呼ぶ（#10b）。
-    static func financialsCanonicalEps(xbrlDir: URL) -> Double? {
+    /// `history` は過年度の EPS・BPS を最新有報の推移表へ揃える（`applyPerShareHistory`）ための材料。
+    static func financialsPerShare(
+        xbrlDir: URL
+    ) -> (eps: Double?, bps: Double?, history: [PerShareHistoryPoint]?) {
         guard case .resolved(let payload, _, _) = resolvePerShareInformation(xbrlDir: xbrlDir) else {
-            return nil
+            return (nil, nil, nil)
         }
-        return payload.items?.first(where: { $0.tag == "eps" })?.value
+        let current = payload.perShareHistory?.first { $0.yearsAgo == 0 }
+        let eps = current?.eps ?? payload.items?.first(where: { $0.tag == "eps" })?.value
+        let bps = current?.bps ?? payload.items?.first(where: { $0.tag == "bps" })?.value
+        return (eps, bps, payload.perShareHistory)
     }
 
-    /// `company_financials` 組立が読む BPS。正本は `per_share_information` note（`tag == "bps"`）。
-    /// ingest 順序に依存せず、同一 XBRL パス内で `resolvePerShareInformation` を直接呼ぶ（#10b）。
+    /// `financialsPerShare` の EPS。
+    static func financialsCanonicalEps(xbrlDir: URL) -> Double? {
+        financialsPerShare(xbrlDir: xbrlDir).eps
+    }
+
+    /// `financialsPerShare` の BPS。
     static func financialsCanonicalBps(xbrlDir: URL) -> Double? {
-        guard case .resolved(let payload, _, _) = resolvePerShareInformation(xbrlDir: xbrlDir) else {
-            return nil
-        }
-        return payload.items?.first(where: { $0.tag == "bps" })?.value
+        financialsPerShare(xbrlDir: xbrlDir).bps
     }
 
     /// `company_financials` 組立が読む発行済株式数。正本は `issued_shares_and_capital` note の
