@@ -1006,6 +1006,11 @@ private struct HalfStackChart: View {
                     HalfStackStyle.fill(
                         context, bar(0, first, width: HalfStackStyle.innerBarWidth, minHeight: 4),
                         color: HalfStackStyle.color(first))
+                    // 通期が上期と同じ側に残る年（上期の黒字の一部を下期の赤字が打ち消す年など）は、下期の区間
+                    // （上期の端から通期まで）が上期の棒に重なるので、そこに下期の斜線を重ねる（2026-12-15）。
+                    if total == 0 || (total < 0) != (second < 0) {
+                        HalfStackStyle.stripes(context, bar(first, total, width: HalfStackStyle.frameWidth), color: secondColor)
+                    }
                     // 下期の枠は上期の端から通期まで。上期の側は少し先まで伸ばし、上期を包んでいるのを見せる。
                     var frame = bar(first, total, width: HalfStackStyle.frameWidth)
                     if y(first) <= y(total) {
@@ -1049,7 +1054,7 @@ private struct HalfStackXLabels: View {
     }
 }
 
-/// 凡例。上期（塗り）・下期（斜線）の 2 つだけ。赤字の棒があるときは、その下に「赤字の場合は赤い棒で表示します。」の一文を添える
+/// 凡例。上期（塗り）・下期（斜線）の 2 つだけ。赤字の棒があるときは、その下に「赤字の場合は赤く表示します。」の一文を添える
 /// （2026-12-15。赤字と、上期と黒字・赤字が違う年の太枠の下期は、凡例の項目にしない）。
 private struct HalfStackLegend: View {
     /// 赤字の棒があるか（通期・上期・下期のどれかがマイナス）。無い会社では一文を出さない。
@@ -1069,7 +1074,7 @@ private struct HalfStackLegend: View {
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             if showsNegative {
-                Text("赤字の場合は赤い棒で表示します。")
+                Text("赤字の場合は赤く表示します。")
                     .font(.caption)
                     .foregroundStyle(Theme.textMuted)
             }
