@@ -89,7 +89,7 @@ import Testing
         #expect(!skill.description.contains("axis=business"))
         #expect(skill.description.contains("needs_review"))
         #expect(skill.description.contains("interest_bearing_debt_lease_denominator_from_notes"))
-        #expect(apiSkillsSchemaVersion == 30)
+        #expect(apiSkillsSchemaVersion == 31)
         #expect(!skill.description.contains("capital_expenditures / noncurrent_asset_additions。"))
         let waterfall = try #require(apiSkill(id: "get-segment-waterfall"))
         #expect(waterfall.path == "/v1/companies/{code}/waterfall/segment")

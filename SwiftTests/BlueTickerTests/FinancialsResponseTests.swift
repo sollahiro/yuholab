@@ -88,13 +88,14 @@ import Testing
         let years = try #require(summary["years"] as? [[String: Any]])
         #expect(years[0]["currency"] as? String == "USD")
         #expect(years[0]["sales"] as? Double == 4_581_232_000)
-        #expect(years[0]["eps"] as? Double == 5.28)
+        #expect(years[0]["eps"] == nil)  // 廃止（shares の history が正本）
         #expect(years[0]["roe"] as? Double == 12.5)
         #expect(years[1]["currency"] as? String == "JPY")
         #expect(summary["currency"] is NSNull)
         let units = try #require(summary["units"] as? [String: String])
         #expect(units["sales"] == "currency_amount")
-        #expect(units["eps"] == "currency_per_share")
+        #expect(units["eps"] == nil)
+        #expect(units["bps"] == nil)
         #expect(units["employees"] == "persons")
         #expect(units["issued_shares"] == "shares")
         #expect(units["dso"] == nil)  // Waterfall 専用キーは Summary の units に載せない
@@ -149,15 +150,15 @@ import Testing
         #expect(y["fy_end"] as? String == "2025-03")
         #expect(y["financial_period"] as? String == "FY")
         #expect(y.keys.contains("sales"))
-        #expect(y.keys.contains("eps"))
-        #expect(y.keys.contains("bps"))
+        #expect(!y.keys.contains("eps"))
+        #expect(!y.keys.contains("bps"))
         #expect(y.keys.contains("roe"))
         #expect(y.keys.contains("ccc"))
         #expect(y["RawData"] == nil)  // ネスト構造ではない
     }
 
     @Test func schemaVersionIsStableInteger() {
-        #expect(Api.financialsSchemaVersion == 6)
+        #expect(Api.financialsSchemaVersion == 7)
     }
 
     @Test func assemblyFingerprintJoinsCanonicalVersionsInFixedOrder() {

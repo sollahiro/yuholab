@@ -114,8 +114,7 @@ public func isFieldPatchableFinancialsAssemblyFingerprint(
 // | cfo, cfi | statement（cash_flow 合計行。IFRS は `NetCashProvidedByUsedIn*ActivitiesIFRS`。Summary は使わない） | StatementFinancialsResolver（#5c） | done |
 // | dividend_paid_cf | statement | StatementFinancialsResolver（#5b-1） | done |
 // | cff, cf_debt_change, cf_dividends_parent, cf_buyback, cf_other_financing, cf_fx_effect, cf_cash_change, cf_other_cash_change | statement CF 本表行（Waterfall 専用。区分は標準タグ → ラベル規則 → Jev。`docs/financials-summary-separation.md`「資金配分」） | CashAllocationResolver | done |
-// | eps | notes `per_share_information`（tag=eps） | StatementNotesResolver.financialsCanonicalEps | done |
-// | bps | notes `per_share_information`（tag=bps） | StatementNotesResolver.financialsCanonicalBps | done |
+// | eps / bps | 公開しない（2026-12-15 廃止）。1株当たりの値は `get_shares` の `history`（株式分割の遡及修正済み）が正本 | — | removed |
 // | issued_shares | notes `issued_shares_and_capital`（as_of_period_end） | StatementNotesResolver.financialsCanonicalIssuedShares | done |
 // | capex | statement CF 本表の固定資産の取得による支出（支出を正）。投資CFの有形固定資産・無形固定資産（合算行・ソフトウェアを含む）・投資不動産・探鉱・評価資産と開発・生産資産の取得 ＋ 賃貸・レンタル・リース用資産の取得（投資CF・営業CFとも）。長期前払費用・使用権資産・除却による支出・リース債権／リース投資資産は含めない。行が無ければ null（設備投資等の概要の総額は 2026-12 に廃止） | CapexDepreciationResolver.capex | done |
 // | depreciation | statement CF 本表の営業CFの減価償却費（標準タグ `DepreciationAndAmortizationOpeCF(IFRS)`、無ければ「減価償却」か「有形固定資産…減価償却費」で始まる行。区分の付かない営業CFタグの行も読む）。無形固定資産・ソフトウェア・賃貸資産・リース車両等の償却を別行で開示する会社は足す。本体が有形固定資産だけの行なら「その他の償却費」も足す。本体がどれにも当たらない会社は賃貸・レンタル・社用資産やソフトウェアの償却費の行を使う。除却損・売却原価が混ざる行は足さない（のれん・長期前払費用・顧客関連資産・コンテンツ等は足さない）。IFRS は使用権資産の減価償却を含む。行が無ければ null | CapexDepreciationResolver.depreciation | done |
@@ -206,8 +205,6 @@ struct FinancialsYear: Codable, Sendable {
     var cfCashChange: Double?
     var cfOtherCashChange: Double?
 
-    var eps: Double?
-    var bps: Double?
     var issuedShares: Double?
     var employees: Int?
 
@@ -289,8 +286,6 @@ struct FinancialsYear: Codable, Sendable {
         case cfFxEffect = "cf_fx_effect"
         case cfCashChange = "cf_cash_change"
         case cfOtherCashChange = "cf_other_cash_change"
-        case eps
-        case bps
         case issuedShares = "issued_shares"
         case employees
         case businessProfit = "business_profit"
@@ -373,8 +368,6 @@ struct FinancialsYear: Codable, Sendable {
             case .cfFxEffect: try container.encode(cfFxEffect, forKey: key)
             case .cfCashChange: try container.encode(cfCashChange, forKey: key)
             case .cfOtherCashChange: try container.encode(cfOtherCashChange, forKey: key)
-            case .eps: try container.encode(eps, forKey: key)
-            case .bps: try container.encode(bps, forKey: key)
             case .issuedShares: try container.encode(issuedShares, forKey: key)
             case .employees: try container.encode(employees, forKey: key)
             case .businessProfit: try container.encode(businessProfit, forKey: key)
@@ -465,8 +458,6 @@ extension FinancialsYear {
         cfCashChange = calc.cfCashChange
         cfOtherCashChange = calc.cfOtherCashChange
 
-        eps = raw.eps
-        bps = raw.bps
         issuedShares = raw.shOutFY
         employees = calc.employees
 
@@ -502,8 +493,6 @@ extension FinancialsYear {
         raw.depreciation = depreciation
         raw.buyback = buyback
         raw.rd = rd
-        raw.eps = eps
-        raw.bps = bps
         raw.shOutFY = issuedShares
         raw.cashEq = cashEquivalents
         raw.h1Sales = h1Sales
@@ -682,8 +671,6 @@ let financialsUnits: [String: AmountUnit.Code] = {
     for key in ["dso", "dio", "dpo", "ccc", "ccc_change", "ccc_dso_effect", "ccc_dio_effect", "ccc_dpo_effect"] {
         units[key] = .days
     }
-    units["eps"] = .currencyPerShare
-    units["bps"] = .currencyPerShare
     units["issued_shares"] = .shares
     units["employees"] = .persons
     return units

@@ -41,7 +41,7 @@ import Foundation
 /// v29（2026-12-14）: feed/updates の `doc_type` 省略時を 120 から 120,160（有報と半期報告書）にした（既定の意味変更で breaking。
 /// 有報だけが要るときは `doc_type=120` を付ける。応答の形と `feed` の `schema_version` は変えない）。
 /// v30（2026-12-15）: breakdown の axis `goodwill` を廃止した（breaking。常に 404）。
-public let apiSkillsSchemaVersion = 30
+public let apiSkillsSchemaVersion = 31
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {

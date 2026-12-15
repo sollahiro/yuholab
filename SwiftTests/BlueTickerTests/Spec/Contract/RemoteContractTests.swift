@@ -25,7 +25,7 @@ import Testing
           "capex": null, "depreciation": null, "buyback": null, "rd": null, "cf_treasury_stock": null,
           "dividend_ss": null, "dividend_paid_cf": null,
           "cff": null, "cf_debt_change": null, "cf_dividends_parent": null, "cf_buyback": null, "cf_other_financing": null,
-          "cf_fx_effect": null, "cf_cash_change": null, "cf_other_cash_change": null, "eps": null, "bps": null,
+          "cf_fx_effect": null, "cf_cash_change": null, "cf_other_cash_change": null,
           "issued_shares": null, "employees": null, "business_profit": null,
           "business_profit_margin": null, "business_profit_change": null,
           "sales_change_impact": null, "gross_margin_change_impact": null,
@@ -66,12 +66,12 @@ import Testing
         #expect(decoded.sales == 0)
         #expect(decoded.cfi == -12.5)
         #expect(decoded.employees == 42)
-        #expect(decoded.eps == nil)
+        #expect(decoded.issuedShares == nil)
         #expect(decoded.docId == nil)
         #expect(
-            NSDictionary(dictionary: decoded.summaryJsonObject(fields: ["sales", "eps"])) == [
+            NSDictionary(dictionary: decoded.summaryJsonObject(fields: ["sales", "issued_shares"])) == [
                 "fy_end": "2025-03", "financial_period": NSNull(), "doc_id": NSNull(),
-                "currency": "JPY", "sales": 0, "eps": NSNull(),
+                "currency": "JPY", "sales": 0, "issued_shares": NSNull(),
             ])
         #expect(decoded.analysisJsonObject(prior: nil)["net_cash_change"] is NSNull)
     }
