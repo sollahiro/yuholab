@@ -6,7 +6,6 @@ import UIKit
 enum ListHaptics {
     private static let impact = UIImpactFeedbackGenerator(style: .medium)
     private static let heavy = UIImpactFeedbackGenerator(style: .heavy)
-    private static let light = UIImpactFeedbackGenerator(style: .light)
     private static let selection = UISelectionFeedbackGenerator()
 
     /// タイルを持ち上げた。
@@ -35,9 +34,9 @@ enum ListHaptics {
         impact.impactOccurred()
     }
 
-    /// ストーリーで数値の表を引き下げた。
+    /// ストーリーで数値の表を引き下げた。引き上げたときと同じ強さ（2026-12-15）。
     static func numberTableHidden() {
-        light.impactOccurred()
+        impact.impactOccurred()
     }
 }
 
