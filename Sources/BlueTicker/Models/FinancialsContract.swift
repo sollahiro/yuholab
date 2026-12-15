@@ -194,6 +194,8 @@ struct FinancialsYear: Codable, Sendable {
     var equityRatio: Double?
     var cet1Ratio: Double?
     var domesticCapitalRatio: Double?
+    /// 保険会社の連結規制ESR（％）。手入力の行（`company_solvency_ratios`）を読み取り時に重ねる。格納行には入れない。
+    var solvencyRatio: Double?
     var buyback: Double?
     var rd: Double?
     var cfTreasuryStock: Double?
@@ -281,6 +283,7 @@ struct FinancialsYear: Codable, Sendable {
         case equityRatio = "equity_ratio"
         case cet1Ratio = "cet1_ratio"
         case domesticCapitalRatio = "domestic_capital_ratio"
+        case solvencyRatio = "solvency_ratio"
         case buyback
         case rd
         case cfTreasuryStock = "cf_treasury_stock"
@@ -366,6 +369,7 @@ struct FinancialsYear: Codable, Sendable {
             case .equityRatio: try container.encode(equityRatio, forKey: key)
             case .cet1Ratio: try container.encode(cet1Ratio, forKey: key)
             case .domesticCapitalRatio: try container.encode(domesticCapitalRatio, forKey: key)
+            case .solvencyRatio: try container.encode(solvencyRatio, forKey: key)
             case .buyback: try container.encode(buyback, forKey: key)
             case .rd: try container.encode(rd, forKey: key)
             case .cfTreasuryStock: try container.encode(cfTreasuryStock, forKey: key)
@@ -681,7 +685,7 @@ let financialsUnits: [String: AmountUnit.Code] = {
     for key in [
         "gross_profit_margin", "operating_margin", "effective_tax_rate", "roe", "roic",
         "nopat_margin", "business_profit_margin", "net_margin",
-        "equity_ratio", "cet1_ratio", "domestic_capital_ratio",
+        "equity_ratio", "cet1_ratio", "domestic_capital_ratio", "solvency_ratio",
     ] { units[key] = .percent }
     for key in ["invested_capital_turnover", "net_de", "asset_turnover", "financial_leverage"] {
         units[key] = .times
@@ -924,6 +928,18 @@ extension FinancialsResponse {
         copy.years = Array(base.years.prefix(n))
         if n > 0 {
             copy.years[n - 1].clearPriorDependentMetrics()
+        }
+        return copy
+    }
+
+    /// 手入力の連結規制ESR（決算期末 → ％）を `solvency_ratio` に重ねる。該当しない年は変えない。
+    public func withSolvencyRatios(_ ratiosByFyEnd: [String: Double]) -> FinancialsResponse {
+        guard !ratiosByFyEnd.isEmpty else { return self }
+        var copy = self
+        for index in copy.years.indices {
+            if let fyEnd = copy.years[index].fyEnd, let ratio = ratiosByFyEnd[fyEnd] {
+                copy.years[index].solvencyRatio = ratio
+            }
         }
         return copy
     }

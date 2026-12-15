@@ -96,6 +96,8 @@ package func registerBltMigrations(_ migrations: Migrations) {
     migrations.add(AddScreenPayoutRatio3yToScreenIndex())
     migrations.add(CreateManualXbrlOverrides())
     migrations.add(RestrictManualXbrlOverridesToCapex())
+    // 保険会社の連結規制ESR（手入力。`blt-ingest solvency`）。
+    migrations.add(CreateCompanySolvencyRatios())
     // 関係取り込み: 大株主（company_relations、書類×相手単位）。stage は `relations`。
     migrations.add(CreateCompanyRelations())
     migrations.add(AddVotingRatioDetailToCompanyRelations())

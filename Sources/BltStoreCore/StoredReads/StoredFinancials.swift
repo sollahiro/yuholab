@@ -19,7 +19,8 @@ package func loadStoredFinancials(
         row.requestedYears >= years,
         row.response.yearCount > 0
     else { return nil }
-    return row.response.trimmed(toYears: years).summaryJsonObject(fields: fields)
+    let ratios = await loadSolvencyRatios(code: code, db: db)
+    return row.response.trimmed(toYears: years).withSolvencyRatios(ratios).summaryJsonObject(fields: fields)
 }
 
 /// 格納済み 財務取り込み 結果を code で引き、増減分解フィールド（`docs/financials-summary-separation.md` の Waterfall）を
