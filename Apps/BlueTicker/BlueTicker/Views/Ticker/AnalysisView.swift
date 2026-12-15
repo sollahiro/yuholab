@@ -746,8 +746,7 @@ struct PerformanceSection: View {
                 HalfStackLegend(
                     showsNegative: years.contains { year in
                         (year.salesHalves.values + year.netProfitHalves.values).contains { $0 < 0 }
-                    },
-                    showsMixed: years.contains { $0.salesHalves.isMixed || $0.netProfitHalves.isMixed })
+                    })
             }
         }
     }
@@ -1050,16 +1049,15 @@ private struct HalfStackXLabels: View {
     }
 }
 
-/// 凡例。上期（塗り）・下期（斜線）・赤字。黒字・赤字が違う年があれば太枠の下期を 2 行目に足す。
+/// 凡例。上期（塗り）・下期（斜線）の 2 つだけ。赤字の棒があるときは、その下に「赤字の場合は赤い棒で表示します。」の一文を添える
+/// （2026-12-15。赤字と、上期と黒字・赤字が違う年の太枠の下期は、凡例の項目にしない）。
 private struct HalfStackLegend: View {
-    /// 赤字の棒があるか（通期・上期・下期のどれかがマイナス）。無い会社では凡例に赤字を出さない。
+    /// 赤字の棒があるか（通期・上期・下期のどれかがマイナス）。無い会社では一文を出さない。
     var showsNegative: Bool
-    var showsMixed: Bool
 
     private enum Swatch {
         case solid(Color)
         case striped(Color)
-        case framed(Color)
     }
 
     var body: some View {
@@ -1067,16 +1065,15 @@ private struct HalfStackLegend: View {
             HStack(spacing: 14) {
                 item("上期", .solid(ChartStyle.primaryBar))
                 item("下期", .striped(ChartStyle.primaryBar))
-                if showsNegative {
-                    item("赤字", .solid(Theme.negative))
-                }
             }
-            if showsMixed {
-                item("下期（上期と黒字・赤字が違う年は太枠）", .framed(Theme.negative))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            if showsNegative {
+                Text("赤字の場合は赤い棒で表示します。")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textMuted)
             }
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
     }
 
     private func item(_ title: String, _ swatch: Swatch) -> some View {
@@ -1089,9 +1086,6 @@ private struct HalfStackLegend: View {
                 case .striped(let color):
                     HalfStackStyle.stripes(context, rect, color: color)
                     HalfStackStyle.frame(context, rect, color: color, lineWidth: 1)
-                case .framed(let color):
-                    HalfStackStyle.stripes(context, rect, color: color)
-                    HalfStackStyle.frame(context, rect, color: color, lineWidth: 2)
                 }
             }
             .frame(width: 12, height: 12)
