@@ -12,8 +12,6 @@ struct CreateCompanySolvencyRatios: AsyncMigration {
             .field("code", .string, .required)
             .field("period_end", .string, .required)
             .field("ratio", .double, .required)
-            .field("source_title", .string, .required)
-            .field("source_url", .string, .required)
             .field("created_by", .string, .required)
             .field("created_at", .datetime)
             .field("revoked_at", .datetime)

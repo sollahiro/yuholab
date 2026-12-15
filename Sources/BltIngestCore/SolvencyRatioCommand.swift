@@ -1,7 +1,7 @@
 // `blt-ingest solvency`。保険会社の連結規制ESRの手入力（import / list / revoke）。
-// 書き込みは WRITE URL 必須。--dry-run は検証と差分の表示だけ。出典 URL は入力ファイルのデータとして持つ（コードに書かない）。
+// 書き込みは WRITE URL 必須。--dry-run は検証と差分の表示だけ。出典の資料は Google ドライブで管理し、DB にも入力にも持たない。
 //
-// 入力はタブ区切り（1 行目は見出し）: code / period_end / ratio_percent / source_title / source_url
+// 入力はタブ区切り（1 行目は見出し）: code / period_end / ratio_percent
 
 import BltStoreCore
 import BlueTickerCore
@@ -13,8 +13,6 @@ public struct SolvencyRatioInput: Equatable, Sendable {
     public var code: String
     public var periodEnd: String
     public var ratio: Double
-    public var sourceTitle: String
-    public var sourceURL: String
 }
 
 enum SolvencyRatioCommandError: Error, CustomStringConvertible {
@@ -49,10 +47,10 @@ public func parseSolvencyRatioInput(_ text: String) throws -> [SolvencyRatioInpu
         if trimmed.isEmpty || (offset == 0 && trimmed.hasPrefix("code")) { continue }
         let cells = raw.split(separator: "\t", omittingEmptySubsequences: false)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        guard cells.count == 5 else {
-            throw SolvencyRatioCommandError.invalidInput(line: line, reason: "列は 5 つ（code, period_end, ratio_percent, source_title, source_url）です")
+        guard cells.count == 3 else {
+            throw SolvencyRatioCommandError.invalidInput(line: line, reason: "列は 3 つ（code, period_end, ratio_percent）です")
         }
-        let (code, periodEnd, ratioText, title, url) = (cells[0], cells[1], cells[2], cells[3], cells[4])
+        let (code, periodEnd, ratioText) = (cells[0], cells[1], cells[2])
         guard code.range(of: #"^[0-9]{3}[0-9A-Z]$"#, options: .regularExpression) != nil else {
             throw SolvencyRatioCommandError.invalidInput(line: line, reason: "code は 4 桁の銘柄コードです: \(code)")
         }
@@ -62,17 +60,11 @@ public func parseSolvencyRatioInput(_ text: String) throws -> [SolvencyRatioInpu
         guard let ratio = Double(ratioText), ratio > 0, ratio < 2000 else {
             throw SolvencyRatioCommandError.invalidInput(line: line, reason: "ratio_percent は 0 より大きい％の数値です: \(ratioText)")
         }
-        guard !title.isEmpty else {
-            throw SolvencyRatioCommandError.invalidInput(line: line, reason: "source_title が空です")
-        }
-        guard url.hasPrefix("https://"), !url.contains(" ") else {
-            throw SolvencyRatioCommandError.invalidInput(line: line, reason: "source_url は https の URL です: \(url)")
-        }
         guard seen.insert("\(code)|\(periodEnd)").inserted else {
             throw SolvencyRatioCommandError.invalidInput(line: line, reason: "同じ code と period_end が重複しています")
         }
         rows.append(
-            SolvencyRatioInput(code: code, periodEnd: periodEnd, ratio: ratio, sourceTitle: title, sourceURL: url))
+            SolvencyRatioInput(code: code, periodEnd: periodEnd, ratio: ratio))
     }
     return rows
 }
@@ -136,7 +128,7 @@ func importSolvencyRatio(
     }
     try await CompanySolvencyRatioRow(
         code: input.code, periodEnd: input.periodEnd, ratio: input.ratio,
-        sourceTitle: input.sourceTitle, sourceURL: input.sourceURL, createdBy: createdBy
+        createdBy: createdBy
     ).create(on: db)
     return previous
 }
@@ -179,7 +171,7 @@ func runSolvencyList(_ args: SolvencyRatioCLIArgs) async throws {
         let listed = rows.map { row -> [String: Any] in
             [
                 "id": row.id?.uuidString ?? "", "code": row.code, "period_end": row.periodEnd, "ratio": row.ratio,
-                "source_title": row.sourceTitle, "source_url": row.sourceURL, "created_by": row.createdBy,
+                "created_by": row.createdBy,
                 "revoked_at": row.revokedAt.map { ISO8601DateFormatter().string(from: $0) } as Any? ?? NSNull(),
             ]
         }
