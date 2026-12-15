@@ -160,7 +160,7 @@ public struct FirstHalfTarget: Sendable, Equatable {
 /// - 対象は格納済みの新しい `Api.firstHalfFullYears` 年度のうち 12 か月の年度と、最新の通期の翌年度。
 ///   期首は有報(120)の period_start（`annualPeriodStarts`: fy_end → 期首）から取る。期首が分からない年度は外す。
 /// - 半期報告書(160): period_start が期首で、period_end が通期期末か上期末（EDINET の揺れ）。
-///   第2四半期報告書(140): period_end が上期末で、概要に「第2四半期」。訂正・補正は使わない。
+///   第2四半期報告書(140): period_end が上期末で、概要に「第2四半期」（回次なしの素の「四半期報告書」も可）。訂正・補正は使わない。
 ///   同じ年度に複数あれば提出の新しいもの。
 /// - その書類を既に読んだ年度（`h1_doc_id` / `latest_h1.doc_id` が同じ）は外す。
 public func firstHalfTargets(
@@ -206,6 +206,14 @@ public func firstHalfTargets(
     return targets
 }
 
+/// 第2四半期報告書(140)の概要か。「第2四半期」を含むもの、または回次を書かない素の「四半期報告書」
+/// （三菱商事など一部の会社の EDINET 概要）。素の概要は period_end が上期末であることと合わせて使う。
+/// 「第1四半期」「第3四半期」を含むものは除く。
+public func isSecondQuarterDescription(_ description: String) -> Bool {
+    if description.contains("第2四半期") { return true }
+    return !description.contains("第1四半期") && !description.contains("第3四半期")
+}
+
 /// その年度の上期の書類か（`EdinetDiscovery.findHalfReportForFy` と同じ判定。提出時期の窓は見ない）。
 func isFirstHalfFiling(
     _ filing: FirstHalfFiling, fiscalYearStart: String, fiscalYearEnd: String, halfEnd: String
@@ -221,7 +229,7 @@ func isFirstHalfFiling(
         if !periodStart.isEmpty && periodStart != fiscalYearStart { return false }
         return true
     case Api.docTypeQuarterlyReport:
-        return periodEnd == halfEnd && description.contains("第2四半期")
+        return periodEnd == halfEnd && isSecondQuarterDescription(description)
     default:
         return false
     }

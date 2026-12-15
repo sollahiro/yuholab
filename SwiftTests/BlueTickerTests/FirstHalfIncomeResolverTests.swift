@@ -164,6 +164,24 @@ import Testing
             .map(\.filing.docID) == ["H25"])
     }
 
+    /// 三菱商事など、概要が回次のない素の「四半期報告書」の会社: period_end が上期末のものだけ上期として選ぶ。
+    @Test func targetsAcceptBareQuarterlyDescriptionAtHalfEnd() {
+        let stored = StoredFirstHalfState(
+            years: [.init(fyEnd: "2024-03-31", h1DocID: nil)], latestDocID: nil)
+        let starts = ["2024-03-31": "2023-04-01"]
+        let filings = [
+            filing("Q1", type: "140", start: "2023-04-01", end: "2023-06-30", description: "四半期報告書"),
+            filing(
+                "Q2", type: "140", start: "2023-07-01", end: "2023-09-30",
+                submit: "2023-11-13 14:12", description: "四半期報告書"),
+            filing("Q3", type: "140", start: "2023-10-01", end: "2023-12-31", description: "四半期報告書"),
+        ]
+        let targets = firstHalfTargets(stored: stored, annualPeriodStarts: starts, filings: filings)
+        #expect(targets.map(\.filing.docID) == ["Q2"])
+        #expect(isSecondQuarterDescription("四半期報告書"))
+        #expect(!isSecondQuarterDescription("四半期報告書－第125期第1四半期(2022/04/01－2022/06/30)"))
+    }
+
     /// 決算期変更の年（12 か月でない）、期首の分からない年、訂正は選ばない。同じ年度は提出の新しい方。
     @Test func targetsSkipIrregularYearsAndAmendments() {
         let stored = StoredFirstHalfState(

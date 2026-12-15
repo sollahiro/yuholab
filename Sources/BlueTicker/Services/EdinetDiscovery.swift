@@ -230,7 +230,11 @@ enum EdinetDiscovery {
                 } else {
                     // 旧2Q四半期報告書: periodEnd は2Q末
                     if !docPeriodEnd.isEmpty && !docPeriodEnd.hasPrefix(halfEndStr) { continue }
-                    guard desc.contains("第2四半期") else { continue }
+                    // 概要に回次のない素の「四半期報告書」は、periodEnd が2Q末のものだけ採る。
+                    if desc.contains("第2四半期") {
+                    } else if !isSecondQuarterDescription(desc) || !docPeriodEnd.hasPrefix(halfEndStr) {
+                        continue
+                    }
                 }
                 candidates.append(doc)
             }

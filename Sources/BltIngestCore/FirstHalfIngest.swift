@@ -48,7 +48,8 @@ struct FirstHalfCompanyDocuments: Sendable, Equatable {
 }
 
 /// 会社開示府令(010)の有報(120)・半期報告書(160)・第2四半期報告書(140) だけを読む。
-/// 140 は概要に「第2四半期」を含むものだけ（第1・第3四半期は転送しない）。
+/// 140 は概要に「第2四半期」を含むもの、または回次のない素の「四半期報告書」だけ（第1・第3四半期は転送しない）。
+/// 最終の判定は `isFirstHalfFiling`（period_end が上期末）。
 func firstHalfDocumentRows(db: Database) async throws -> [FirstHalfDocumentRow] {
     let sql = try requireSQLDatabase(db)
     let rows = try await sql.raw("""
@@ -61,7 +62,9 @@ func firstHalfDocumentRows(db: Database) async throws -> [FirstHalfDocumentRow] 
         WHERE \(ident: "ordinance_code") = \(bind: Api.ordinanceCompanyDisclosure)
             AND (\(ident: "doc_type_code") IN (\(binds: [Api.docTypeAnnualReport, Api.docTypeHalfYearReport]))
                 OR (\(ident: "doc_type_code") = \(bind: Api.docTypeQuarterlyReport)
-                    AND \(ident: "doc_description") LIKE \(bind: "%第2四半期%")))
+                    AND (\(ident: "doc_description") LIKE \(bind: "%第2四半期%")
+                        OR (\(ident: "doc_description") NOT LIKE \(bind: "%第1四半期%")
+                            AND \(ident: "doc_description") NOT LIKE \(bind: "%第3四半期%")))))
         """).all()
     return try rows.map { row in
         FirstHalfDocumentRow(
