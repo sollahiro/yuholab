@@ -1006,6 +1006,11 @@ private struct HalfStackChart: View {
                     HalfStackStyle.fill(
                         context, bar(0, first, width: HalfStackStyle.innerBarWidth, minHeight: 4),
                         color: HalfStackStyle.color(first))
+                    // 通期が上期と同じ側に残る年（上期の黒字の一部を下期の赤字が打ち消す年など）は、下期の区間
+                    // （上期の端から通期まで）が上期の棒に重なるので、そこに下期の斜線を重ねる（2026-12-15）。
+                    if total == 0 || (total < 0) != (second < 0) {
+                        HalfStackStyle.stripes(context, bar(first, total, width: HalfStackStyle.frameWidth), color: secondColor)
+                    }
                     // 下期の枠は上期の端から通期まで。上期の側は少し先まで伸ばし、上期を包んでいるのを見せる。
                     var frame = bar(first, total, width: HalfStackStyle.frameWidth)
                     if y(first) <= y(total) {
