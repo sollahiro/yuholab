@@ -11,7 +11,7 @@
 //                     [--codes 7203,6758] [--doc-ids S100W0S7]
 //                     [--note-types per_share_information,property_plant_equipment_schedule,...]
 //                     [--axes segment,geography]
-//                     [--fields capex,depreciation]
+//                     [--fields capex,depreciation,equity_ratio,cet1_ratio,domestic_capital_ratio]
 //                                                            対象を DB へ取り込み（--stages で選択、既定は relations / overviews 以外の全て）。
 //                                                            financials-h1: 半期報告書(160)・第2四半期報告書(140)の上期の売上高・純利益を、
 //                                                            まだ読んでいない書類の分だけ company_financials へ足す（通期は組み直さない。--limit は社数）。

@@ -198,3 +198,34 @@ import Testing
         return String(decoding: try encoder.encode(years), as: UTF8.self)
     }
 }
+
+@Suite struct FinancialsRegulatoryRatioPatchTests {
+    @Test func newFieldsAreParsedAndNamedByPublicKey() {
+        #expect(
+            parseFinancialsPatchFields("equity_ratio, cet1_ratio,domestic_capital_ratio")
+                == [.equityRatio, .cet1Ratio, .domesticCapitalRatio])
+        #expect(FinancialsPatchField.equityRatio.rawValue == "equity_ratio")
+    }
+
+    @Test func assignWritesOnlyTheRatioAndNilClearsIt() throws {
+        var year = FinancialsYear(YearEntry(fyEnd: "2026-03-31", financialPeriod: "2026年03月期", rawData: RawData(), calculatedData: CalculatedData()))
+        FinancialsPatchField.cet1Ratio.assign(12.47, to: &year)
+        #expect(year.cet1Ratio == 12.47)
+        #expect(year.equityRatio == nil)
+        #expect(year.domesticCapitalRatio == nil)
+        FinancialsPatchField.cet1Ratio.assign(nil, to: &year)
+        #expect(year.cet1Ratio == nil)
+    }
+
+    @Test func ratiosRoundTripThroughRawData() {
+        var raw = RawData()
+        raw.equityRatio = 5.15
+        raw.domesticCapitalRatio = 12.3
+        let year = FinancialsYear(YearEntry(fyEnd: "2026-03-31", financialPeriod: "2026年03月期", rawData: raw, calculatedData: CalculatedData()))
+        #expect(year.equityRatio == 5.15)
+        #expect(year.toYearEntry().rawData.equityRatio == 5.15)
+        #expect(year.toYearEntry().rawData.domesticCapitalRatio == 12.3)
+        #expect(year.jsonObject()["equity_ratio"] as? Double == 5.15)
+        #expect(year.jsonObject()["cet1_ratio"] is NSNull)
+    }
+}

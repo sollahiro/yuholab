@@ -162,7 +162,7 @@ DATABASE_URL="$BLT_NEON_WRITE_DATABASE_URL" ./.build/release/blt-ingest ingest \
 
 内訳の 1 軸だけ再取り込みする例: `--stages breakdowns --axes capex`（行を消したあと `--codes` と併用）。
 
-financials の項目だけを組み直す例: `--stages financials --fields capex,depreciation`（`--codes` と併用すればその会社だけ）。
+financials の項目だけを組み直す例: `--stages financials --fields capex,depreciation`（`--codes` と併用すればその会社だけ）。自己資本比率と銀行の規制比率を既存行へ足す例: `--stages financials --fields equity_ratio,cet1_ratio,domestic_capital_ratio`（版は上げない。銀行の 2 項目は銀行だけ値が入る）。
 
 `cache_version` バンプ可否は versioning ルール。LLM 出力だけの訂正は上げない。現行版の clean な LLM 行は `--codes` でも skip されるため、対象行を消すか `needs_review=true` にしてから個別 ingest する。
 
