@@ -27,30 +27,38 @@ import Testing
     }
 
     static let equityCases: [EquityCase] = [
-        // source: code=7203 fy_end=2026-03-31 doc_id=S100Y8NY field=equity_ratio（IFRS 親会社所有者帰属持分比率）
+        // source: code=7203 fy_end=2026-03-31 doc_id=S100Y8NY page=0 field=equity_ratio
         .init(name: "トヨタ（IFRS。`EquityToAssetRatioIFRS…` は 1 株当たり純資産なので使わない）", docID: "S100Y8NY", percent: 37.8),
-        // source: code=4502 fy_end=2026-03-31 doc_id=S100YB5L field=equity_ratio
+        // source: code=4502 fy_end=2026-03-31 doc_id=S100YB5L page=0 field=equity_ratio
         .init(name: "武田薬品（IFRS）", docID: "S100YB5L", percent: 47.9),
-        // source: code=6758 fy_end=2026-03-31 doc_id=S100YE2C field=equity_ratio
+        // source: code=6758 fy_end=2026-03-31 doc_id=S100YE2C page=0 field=equity_ratio
         .init(name: "ソニーG（IFRS。金融子会社の分離で前期から大きく動く）", docID: "S100YE2C", percent: 51.8),
-        // source: code=8306 fy_end=2026-03-31 doc_id=S100YJQO field=equity_ratio
+        // source: code=8306 fy_end=2026-03-31 doc_id=S100YJQO page=0 field=equity_ratio
         .init(name: "三菱UFJ（銀行は純資産ベース。規制比率ではない）", docID: "S100YJQO", percent: 5.15),
-        // source: code=7167 fy_end=2026-03-31 doc_id=S100YAVM field=equity_ratio
+        // source: code=7167 fy_end=2026-03-31 doc_id=S100YAVM page=0 field=equity_ratio
         .init(name: "めぶきFG（連結。単体は 87.61%）", docID: "S100YAVM", percent: 5.08),
     ]
 
     static let bankCases: [BankCase] = [
-        // source: field=bank.cet1_ratio（国際統一基準）
+        // source: code=8306 fy_end=2026-03-31 doc_id=S100YJQO page=0 field=bank.cet1_ratio
         .init(name: "三菱UFJ（1 列）", docID: "S100YJQO", cet1: 12.47, domestic: nil),
+        // source: code=8316 fy_end=2026-03-31 doc_id=S100YERK page=0 field=bank.cet1_ratio
         .init(name: "三井住友FG（前期・当期の 2 列）", docID: "S100YERK", cet1: 12.41, domestic: nil),
+        // source: code=8411 fy_end=2026-03-31 doc_id=S100YF8Y page=90 field=bank.cet1_ratio
         .init(name: "みずほFG（丸数字・％が別セル・右端が比較）", docID: "S100YF8Y", cet1: 13.16, domestic: nil),
+        // source: code=8331 fy_end=2026-03-31 doc_id=S100YDSE page=0 field=bank.cet1_ratio
         .init(name: "千葉銀行（全角のＴｉｅｒ）", docID: "S100YDSE", cet1: 15.02, domestic: nil),
+        // source: code=7186 fy_end=2026-03-31 doc_id=S100YA32 page=0 field=bank.cet1_ratio
         .init(name: "7186（項目番号にピリオド無し・2 列）", docID: "S100YA32", cet1: 14.42, domestic: nil),
-        // source: field=bank.domestic_capital_ratio（国内基準）
+        // source: code=7167 fy_end=2026-03-31 doc_id=S100YAVM page=0 field=bank.domestic_capital_ratio
         .init(name: "めぶきFG（国内基準）", docID: "S100YAVM", cet1: nil, domestic: 12.30),
+        // source: code=5838 fy_end=2026-03-31 doc_id=S100YGME page=0 field=bank.domestic_capital_ratio
         .init(name: "楽天銀行（国内基準・連結が先）", docID: "S100YGME", cet1: nil, domestic: 10.74),
+        // source: code=8381 fy_end=2026-03-31 doc_id=S100YBU8 page=0 field=bank.domestic_capital_ratio
         .init(name: "8381（単位の列・右端が増減）", docID: "S100YBU8", cet1: nil, domestic: 11.85),
+        // source: code=8308 fy_end=2026-03-31 doc_id=S100YDP3 page=0 field=bank.domestic_capital_ratio
         .init(name: "りそな（国内基準）", docID: "S100YDP3", cet1: nil, domestic: 12.54),
+        // source: code=8559 fy_end=2026-03-31 doc_id=S100YF85 page=0 field=bank.domestic_capital_ratio
         .init(name: "豊和銀行（連結なし・2 列）", docID: "S100YF85", cet1: nil, domestic: 8.36),
     ]
 
