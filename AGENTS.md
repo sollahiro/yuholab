@@ -5,7 +5,7 @@
 - 本番 write は `BLT_NEON_WRITE_DATABASE_URL` の明示指定時だけ行う。RO への書き込みと本番 schema の削除は禁止。
 - Linux / 新しい Swift では、CI・Dockerfile と同じ `-Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility` を build / test に付ける。
 - iOS（`Apps/BlueTicker`）の型検査・ビルドは CI の `ios` ジョブ（`xcode-27`。iOS 27.1 SDK 限定 API を使うため）で行う。TestFlight / Archive は Xcode Cloud（配布専用。マージ品質ゲートにしない）。詳細は `docs/ios-client.md`。
-- 新機能・XBRL・本番 ingest・release・tracker・デプロイは対応する `.agents/skills/` に従う。取り込み運用の Git 正本は `.agents/skills/production-ingest/SKILL.md` のみ（固定の起動スクリプトは置かない）。会社アイコンの品質基準は `.agents/skills/company-icon-quality/SKILL.md`（R2 手置き。fetch / ingest パイプラインは無い）。
+- 新機能・XBRL・本番 ingest・release・tracker・デプロイは対応する `.agents/skills/` に従う。取り込み運用の Git 正本は `.agents/skills/production-ingest/SKILL.md` のみ（固定の起動スクリプトは置かない）。会社アイコンの品質基準は `.agents/skills/company-icon-quality/SKILL.md`（R2 手置き。fetch / ingest パイプラインは無い）。保険会社の連結規制ESR（`esr`）の手入力・年次更新は `.agents/skills/insurance-esr-update/SKILL.md`。
 - 外部 API・CLI・DB schema・設定・公開契約の変更と、本番 write / 公開範囲の拡張はユーザー確認なしに行わない。
 - 製品面は REST・iOS・公開 MCP コネクタ（HAPIS）。コネクタに出すツールと引数の範囲は `hapis/catalog.json` が正本（`hapis/README.md`、`docs/public-api.md`）。
 - Contract `cache_version` / `fin-vN` / `screen-vN` は破壊的変更のときだけバンプする（`.agents/rules/versioning.md`）。

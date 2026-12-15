@@ -49,6 +49,9 @@
 //                             [--include-revoked]
 //                                                            上書きの一覧（read。DATABASE_URL）。
 //   （書き込みを伴うコマンドは排他ロックで同時に 1 つだけ。BLT_INGEST_LOCK_FILE / BLT_INGEST_LOCK_WAIT_SEC。IngestProcessLock.swift）
+//   blt-ingest solvency import --file <path.tsv> [--created-by NAME] [--replace] [--dry-run]
+//   blt-ingest solvency list [--code 8766] [--include-revoked]
+//   blt-ingest solvency revoke --code 8766 --period-end YYYY-MM-DD [--dry-run]
 //   blt-ingest overrides revoke --id UUID
 //   blt-ingest overrides revoke --edinet-code E --period-end YYYY-MM-DD --item capex
 //                                                            有効行を revoke。WRITE URL 必須。
@@ -170,8 +173,25 @@ do {
                 periodEnd: optionValue("--period-end", in: argv)
             )
         )
+    } else if argv.count > 1, argv[1] == "solvency" {
+        guard argv.count > 2 else {
+            printError("blt-ingest error: solvency のサブコマンドは import / list / revoke です\n")
+            exit(1)
+        }
+        try await runSolvencyRatioCommand(
+            SolvencyRatioCLIArgs(
+                subcommand: argv[2],
+                file: optionValue("--file", in: argv),
+                createdBy: optionValue("--created-by", in: argv),
+                dryRun: argv.contains("--dry-run"),
+                replace: argv.contains("--replace"),
+                code: optionValue("--code", in: argv),
+                periodEnd: optionValue("--period-end", in: argv),
+                includeRevoked: argv.contains("--include-revoked")
+            )
+        )
     } else {
-        printError("blt-ingest error: サブコマンドを指定してください（migrate / sync / ingest / master-data-upload / overrides）。配信サーバーは blt-server です\n")
+        printError("blt-ingest error: サブコマンドを指定してください（migrate / sync / ingest / master-data-upload / overrides / solvency）。配信サーバーは blt-server です\n")
         exit(1)
     }
 } catch {
