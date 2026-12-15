@@ -80,7 +80,6 @@ struct AnalysisView: View {
                     CapexDepreciationSection(years: years, currency: currency)
                     CashAllocationSection(years: years, currency: currency)
                     ProductivitySection(years: years, currency: currency)
-                    MajorShareholdersCard(code: code)
                 }
                 .padding(Theme.cardContentInset)
             case .twoColumn:
@@ -89,7 +88,6 @@ struct AnalysisView: View {
                         PerformanceSection(years: performanceYears, currency: currency)
                         BreakdownSections(model: breakdown)
                         ProductivitySection(years: years, currency: currency)
-                        MajorShareholdersCard(code: code)
                     }
                     VStack(spacing: Theme.cardContentInset) {
                         BusinessProfitSection(years: years, currency: currency, terms: terms)
@@ -120,7 +118,6 @@ struct AnalysisView: View {
                     b.mergedCard(CapexDepreciationSection(years: years, currency: currency), rows: rows.capexDepreciation)
                     b.mergedCard(CashAllocationSection(years: years, currency: currency), rows: rows.cashAllocation)
                     b.mergedCard(ProductivitySection(years: years, currency: currency), rows: rows.productivity)
-                    MajorShareholdersCard(code: code)
                 }
                 .padding(Theme.cardContentInset)
             }

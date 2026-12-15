@@ -191,40 +191,6 @@ struct CompanyOverviewResponse: Codable {
     }
 }
 
-/// `GET /v1/companies/{code}/relations`。画面が読むキーだけ持つ（公開 JSON の手書き）。
-struct CompanyRelationsResponse: Codable {
-    var code: String
-    var relations: [CompanyRelationItem]
-}
-
-struct CompanyRelationItem: Codable, Hashable {
-    /// `major_shareholder` / `major_shareholder_of`。
-    var type: String
-    /// 上場企業に名寄せできたときだけ値がある。
-    var company: RelationCompany?
-    var nameRaw: String
-    var majorShareholder: RelationMajorShareholder?
-
-    enum CodingKeys: String, CodingKey {
-        case type, company
-        case nameRaw = "name_raw"
-        case majorShareholder = "major_shareholder"
-    }
-}
-
-struct RelationCompany: Codable, Hashable {
-    var code: String
-    var name: String
-}
-
-struct RelationMajorShareholder: Codable, Hashable {
-    var rank: Int?
-    /// 割合（0.128 = 12.8%）。
-    var ratio: Double?
-    /// 株主の区分（`trust` / `foreign` / `insurer` / `securities` / `bank` / `employee_stock` / `corporation` / `person` / `other`）。サーバーが決める。決まらないときは null。
-    var category: String?
-}
-
 struct APIErrorBody: Codable {
     var error: String?
     var status: Int?

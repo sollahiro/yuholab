@@ -38,7 +38,6 @@
 		AA0000000000000000000081 /* StackedLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000081 /* StackedLayout.swift */; };
 		AA0000000000000000000082 /* BreakdownBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000082 /* BreakdownBuilder.swift */; };
 		AA0000000000000000000083 /* BreakdownCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000083 /* BreakdownCards.swift */; };
-		AA0000000000000000000106 /* MajorShareholdersCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000106 /* MajorShareholdersCard.swift */; };
 		AA0000000000000000000040 /* FeedRSS.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000040 /* FeedRSS.swift */; };
 		AA0000000000000000000041 /* FeedRSSStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000041 /* FeedRSSStore.swift */; };
 		AA0000000000000000000042 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000042 /* InfoPlist.xcstrings */; };
@@ -91,7 +90,6 @@
 		BB0000000000000000000081 /* StackedLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StackedLayout.swift; sourceTree = "<group>"; };
 		BB0000000000000000000082 /* BreakdownBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BreakdownBuilder.swift; sourceTree = "<group>"; };
 		BB0000000000000000000083 /* BreakdownCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BreakdownCards.swift; sourceTree = "<group>"; };
-		BB0000000000000000000106 /* MajorShareholdersCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MajorShareholdersCard.swift; sourceTree = "<group>"; };
 		BB0000000000000000000040 /* FeedRSS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedRSS.swift; sourceTree = "<group>"; };
 		BB0000000000000000000041 /* FeedRSSStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedRSSStore.swift; sourceTree = "<group>"; };
 		BB0000000000000000000042 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
@@ -212,7 +210,6 @@
 				BB0000000000000000000017 /* OverviewText.swift */,
 				BB0000000000000000000018 /* AnalysisView.swift */,
 				BB0000000000000000000083 /* BreakdownCards.swift */,
-				BB0000000000000000000106 /* MajorShareholdersCard.swift */,
 			);
 			path = Ticker;
 			sourceTree = "<group>";
@@ -387,7 +384,6 @@
 				AA0000000000000000000081 /* StackedLayout.swift in Sources */,
 				AA0000000000000000000082 /* BreakdownBuilder.swift in Sources */,
 				AA0000000000000000000083 /* BreakdownCards.swift in Sources */,
-				AA0000000000000000000106 /* MajorShareholdersCard.swift in Sources */,
 				AA0000000000000000000040 /* FeedRSS.swift in Sources */,
 				AA0000000000000000000041 /* FeedRSSStore.swift in Sources */,
 				AA0000000000000000000100 /* LargeScreenModel.swift in Sources */,

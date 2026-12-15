@@ -322,8 +322,27 @@ enum GeographyAssetCells {
     private static func unitInHeader(_ grid: [[String]]) -> Double? {
         for row in grid.prefix(2) {
             for cell in row {
-                if let unit = CompanyRelationsExtractor.amountUnitMultiplier(in: cell) { return unit }
+                if let unit = amountUnitMultiplier(in: cell) { return unit }
             }
+        }
+        return nil
+    }
+
+    private static let unitPattern = try! NSRegularExpression(
+        pattern: #"単位\s*[:：]?\s*(千円|百万円|億円|円)"#)
+    private static let headerUnitPattern = try! NSRegularExpression(
+        pattern: #"[（(]\s*(千円|百万円|億円|円)\s*[）)]"#)
+
+    /// 「(単位：千円)」「売上高(百万円)」を円への倍率にする。
+    private static func amountUnitMultiplier(in text: String) -> Double? {
+        let t = text.precomposedStringWithCompatibilityMapping
+        let ns = t as NSString
+        let range = NSRange(location: 0, length: ns.length)
+        if let m = unitPattern.firstMatch(in: t, range: range) {
+            return AmountUnit.yenMultiplier(forToken: ns.substring(with: m.range(at: 1)))
+        }
+        if let m = headerUnitPattern.firstMatch(in: t, range: range) {
+            return AmountUnit.yenMultiplier(forToken: ns.substring(with: m.range(at: 1)))
         }
         return nil
     }

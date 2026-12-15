@@ -23,10 +23,6 @@ public enum IngestTarget: String, CaseIterable, Sendable {
     /// 銘柄 Overview（company_overviews、会社1社=1行の短い会社説明）。
     /// `OPENROUTER_OVERVIEW_API_KEY` 未設定時は対象に含めてもスキップされる。
     case overviews
-    /// 関係（company_relations。大株主。会社ごとに最新有報1件）。
-    /// 区分の目印が無い関係会社表だけ Jev（`OPENROUTER_DECISION_API_KEY` 未設定時は区分保留のまま格納）。
-    /// 名前解決（銘柄コード）は決定論。
-    case relations
 }
 
 /// `--note-types` の CSV 値を note_type の集合へ変換する（`statement-notes` ステージ専用）。
@@ -45,15 +41,13 @@ public func parseStatementNoteTypes(_ csv: String?) -> Set<String>? {
     return result.isEmpty ? nil : result
 }
 
-/// `--stages` 省略時の対象。`relations` は関係会社表の Jev を伴うため `--stages relations` の明示指定だけ。
+/// `--stages` 省略時の対象。
 /// `overviews`（会社概要）は一度入れたら固定でよく、モデル停止などで定期実行が既存行を壊した前例があるため、
 /// 定期取り込みに載せない（`--stages overviews` の明示指定だけ。新規上場の追加や再生成は手動）。
-public let defaultIngestTargets = Set(IngestTarget.allCases).subtracting([
-    .relations, .overviews,
-])
+public let defaultIngestTargets = Set(IngestTarget.allCases).subtracting([.overviews])
 
 /// `--stages` の CSV 値を取り込み対象の集合へ変換する。
-/// - `nil`（フラグ未指定）: `relations` / `overviews` を除く全対象（いずれも明示指定だけ）。
+/// - `nil`（フラグ未指定）: `overviews` を除く全対象（`overviews` は明示指定だけ）。
 /// - 有効なトークンのみ（例 `"financials"`, `"financials,statements"`, 空白許容）: その集合。
 /// - 未知トークンを含む・有効なトークンが 0 個（`""` や `","`）: `nil`（呼び出し側で usage エラー）。
 public func parseIngestTargets(_ csv: String?) -> Set<IngestTarget>? {

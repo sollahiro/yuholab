@@ -192,7 +192,7 @@ final class CompanyOverviewClassifyRow: Model, @unchecked Sendable {
     init() {}
 }
 
-// MARK: - 会社単位ステージ共通（overviews / relations）
+// MARK: - 会社単位ステージ共通（overviews）
 
 /// 上場（listedCodes）× 会社有報(120・府令010) の直近1件を会社ごとに選ぶ。
 /// `explicitCodes` を渡すとその集合だけを対象にし、listedCodes 未収録でも有報があれば含める。

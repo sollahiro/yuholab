@@ -438,23 +438,6 @@ public enum BreakdownResolveResult: Sendable {
 }
 
 public extension BltServerContext {
-    /// 関係（顧客・大株主）の抽出（ingest 用。stage は `relations`）。
-    func extractCompanyRelations(
-        docID: String, correctionDocIDs: [String] = []
-    ) async -> CompanyRelationsResolveResult {
-        guard let xbrlDir = await downloadAnnualFilingXbrl(
-            docID: docID, correctionDocIDs: correctionDocIDs
-        ) else { return .failed }
-        return .extracted(CompanyRelationsExtractor.extract(xbrlDir: xbrlDir).extraction)
-    }
-
-    /// 名前解決の EDINET 提出者索引（`assets/EdinetcodeDlInfo.csv` の全行）。
-    func relationNameDirectory() async -> RelationNameDirectory {
-        RelationNameDirectory(filers: await edinetFilerNames())
-    }
-}
-
-public extension BltServerContext {
     /// Overview 生成（ingest 用）。Filing `texts` には足さない。格納先は `company_overviews`
     /// （会社1社=1行。stage は `overviews`。公開 REST は `GET /v1/companies/{code}/overview`）。
     /// 社名・業種はマスタから引く（プロンプト用。本文からの補完には使わない）。

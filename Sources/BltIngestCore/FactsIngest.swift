@@ -25,7 +25,7 @@ let segmentTransitionsAllEnv = "BLT_SEGMENT_TRANSITIONS_ALL"
 /// 内訳取り込み（product_service/geography・決定論指標軸ともに上場全体。日経225は処理順の先頭寄せ）を取り込む。
 ///
 /// `targets` は実行する financials/breakdowns/statements/statement-notes/overviews の集合
-/// （CLI: `--stages breakdowns` 等）。既定は relations / overviews 以外（明示指定だけ）。overviews は
+/// （CLI: `--stages breakdowns` 等）。既定は overviews 以外（明示指定だけ）。overviews は
 /// `OPENROUTER_OVERVIEW_API_KEY` 未設定時はスキップされる。
 /// 例えば有報セクション取り込みだけを先に流したいとき、重い financials の全件 drain を挟まずに済む。
 /// `codes` は financials/breakdowns の対象を明示的な証券コード集合に絞る（CLI: `--codes 7203,6758`）。
@@ -172,7 +172,7 @@ public func runFactsIngestCommand(
         if inFlightOriginalIDs.isEmpty {
             let companyWide =
                 targets.contains(.financials)
-                || targets.contains(.overviews) || targets.contains(.relations)
+                || targets.contains(.overviews)
             inFlightListedCodes = codes ?? (companyWide ? listed : [])
         } else {
             inFlightListedCodes = []
@@ -501,26 +501,6 @@ public func runFactsIngestCommand(
                     app.logger, target: "overviews", attempted: s10.attempted, stored: s10.stored,
                     failed: s10.failed, skipped: s10.skipped, notApplicable: s10.notApplicable)
             }
-        }
-        if targets.contains(.relations) {
-            // 関係取り込み: 上場企業の最新有報1件（overviews と同じ選び方）。名前解決は決定論。
-            let s11 = try await runRelationsIngest(
-                db: app.db, listedCodes: listed, limit: stageLimit, explicitCodes: codes,
-                priorityCodes: priority, cachedDocIDs: cachedDocIDs, forceDocIDs: forceDocIDs,
-                onlyDocIDs: docIDs,
-                directory: await context.relationNameDirectory(), logger: app.logger
-            ) { docID, _ in
-                await context.extractCompanyRelations(
-                    docID: docID, correctionDocIDs: correctionIDsByOriginal[docID] ?? [])
-            }
-            logIngestSummary(
-                app.logger, target: "relations", attempted: s11.attempted, stored: s11.stored,
-                failed: s11.failed, skipped: s11.skipped)
-            app.logger.notice(
-                "関係取り込み 解き直し",
-                metadata: [
-                    "event": "relations_reresolved", "changed": .stringConvertible(s11.reresolved),
-                ])
         }
     } catch {
         await app.asyncShutdown()

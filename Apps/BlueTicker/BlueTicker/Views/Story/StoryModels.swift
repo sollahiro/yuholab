@@ -43,7 +43,6 @@ enum StoryCardKind: Int, CaseIterable, Identifiable {
     case capexDepreciation
     case cashAllocation
     case productivity
-    case shareholders
 
     var id: Int { rawValue }
 
@@ -58,7 +57,6 @@ enum StoryCardKind: Int, CaseIterable, Identifiable {
         case .capexDepreciation: "設備投資と減価償却"
         case .cashAllocation: "財務の健全性"
         case .productivity: "従業員数"
-        case .shareholders: "株主構成"
         }
     }
 
@@ -70,7 +68,7 @@ enum StoryCardKind: Int, CaseIterable, Identifiable {
     /// 数値の表を付けるカード（財務のカード）。表は上へのスワイプで出す。
     var hasNumberTable: Bool {
         switch self {
-        case .segment, .region, .shareholders: false
+        case .segment, .region: false
         default: true
         }
     }

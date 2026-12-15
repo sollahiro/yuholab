@@ -703,8 +703,6 @@ private struct StoryCardContent: View {
             } else {
                 StoryPlaceholderCard(title: kind.title, message: nil)
             }
-        case .shareholders:
-            MajorShareholdersCard(code: company.code)
         default:
             if let response = data.response {
                 financialCard(response)
@@ -734,7 +732,7 @@ private struct StoryCardContent: View {
             CashAllocationSection(years: context.years, currency: context.currency)
         case .productivity:
             ProductivitySection(years: context.years, currency: context.currency)
-        case .segment, .region, .shareholders:
+        case .segment, .region:
             EmptyView()
         }
     }
@@ -803,7 +801,7 @@ private struct StoryNumberTableCard: View {
             YearValueTable(years: context.years, rows: rows.cashAllocation)
         case .productivity:
             YearValueTable(years: context.years, rows: rows.productivity)
-        case .segment, .region, .shareholders:
+        case .segment, .region:
             EmptyView()
         }
     }

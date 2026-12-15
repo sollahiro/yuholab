@@ -19,8 +19,8 @@ import Testing
         #expect(ids.contains("get-feed-updates"))
         // 検索トレンドは廃止した。
         #expect(!ids.contains("get-feed-trend"))
-        let relations = apiSkillsCatalog().first { $0.id == "get-relations" }
-        #expect(relations?.path == "/v1/companies/{code}/relations")
+        // 大株主（relations）は廃止した。
+        #expect(!ids.contains("get-relations"))
     }
 
     @Test func searchCompaniesQueryIsOptionalOnRest() throws {
@@ -89,7 +89,7 @@ import Testing
         #expect(!skill.description.contains("axis=business"))
         #expect(skill.description.contains("needs_review"))
         #expect(skill.description.contains("interest_bearing_debt_lease_denominator_from_notes"))
-        #expect(apiSkillsSchemaVersion == 33)
+        #expect(apiSkillsSchemaVersion == 34)
         #expect(!skill.description.contains("capital_expenditures / noncurrent_asset_additions。"))
         let waterfall = try #require(apiSkill(id: "get-segment-waterfall"))
         #expect(waterfall.path == "/v1/companies/{code}/waterfall/segment")

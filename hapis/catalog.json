@@ -142,43 +142,6 @@
     },
     {
       "method": "GET",
-      "path": "/v1/companies/{code}/relations",
-      "operation_id": "get-relations",
-      "summary": "Major shareholders",
-      "description": "Major shareholders disclosed in the issuer's annual reports (stored data only). Each row cites its source filing.",
-      "parameters": [
-        {
-          "name": "code",
-          "in": "path",
-          "required": true,
-          "description": "Issuer ticker code (e.g. 9409).",
-          "schema": { "type": "string" }
-        },
-        {
-          "name": "type",
-          "in": "query",
-          "required": false,
-          "description": "Comma-separated: major_shareholder. Omit for all types.",
-          "schema": { "type": "string" }
-        },
-        {
-          "name": "limit",
-          "in": "query",
-          "required": false,
-          "description": "Page size (default 200, max 1000).",
-          "schema": { "type": "integer" }
-        },
-        {
-          "name": "cursor",
-          "in": "query",
-          "required": false,
-          "description": "next_cursor from the previous response. Only valid with the same type.",
-          "schema": { "type": "string" }
-        }
-      ]
-    },
-    {
-      "method": "GET",
       "path": "/v1/companies/{code}/breakdown",
       "operation_id": "get-breakdown",
       "summary": "Segment breakdown",

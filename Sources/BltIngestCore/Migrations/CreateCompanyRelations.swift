@@ -4,7 +4,6 @@
 // 表は `.ignoreExisting()`、索引は `CREATE INDEX IF NOT EXISTS`（AddCodeSubmitDateTimeIndexes と同じ理由。
 // autoMigrate の再試行で、表の作成だけ済んだ途中失敗から復帰できるようにする）。
 
-import BltStoreCore
 import FluentKit
 import SQLKit
 
@@ -13,7 +12,7 @@ struct CreateCompanyRelations: AsyncMigration {
     var name: String { "BltServerCore.CreateCompanyRelations" }
 
     func prepare(on database: Database) async throws {
-        try await database.schema(CompanyRelation.schema)
+        try await database.schema("company_relations")
             .id()
             .field("code", .string, .required)
             .field("doc_id", .string, .required)
@@ -64,6 +63,6 @@ struct CreateCompanyRelations: AsyncMigration {
     }
 
     func revert(on database: Database) async throws {
-        try await database.schema(CompanyRelation.schema).delete()
+        try await database.schema("company_relations").delete()
     }
 }
