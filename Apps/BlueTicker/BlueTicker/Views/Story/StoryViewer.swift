@@ -49,6 +49,8 @@ struct StoryViewer: View {
     @State private var tableSheetBottomInset: CGFloat = 0
     /// 後ろの画面を縮めているか。シートが下がり始めた時点で戻すため、`showsTable`（シートが消えきってから変わる）とは分けて持つ。
     @State private var tableBackdropShrunk = false
+    /// 隠すときの Haptic を鳴らし済みか。シートが下がり始めた時点で鳴らし、消えきったときに 2 回目を鳴らさない。
+    @State private var tableHideHapticPlayed = false
     /// 下へのスワイプで閉じかけている最中か。始まったら、指を離すまで枠が指に付いてくる。
     @State private var dismissing = false
     /// 下へ一定以上下ろして、指を離す前に閉じ始めた。このあとの指の動きは無視する。
@@ -435,6 +437,7 @@ struct StoryViewer: View {
             ListHaptics.numberTableShown()
             showsTable = true
             tableBackdropShrunk = true
+            tableHideHapticPlayed = false
         } else {
             hideTable()
         }
@@ -443,28 +446,28 @@ struct StoryViewer: View {
     /// 数値の表を隠す。Haptic あり（シートが下がり始めた時点で鳴らし済みなら鳴らさない）。
     private func hideTable() {
         guard showsTable else { return }
-        if tableBackdropShrunk { ListHaptics.numberTableHidden() }
+        if !tableHideHapticPlayed { ListHaptics.numberTableHidden() }
+        tableHideHapticPlayed = false
         tableBackdropShrunk = false
         showsTable = false
         // シートが出た瞬間に指のスワイプが打ち切られて、終わりの知らせが来ないことがある。次のスワイプを受けられるよう戻す。
         tableToggledInDrag = false
     }
 
-    /// シートが下がり始めた。外のタップなどで指を使わずに隠すときはそのまま戻し、指で引き下げているときも後ろの画面は先に戻す。
-    private func tableSheetWillDismiss(interactive: Bool) {
-        guard tableBackdropShrunk else { return }
+    /// シートが下がり始めた（指で引き下げ始めた・外をタップした）。引き上げたときと同じく、その時点で Haptic を鳴らし、
+    /// 後ろの画面も先に戻す（2026-12-15。指を離して隠しきるまで待つと、引き下げても振動しないように感じる）。
+    private func tableSheetWillDismiss(interactive _: Bool) {
+        guard showsTable, !tableHideHapticPlayed else { return }
         tableBackdropShrunk = false
-        if !interactive { ListHaptics.numberTableHidden() }
+        tableHideHapticPlayed = true
+        ListHaptics.numberTableHidden()
     }
 
-    /// 指を離した。引き下げをやめてシートが戻ったら、後ろの画面も縮め直す。隠しきるときは Haptic を鳴らす。
+    /// 指を離した。引き下げをやめてシートが戻ったら、後ろの画面を縮め直し、次の引き下げでまた鳴らす。
     private func tableSheetInteractionEnded(cancelled: Bool) {
-        guard showsTable else { return }
-        if cancelled {
-            tableBackdropShrunk = true
-        } else {
-            ListHaptics.numberTableHidden()
-        }
+        guard showsTable, cancelled else { return }
+        tableBackdropShrunk = true
+        tableHideHapticPlayed = false
     }
 
     // MARK: - 操作
