@@ -6,6 +6,8 @@ import FluentKit
 import SQLKit
 
 struct CreateCompanySolvencyRatios: AsyncMigration {
+    var name: String { "BltServerCore.CreateCompanySolvencyRatios" }
+
     func prepare(on database: Database) async throws {
         try await database.schema(CompanySolvencyRatioRow.schema)
             .id()
