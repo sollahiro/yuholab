@@ -6,13 +6,12 @@
 //                                                            冒頭で同じ適用を行う。blt-server のデプロイ前に実行する）
 //   blt-ingest sync [--from YYYY-MM-DD] [--to YYYY-MM-DD]    EDINET 書類一覧を DB へ同期
 //   blt-ingest ingest [--limit N] [--stages financials,financials-h1,
-//                     breakdowns,statements,statement-notes,overviews,
-//                     relations]
+//                     breakdowns,statements,statement-notes,overviews]
 //                     [--codes 7203,6758] [--doc-ids S100W0S7]
 //                     [--note-types per_share_information,property_plant_equipment_schedule,...]
 //                     [--axes segment,geography]
 //                     [--fields capex,depreciation,equity_ratio,cet1_ratio,domestic_capital_ratio]
-//                                                            対象を DB へ取り込み（--stages で選択、既定は relations / overviews 以外の全て）。
+//                                                            対象を DB へ取り込み（--stages で選択、既定は overviews 以外の全て）。
 //                                                            financials-h1: 半期報告書(160)・第2四半期報告書(140)の上期の売上高・純利益を、
 //                                                            まだ読んでいない書類の分だけ company_financials へ足す（通期は組み直さない。--limit は社数）。
 //                                                            breakdowns: product_service/geography は上場全体（--limit 適用）、
@@ -91,7 +90,7 @@ do {
         )
     } else if argv.count > 1, argv[1] == "ingest" {
         guard let targets = parseIngestTargets(optionValue("--stages", in: argv)) else {
-            printError("blt-ingest error: --stages は financials,financials-h1,breakdowns,statements,statement-notes,overviews,relations のカンマ区切りで指定してください\n")
+            printError("blt-ingest error: --stages は financials,financials-h1,breakdowns,statements,statement-notes,overviews のカンマ区切りで指定してください\n")
             exit(1)
         }
         // `optionValue` はフラグが argv 末尾（値なし）のとき nil を返し、フラグ未指定と区別できない。

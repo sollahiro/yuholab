@@ -21,7 +21,7 @@ import Vapor
             try await app.migrator.setupIfNeeded().get()
             let pending = try await app.migrator.previewPrepareBatch().get().map(\.0)
 
-            #expect(pending.count == 35)
+            #expect(pending.count == 36)
             for migration in pending {
                 #expect(migration.name == "BltServerCore.\(String(describing: type(of: migration)))")
             }

@@ -202,24 +202,6 @@ func registerRoutes(
             notFoundMessage: "会社説明は未算出です")
     }
 
-    // GET /v1/companies/{code}/relations?type=major_shareholder&limit=200&cursor=...
-    // DB（関係取り込み company_relations）の格納行のみを返す。ライブ抽出へはフォールバックしない。
-    // 不正なコード・未知の type は 400、未格納（公開できる行が無い。廃止した type=customer/supplier/major_shareholder_of だけの要求を含む）は 404、DB 非接続は 503。
-    v1.get("companies", ":code", "relations") { req async -> Response in
-        let code = req.parameters.get("code") ?? ""
-        let result = await serveStoredRelations(
-            code: code, types: req.query[String.self, at: "type"],
-            limit: req.query[Int.self, at: "limit"], cursor: req.query[String.self, at: "cursor"],
-            db: dbAvailable ? req.db : nil, logger: req.logger)
-        switch result {
-        case .ok(let value): return jsonResponse(value, status: .ok)
-        case .badRequest(let message): return errorResponse(.badRequest, message: message)
-        case .notFound: return errorResponse(.notFound, message: "大株主は未抽出です")
-        case .dbUnavailable:
-            return errorResponse(.serviceUnavailable, message: "財務データベースに接続できません")
-        }
-    }
-
     // GET /v1/companies/{code}/breakdown?axis=geography&doc_id=...
     // DB（内訳取り込み company_breakdowns）の格納済み内訳のみを返す。
     // axis は segment / geography / 決定論指標軸（省略時 segment）。product_service は廃止（404）。

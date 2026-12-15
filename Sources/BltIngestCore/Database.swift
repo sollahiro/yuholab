@@ -98,7 +98,7 @@ package func registerBltMigrations(_ migrations: Migrations) {
     migrations.add(RestrictManualXbrlOverridesToCapex())
     // 保険会社の連結規制ESR（手入力。`blt-ingest solvency`）。
     migrations.add(CreateCompanySolvencyRatios())
-    // 関係取り込み: 大株主（company_relations、書類×相手単位）。stage は `relations`。
+    // 関係取り込み（廃止済み）: 大株主（company_relations）。適用済み環境の履歴を保つため登録だけ残し、DropCompanyRelations で削除する。
     migrations.add(CreateCompanyRelations())
     migrations.add(AddVotingRatioDetailToCompanyRelations())
     // 閉じた数値 fact 投影テーブル edinet_xbrl_facts を削除（不可逆。IF EXISTS）。
@@ -106,6 +106,8 @@ package func registerBltMigrations(_ migrations: Migrations) {
     migrations.add(CreateCompanySegmentTransitions())
     // 業種 KPI テーブル industry_kpi_facts を削除（不可逆。IF EXISTS）。
     migrations.add(DropIndustryKpiFacts())
+    // 関係（大株主）テーブル company_relations を削除（不可逆。IF EXISTS）。
+    migrations.add(DropCompanyRelations())
 }
 
 /// `blt-ingest migrate` エントリ。DATABASE_URL のスキーマへ未適用のマイグレーションだけを適用する。

@@ -40,11 +40,12 @@ import Foundation
 /// （breaking。設備投資は financials の capital_expenditures（キャッシュ・フロー計算書の支出）だけにする）。
 /// v29（2026-12-14）: feed/updates の `doc_type` 省略時を 120 から 120,160（有報と半期報告書）にした（既定の意味変更で breaking。
 /// 有報だけが要るときは `doc_type=120` を付ける。応答の形と `feed` の `schema_version` は変えない）。
+/// v34（2026-12-15）: relations（大株主。`GET /v1/companies/{code}/relations`）を廃止した（breaking。常に 404。`get-relations` を外した）。
 /// v30（2026-12-15）: breakdown の axis `goodwill` を廃止した（breaking。常に 404）。
 /// v31（2026-12-15）: financials / waterfall の `years[]` から `eps` / `bps` を廃止した（breaking）。
 /// v33（2026-12-15）: financials の `years[]` に `esr`（保険会社の連結規制ESR、％。手入力。追加のみ）を足した。
 /// v32（2026-12-15）: financials の `years[]` に `equity_ratio` / `cet1_ratio` / `domestic_capital_ratio` を足した（追加のみ）。
-public let apiSkillsSchemaVersion = 33
+public let apiSkillsSchemaVersion = 34
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -163,52 +164,6 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 概要カード上部用の短い会社説明。数値・買い推奨は含まない。
                 格納済みデータのみ。未算出・対象外は 404、DB 非接続は 503。ライブ生成へはフォールバックしない。
                 例: GET /v1/companies/7203/overview
-                """
-        ),
-        ApiSkill(
-            id: "get-relations",
-            name: "取引先・大株主",
-            description: "有報に記載された大株主を返します（格納済みのみ）。",
-            method: "GET",
-            path: "/v1/companies/{code}/relations",
-            feature: "relations",
-            parameters: [
-                ApiSkillParameter(
-                    name: "code",
-                    location: .path,
-                    type: .string,
-                    description: "銘柄コード（例: 9409）",
-                    required: true
-                ),
-                ApiSkillParameter(
-                    name: "type",
-                    location: .query,
-                    type: .string,
-                    description:
-                        "カンマ区切り: major_shareholder（省略時は全種類。customer / supplier / major_shareholder_of は廃止）",
-                    required: false
-                ),
-                ApiSkillParameter(
-                    name: "limit",
-                    location: .query,
-                    type: .integer,
-                    description: "1 ページの件数（既定 200・上限 1000）",
-                    required: false
-                ),
-                ApiSkillParameter(
-                    name: "cursor",
-                    location: .query,
-                    type: .string,
-                    description: "前の応答の next_cursor",
-                    required: false
-                ),
-            ],
-            instructions: """
-                有報の記載だけを返す（basis は常に disclosed。推定・競合は出さない）。
-                company は上場企業に名寄せできたときだけ付く（それ以外は null で name_raw のみ）。
-                取引先（customer / supplier）と、大株主になっている先（major_shareholder_of）は廃止した（指定しても無視し、これだけなら 404）。
-                omitted は提出会社が記載を省略した type。未知の type・不正なコードは 400、未格納は 404、DB 非接続は 503。
-                例: GET /v1/companies/9409/relations?type=major_shareholder
                 """
         ),
         ApiSkill(

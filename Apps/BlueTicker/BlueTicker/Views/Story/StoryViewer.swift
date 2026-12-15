@@ -148,7 +148,6 @@ struct StoryViewer: View {
         .simultaneousGesture(dragGesture)
         .modifier(ScreenToastHost(toast: $watchToast, topPadding: 56))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .environment(\.openCompany, { company in openNested(company) })
         // カード・会社が変わったら、自動送りの時間を数え直す。
         .onChange(of: autoAdvanceKey(company: company, card: card), initial: true) {
             showsTable = false
@@ -615,18 +614,6 @@ struct StoryViewer: View {
         }
     }
 
-    /// 株主構成の事業会社を開く。今の位置（元の会社の株主構成）を戻り先として積む。
-    private func openNested(_ company: CompanyRef) {
-        guard company.code != currentCompany.code else { return }
-        var origin = frame
-        origin.card = effectiveCard(in: currentCards)
-        stack.append(origin)
-        direction = .trailing
-        withAnimation(.snappy(duration: 0.28)) {
-            frame = StoryFrame(companies: [company], index: 0, card: .performance)
-        }
-    }
-
     private func returnToOrigin() {
         guard let origin = stack.popLast() else { return }
         direction = .leading
@@ -703,8 +690,6 @@ private struct StoryCardContent: View {
             } else {
                 StoryPlaceholderCard(title: kind.title, message: nil)
             }
-        case .shareholders:
-            MajorShareholdersCard(code: company.code)
         default:
             if let response = data.response {
                 financialCard(response)
@@ -734,7 +719,7 @@ private struct StoryCardContent: View {
             CashAllocationSection(years: context.years, currency: context.currency)
         case .productivity:
             ProductivitySection(years: context.years, currency: context.currency)
-        case .segment, .region, .shareholders:
+        case .segment, .region:
             EmptyView()
         }
     }
@@ -803,7 +788,7 @@ private struct StoryNumberTableCard: View {
             YearValueTable(years: context.years, rows: rows.cashAllocation)
         case .productivity:
             YearValueTable(years: context.years, rows: rows.productivity)
-        case .segment, .region, .shareholders:
+        case .segment, .region:
             EmptyView()
         }
     }
