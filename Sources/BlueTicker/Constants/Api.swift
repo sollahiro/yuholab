@@ -160,7 +160,8 @@ public enum Api {
     /// `financial_leverage`）は残す。
     /// v6（2026-12-13）: `capex` を設備投資等の概要の総額から CF 本表の固定資産の取得による支出へ替え、
     /// `depreciation`（CF 本表の減価償却費）を足した。
-    static let financialsSchemaVersion = 6
+    /// v7（2026-12-15）: `eps` / `bps` を廃止した（1株当たりの値は `shares` の `history` が正本）。
+    static let financialsSchemaVersion = 7
 
     /// 書類同期で DB へ取り込む書類種別（日次書類の全件 → DB。seed 種別に絞る）。
     /// 有報・半期・四半期＋訂正有報のみ。訂正四半期(150)・訂正半期(170) は意図的に含めない
