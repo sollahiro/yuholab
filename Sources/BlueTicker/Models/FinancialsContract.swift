@@ -118,6 +118,8 @@ public func isFieldPatchableFinancialsAssemblyFingerprint(
 // | issued_shares | notes `issued_shares_and_capital`（as_of_period_end） | StatementNotesResolver.financialsCanonicalIssuedShares | done |
 // | capex | statement CF 本表の固定資産の取得による支出（支出を正）。投資CFの有形固定資産・無形固定資産（合算行・ソフトウェアを含む）・投資不動産・探鉱・評価資産と開発・生産資産の取得 ＋ 賃貸・レンタル・リース用資産の取得（投資CF・営業CFとも）。長期前払費用・使用権資産・除却による支出・リース債権／リース投資資産は含めない。行が無ければ null（設備投資等の概要の総額は 2026-12 に廃止） | CapexDepreciationResolver.capex | done |
 // | depreciation | statement CF 本表の営業CFの減価償却費（標準タグ `DepreciationAndAmortizationOpeCF(IFRS)`、無ければ「減価償却」か「有形固定資産…減価償却費」で始まる行。区分の付かない営業CFタグの行も読む）。無形固定資産・ソフトウェア・賃貸資産・リース車両等の償却を別行で開示する会社は足す。本体が有形固定資産だけの行なら「その他の償却費」も足す。本体がどれにも当たらない会社は賃貸・レンタル・社用資産やソフトウェアの償却費の行を使う。除却損・売却原価が混ざる行は足さない（のれん・長期前払費用・顧客関連資産・コンテンツ等は足さない）。IFRS は使用権資産の減価償却を含む。行が無ければ null | CapexDepreciationResolver.depreciation | done |
+// | equity_ratio | 主要な経営指標等の推移の当期の開示値（％）をそのまま読む（計算し直さない）。日本基準 `EquityToAssetRatioSummaryOfBusinessResults`、IFRS `RatioOfOwnersEquityToGrossAssetsIFRSSummaryOfBusinessResults`（`EquityToAssetRatioIFRS…` は 1 株当たり純資産なので使わない）、JMIS・US-GAAP の同名タグ。連結（接尾辞なしの文脈）を優先し、連結を作らない会社は `_NonConsolidatedMember`。銀行は純資産ベースの開示値（規制比率ではない）。`--fields equity_ratio` で項目だけ取り込める（2026-12-15） | EquityRatioResolver | done |
+// | cet1_ratio, domestic_capital_ratio | 銀行だけ（RORA と同じ判定）。MD&A の自己資本比率の表（RORA の分母と同じ表。RWA が検算に通った表だけ）。国際統一基準の表の連結普通株式等 Tier1 比率は `cet1_ratio`（資本の額 ÷ RWA で検算）、国内基準の表の連結自己資本比率（連結なしは単体）は `domestic_capital_ratio`。銀行ごとにどちらか一方だけ値、もう一方は null。タグは無い（主要な経営指標等に規制比率のタグは使われていない）。`--fields cet1_ratio,domestic_capital_ratio` で項目だけ取り込める（2026-12-15） | BankRiskWeightedAssets.capital | done |
 // | dividend_ss | statement SS 行（US-GAAP も HTML SS 合計列。減少額は負 → キャッシュアウト正） | StatementFinancialsResolver（#5c） | done |
 // | employees | breakdown `employees` 分母 | BreakdownFinancialsResolver.financialsCanonicalEmployees | done |
 // | rd | breakdown `research_and_development` 分母 | BreakdownFinancialsResolver.financialsCanonicalRd | done |
@@ -189,6 +191,9 @@ struct FinancialsYear: Codable, Sendable {
     var cfc: Double?
     var capex: Double?
     var depreciation: Double?
+    var equityRatio: Double?
+    var cet1Ratio: Double?
+    var domesticCapitalRatio: Double?
     var buyback: Double?
     var rd: Double?
     var cfTreasuryStock: Double?
@@ -273,6 +278,9 @@ struct FinancialsYear: Codable, Sendable {
         case cfc
         case capex
         case depreciation
+        case equityRatio = "equity_ratio"
+        case cet1Ratio = "cet1_ratio"
+        case domesticCapitalRatio = "domestic_capital_ratio"
         case buyback
         case rd
         case cfTreasuryStock = "cf_treasury_stock"
@@ -355,6 +363,9 @@ struct FinancialsYear: Codable, Sendable {
             case .cfc: try container.encode(cfc, forKey: key)
             case .capex: try container.encode(capex, forKey: key)
             case .depreciation: try container.encode(depreciation, forKey: key)
+            case .equityRatio: try container.encode(equityRatio, forKey: key)
+            case .cet1Ratio: try container.encode(cet1Ratio, forKey: key)
+            case .domesticCapitalRatio: try container.encode(domesticCapitalRatio, forKey: key)
             case .buyback: try container.encode(buyback, forKey: key)
             case .rd: try container.encode(rd, forKey: key)
             case .cfTreasuryStock: try container.encode(cfTreasuryStock, forKey: key)
@@ -444,6 +455,9 @@ extension FinancialsYear {
         cfc = calc.cfc
         capex = raw.capex
         depreciation = raw.depreciation
+        equityRatio = raw.equityRatio
+        cet1Ratio = raw.cet1Ratio
+        domesticCapitalRatio = raw.domesticCapitalRatio
         buyback = raw.buyback
         rd = raw.rd
         cfTreasuryStock = calc.cfTreasuryStock
@@ -491,6 +505,9 @@ extension FinancialsYear {
         raw.cfi = cfi
         raw.capex = capex
         raw.depreciation = depreciation
+        raw.equityRatio = equityRatio
+        raw.cet1Ratio = cet1Ratio
+        raw.domesticCapitalRatio = domesticCapitalRatio
         raw.buyback = buyback
         raw.rd = rd
         raw.shOutFY = issuedShares
@@ -664,6 +681,7 @@ let financialsUnits: [String: AmountUnit.Code] = {
     for key in [
         "gross_profit_margin", "operating_margin", "effective_tax_rate", "roe", "roic",
         "nopat_margin", "business_profit_margin", "net_margin",
+        "equity_ratio", "cet1_ratio", "domestic_capital_ratio",
     ] { units[key] = .percent }
     for key in ["invested_capital_turnover", "net_de", "asset_turnover", "financial_leverage"] {
         units[key] = .times

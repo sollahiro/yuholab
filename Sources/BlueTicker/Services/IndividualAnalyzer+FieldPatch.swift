@@ -44,7 +44,7 @@ extension IndividualAnalyzer {
                 correctionDocIDs: correctionIDsByOriginal[docID] ?? [],
                 download: { await edinetClient.downloadDocument($0) }
             ) else { return .fullRebuild(reason: "xbrl_unavailable") }
-            var document = FinancialsPatchDocument(xbrlDir: xbrlDir)
+            var document = FinancialsPatchDocument(xbrlDir: xbrlDir, edinetIndustry: edinetIndustry)
             for field in ordered {
                 field.assign(field.read(from: &document), to: &years[index])
             }

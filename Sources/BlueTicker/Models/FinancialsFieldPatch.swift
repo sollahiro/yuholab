@@ -16,6 +16,12 @@ import Foundation
 public enum FinancialsPatchField: String, CaseIterable, Sendable, Comparable {
     case capex
     case depreciation
+    /// 自己資本比率（主要な経営指標等の推移の当期の開示値）。
+    case equityRatio = "equity_ratio"
+    /// 銀行の連結普通株式等 Tier1 比率（国際統一基準の銀行だけ）。
+    case cet1Ratio = "cet1_ratio"
+    /// 銀行の連結自己資本比率（国内基準の銀行だけ）。
+    case domesticCapitalRatio = "domestic_capital_ratio"
 
     public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 }
@@ -50,7 +56,7 @@ func financialsPatchFields(
     return fields
 }
 
-/// `--fields capex,depreciation` を読む。空・知らない項目を含めば nil。
+/// `--fields capex,depreciation,equity_ratio,cet1_ratio,domestic_capital_ratio` を読む。空・知らない項目を含めば nil。
 public func parseFinancialsPatchFields(_ csv: String?) -> Set<FinancialsPatchField>? {
     guard let csv else { return nil }
     var result = Set<FinancialsPatchField>()
@@ -66,9 +72,26 @@ public func parseFinancialsPatchFields(_ csv: String?) -> Set<FinancialsPatchFie
 /// 1 書類（訂正の overlay 済み XBRL）から項目を読むときの材料。同じ書類の解決を項目ごとに繰り返さない。
 struct FinancialsPatchDocument {
     let xbrlDir: URL
+    /// EDINET 提出者業種。銀行判定（全組立の RORA・規制比率と同じ）に使う。
+    let edinetIndustry: String?
     private var capexAndDepreciation: (capex: Double?, depreciation: Double?)?
+    private var bankCapital: (isBank: Bool, capital: BankRiskWeightedAssets.Capital?)?
 
-    init(xbrlDir: URL) { self.xbrlDir = xbrlDir }
+    init(xbrlDir: URL, edinetIndustry: String? = nil) {
+        self.xbrlDir = xbrlDir
+        self.edinetIndustry = edinetIndustry
+    }
+
+    /// 銀行の規制比率の表。銀行でなければ nil（銀行子会社を持つ事業会社の MD&A の表は読まない。
+    /// 全組立と同じ銀行判定: IBD の `isBank` または提出者業種＝銀行業）。
+    mutating func bankCapitalTable() -> BankRiskWeightedAssets.Capital? {
+        if let cached = bankCapital { return cached.capital }
+        let isBank = edinetIndustry == Xbrl.bankEdinetIndustry
+            || InterestBearingDebtBreakdown.inputs(xbrlDir: xbrlDir, edinetIndustry: edinetIndustry).isBank
+        let capital = isBank ? BankRiskWeightedAssets.capital(xbrlDir: xbrlDir) : nil
+        bankCapital = (isBank, capital)
+        return capital
+    }
 
     /// CF 本表の設備投資と減価償却費（円）。
     mutating func cashFlowCapexAndDepreciation() -> (capex: Double?, depreciation: Double?) {
@@ -87,6 +110,12 @@ extension FinancialsPatchField {
             return document.cashFlowCapexAndDepreciation().capex.map { $0 / Financial.millionYen }
         case .depreciation:
             return document.cashFlowCapexAndDepreciation().depreciation.map { $0 / Financial.millionYen }
+        case .equityRatio:
+            return EquityRatioResolver.resolve(xbrlDir: document.xbrlDir)
+        case .cet1Ratio:
+            return document.bankCapitalTable()?.cet1Ratio
+        case .domesticCapitalRatio:
+            return document.bankCapitalTable()?.domesticCapitalRatio
         }
     }
 
@@ -95,15 +124,18 @@ extension FinancialsPatchField {
         switch self {
         case .capex: year.capex = value
         case .depreciation: year.depreciation = value
+        case .equityRatio: year.equityRatio = value
+        case .cet1Ratio: year.cet1Ratio = value
+        case .domesticCapitalRatio: year.domesticCapitalRatio = value
         }
     }
 
     /// 書き換えた項目から計算する値を作り直す。`years` は新しい順の格納年度。
-    /// 設備投資と減価償却費から計算する値は無い（cfc は営業CF＋投資CF）。
+    /// 設備投資・減価償却費・自己資本比率・銀行の規制比率から計算する値は無い（cfc は営業CF＋投資CF）。
     static func recomputeDependents(of fields: Set<FinancialsPatchField>, in years: inout [FinancialsYear]) {
         for field in fields {
             switch field {
-            case .capex, .depreciation:
+            case .capex, .depreciation, .equityRatio, .cet1Ratio, .domesticCapitalRatio:
                 break
             }
         }

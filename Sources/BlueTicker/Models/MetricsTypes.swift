@@ -30,6 +30,12 @@ struct RawData: Codable {
     var cfi: Double?
     var capex: Double?
     var depreciation: Double?
+    /// 自己資本比率（％）。主要な経営指標等の推移の当期の開示値（`EquityRatioResolver`）。
+    var equityRatio: Double?
+    /// 銀行の連結普通株式等 Tier1 比率（％。国際統一基準の銀行だけ）。MD&A の自己資本比率の表から。
+    var cet1Ratio: Double?
+    /// 銀行の連結自己資本比率（％。国内基準の銀行だけ）。
+    var domesticCapitalRatio: Double?
     var buyback: Double?
     var rd: Double?
     var eps: Double?
@@ -53,6 +59,7 @@ struct RawData: Codable {
         case op = "OP"; case np = "NP"; case netAssets = "NetAssets"; case parentEquity = "ParentEquity"
         case cfo = "CFO"; case cfi = "CFI"; case capex = "Capex"
         case depreciation = "Depreciation"; case buyback = "Buyback"
+        case equityRatio = "EquityRatio"; case cet1Ratio = "Cet1Ratio"; case domesticCapitalRatio = "DomesticCapitalRatio"
         case rd = "RD"; case eps = "EPS"; case bps = "BPS"; case shOutFY = "ShOutFY"
         case cashEq = "CashEq"; case currency = "Currency"
     }

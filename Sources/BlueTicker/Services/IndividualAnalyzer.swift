@@ -266,10 +266,13 @@ struct IndividualAnalyzer {
 
         // 銀行だけ、`roic` の枠に RORA（親会社株主に帰属する当期純利益 ÷ 期末リスク・アセット）を入れる。
         // 証券・保険は RWA が定義できないので null のまま（Maintainer 判断 2026-12-06）。
+        // 規制比率（CET1 / 国内基準の連結自己資本比率）は RWA と同じ表から読む。
+        raw.equityRatio = EquityRatioResolver.resolve(xbrlDir: xbrlDir)
         if ibd.isBank || edinetIndustry == Xbrl.bankEdinetIndustry {
-            calc.roic = Self.rora(
-                netProfitMillion: raw.np,
-                riskWeightedAssetsYen: BankRiskWeightedAssets.resolve(xbrlDir: xbrlDir))
+            let capital = BankRiskWeightedAssets.capital(xbrlDir: xbrlDir)
+            calc.roic = Self.rora(netProfitMillion: raw.np, riskWeightedAssetsYen: capital?.riskWeightedAssets)
+            raw.cet1Ratio = capital?.cet1Ratio
+            raw.domesticCapitalRatio = capital?.domesticCapitalRatio
         }
 
         let period = formatFinancialPeriod(fyEnd: fyEnd, perType: raw.curPerType ?? "FY")

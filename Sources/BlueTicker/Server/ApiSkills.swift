@@ -41,7 +41,9 @@ import Foundation
 /// v29（2026-12-14）: feed/updates の `doc_type` 省略時を 120 から 120,160（有報と半期報告書）にした（既定の意味変更で breaking。
 /// 有報だけが要るときは `doc_type=120` を付ける。応答の形と `feed` の `schema_version` は変えない）。
 /// v30（2026-12-15）: breakdown の axis `goodwill` を廃止した（breaking。常に 404）。
-public let apiSkillsSchemaVersion = 31
+/// v31（2026-12-15）: financials / waterfall の `years[]` から `eps` / `bps` を廃止した（breaking）。
+/// v32（2026-12-15）: financials の `years[]` に `equity_ratio` / `cet1_ratio` / `domestic_capital_ratio` を足した（追加のみ）。
+public let apiSkillsSchemaVersion = 32
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -262,6 +264,12 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 投資不動産、営業CFの賃貸・レンタル資産の取得。支出を正。長期前払費用・使用権資産・投資CFのリース資産は含めません）。
                 depreciation（減価償却費）はキャッシュ・フロー計算書の営業CFの減価償却費です（無形固定資産・ソフトウェア等の
                 償却を別行で開示する会社は足します。のれん償却は含めません。IFRS は使用権資産の減価償却を含みます）。
+                equity_ratio（自己資本比率、%）は有報の「主要な経営指標等の推移」の当期の開示値をそのまま返します
+                （計算し直しません。日本基準は（純資産 − 新株予約権 − 非支配株主持分）÷ 総資産、IFRS は親会社所有者帰属持分比率。
+                連結の値を優先し、連結を作らない会社は提出会社の値）。銀行業の equity_ratio は純資産ベース（規制上の比率ではありません）。
+                銀行業の規制上の比率は cet1_ratio（連結普通株式等 Tier1 比率、国際統一基準の銀行だけ）と
+                domestic_capital_ratio（連結自己資本比率、国内基準の銀行だけ）に分け、銀行ごとにどちらか一方だけ値が入り、
+                もう一方と銀行以外は null です。有報の MD&A の自己資本比率の表から読み、検算に合わなければ null です。
                 """,
             method: "GET",
             path: "/v1/companies/{code}/financials",
