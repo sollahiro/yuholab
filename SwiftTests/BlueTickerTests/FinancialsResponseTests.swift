@@ -28,6 +28,23 @@ import Testing
         #expect(resp["latest_h1"] is NSNull)
     }
 
+    /// 保険会社の連結規制ESR（手入力）は fy_end で年に重なり、値のない年は null のまま。
+    @Test func esrOverlaysByFyEndAndKeepsOtherYearsNull() throws {
+        let result = try decodeResult(#"""
+        {"code":"8766","years":[
+          {"fy_end":"2026-03-31","FinancialPeriod":"FY","RawData":{"Sales":1.0},"CalculatedData":{}},
+          {"fy_end":"2025-03-31","FinancialPeriod":"FY","RawData":{"Sales":1.0},"CalculatedData":{}}
+        ]}
+        """#)
+        let base = FinancialsResponse(code: "8766", name: "東京海上HD", sector: "保険業", market: "プライム", result: result)
+        let years = base.withSolvencyRatios(["2026-03-31": 207.8]).jsonObject()["years"] as? [[String: Any]]
+        #expect(years?[0]["esr"] as? Double == 207.8)
+        #expect(years?[1]["esr"] is NSNull)
+        let none = base.withSolvencyRatios([:]).jsonObject()["years"] as? [[String: Any]]
+        #expect(none?[0]["esr"] is NSNull)
+        #expect((base.jsonObject()["units"] as? [String: String])?["esr"] == "percent")
+    }
+
     /// 上期（H1）: 年度の `h1_*` と封筒の `latest_h1` は、金額を基本単位の整数で返す。
     @Test func firstHalfValuesAreBaseUnitsInYearsAndEnvelope() throws {
         var result = try decodeResult(#"""

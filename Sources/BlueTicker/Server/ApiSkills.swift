@@ -42,8 +42,9 @@ import Foundation
 /// 有報だけが要るときは `doc_type=120` を付ける。応答の形と `feed` の `schema_version` は変えない）。
 /// v30（2026-12-15）: breakdown の axis `goodwill` を廃止した（breaking。常に 404）。
 /// v31（2026-12-15）: financials / waterfall の `years[]` から `eps` / `bps` を廃止した（breaking）。
+/// v33（2026-12-15）: financials の `years[]` に `esr`（保険会社の連結規制ESR、％。手入力。追加のみ）を足した。
 /// v32（2026-12-15）: financials の `years[]` に `equity_ratio` / `cet1_ratio` / `domestic_capital_ratio` を足した（追加のみ）。
-public let apiSkillsSchemaVersion = 32
+public let apiSkillsSchemaVersion = 33
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -270,6 +271,9 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 銀行業の規制上の比率は cet1_ratio（連結普通株式等 Tier1 比率、国際統一基準の銀行だけ）と
                 domestic_capital_ratio（連結自己資本比率、国内基準の銀行だけ）に分け、銀行ごとにどちらか一方だけ値が入り、
                 もう一方と銀行以外は null です。有報の MD&A の自己資本比率の表から読み、検算に合わなければ null です。
+                esr（％）は上場の保険会社10社の連結・規制ベースのソルベンシー・マージン比率（経済価値ベース、2026年3月期から）です。
+                各社の開示資料（ディスクロージャー誌・統合報告書・IR資料）から手入力した確定値で、期末日（fy_end）の年に載ります。
+                社内定義のESRや子会社の単体値ではありません。値がない年と保険会社以外は null です。
                 """,
             method: "GET",
             path: "/v1/companies/{code}/financials",
