@@ -381,8 +381,8 @@ struct StoryViewer: View {
                         .padding(.top, 10)
                         .padding(.bottom, 8)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardContentHeight = $0 }
-                        // 下端の案内（重ねて出す）の分だけ、最後まで読めるように空ける。
-                        .padding(.bottom, 26 + pageBottomInset)
+                        // 下端の案内（最後の会社の最後のカードだけ）を重ねて出すときだけ、その分を空ける。
+                        .padding(.bottom, (hint(card: card, data: data).isEmpty ? 0 : 26) + pageBottomInset)
                 }
                 // 中身がホームインジケータの上に収まるときは、動かさない（上へ引き上げて数値の表を出すときに、
                 // 余白の分だけカードが一緒に上へ動いてカクつくため。2026-12-16）。
