@@ -113,7 +113,12 @@ struct StoryViewer: View {
                 .transition(reduceMotion ? .opacity : .push(from: direction))
         }
         // 数値の表を出している間は、後ろの画面を少し奥へ小さくする。
-        .clipShape(RoundedRectangle(cornerRadius: tableBackdropShrunk ? Self.tableBackdropCornerRadius : 0, style: .continuous))
+        // clipShape は View の枠（safe area の内側）で切ってしまい、下へ伸ばしたカードが下端で切れて黒い帯になる（2026-12-16）。
+        // 画面の端まで広げた形で切り抜く。
+        .mask {
+            RoundedRectangle(cornerRadius: tableBackdropShrunk ? Self.tableBackdropCornerRadius : 0, style: .continuous)
+                .ignoresSafeArea()
+        }
         .scaleEffect(tableBackdropShrunk ? 1 - Self.tableBackdropShrink : 1, anchor: .center)
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.35, bounce: 0.1), value: tableBackdropShrunk)
         // 数値の表は OS のシート（高さは中身に合わせる）で下から出す。iOS 26 では画面の端から少し離れた角丸のガラスのカードになり、
