@@ -100,6 +100,12 @@ struct StoryViewer: View {
         _frame = State(initialValue: StoryFrame(companies: session.companies, index: index, card: .performance))
     }
 
+    /// 後ろを縮めている間だけ角を丸める切り抜き（画面の端まで広げる）。式を分けて、`body` の型検査が重くならないようにする。
+    private var backdropMask: some View {
+        let radius: CGFloat = tableBackdropShrunk ? Self.tableBackdropCornerRadius : 0
+        return RoundedRectangle(cornerRadius: radius, style: .continuous).ignoresSafeArea()
+    }
+
     var body: some View {
         let company = currentCompany
         let data = cache.data(for: company.code)
@@ -115,10 +121,7 @@ struct StoryViewer: View {
         // 数値の表を出している間は、後ろの画面を少し奥へ小さくする。
         // clipShape は View の枠（safe area の内側）で切ってしまい、下へ伸ばしたカードが下端で切れて黒い帯になる（2026-12-16）。
         // 画面の端まで広げた形で切り抜く。
-        .mask {
-            RoundedRectangle(cornerRadius: tableBackdropShrunk ? Self.tableBackdropCornerRadius : 0, style: .continuous)
-                .ignoresSafeArea()
-        }
+        .mask { backdropMask }
         .scaleEffect(tableBackdropShrunk ? 1 - Self.tableBackdropShrink : 1, anchor: .center)
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.35, bounce: 0.1), value: tableBackdropShrunk)
         // 数値の表は OS のシート（高さは中身に合わせる）で下から出す。iOS 26 では画面の端から少し離れた角丸のガラスのカードになり、
