@@ -418,11 +418,11 @@ struct StoryViewer: View {
         let cards = data.availableCards
         let isLast = card == cards.last
         let back = returnTarget.map { Format.displayName($0.name, fallback: $0.code) }
-        let tableHint = !showsTable && Self.hasNumberTable(card: card, data: data) ? "上へスライドで数値の表" : ""
+        // 「上へスライドで数値の表」の案内は出さない（2026-12-16）。
         guard isLast else {
-            return back.map { "右へスライドで\($0)に戻る" } ?? tableHint
+            return back.map { "右へスライドで\($0)に戻る" } ?? ""
         }
-        if frame.index + 1 < frame.companies.count { return tableHint }
+        if frame.index + 1 < frame.companies.count { return "" }
         if let back { return "右をタップで\(back)に戻る" }
         return "右をタップで閉じる"
     }
