@@ -364,10 +364,15 @@ struct StoryViewer: View {
             } action: { _, atBottom in
                 scrollAtBottom = atBottom
             }
-            // 下に続きがあるときは、カードの下端を背景色へ溶けるグラデーションにして、切れていないと分かるようにする。
+            // 下に続きがあるときは、カードの下端をぼかして（下ほど強く）切れていないと分かるようにする。
             .overlay(alignment: .bottom) {
-                LinearGradient(colors: [Theme.shell.opacity(0), Theme.shell], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 44)
+                // 下ほど強くぼける（すりガラス）。上端は透明にして、境目が見えないようにする。
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    LinearGradient(colors: [Theme.shell.opacity(0), Theme.shell.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                }
+                .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
+                    .frame(height: 56)
                     .opacity(scrollAtBottom ? 0 : 1)
                     .animation(.easeOut(duration: 0.2), value: scrollAtBottom)
                     .allowsHitTesting(false)
