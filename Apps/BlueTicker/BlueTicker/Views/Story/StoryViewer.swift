@@ -353,7 +353,7 @@ struct StoryViewer: View {
                         .padding(.horizontal, 12)
                         .padding(.top, 10)
                         // 下端の案内（重ねて出す）の分だけ、最後まで読めるように空ける。
-                        .padding(.bottom, 8 + 26)
+                        .padding(.bottom, 8 + 26 + pageBottomInset)
                 }
                 .id(card)
                 .scrollIndicators(.hidden)
@@ -369,7 +369,6 @@ struct StoryViewer: View {
                 } action: { _, atBottom in
                     scrollAtBottom = atBottom
                 }
-                .ignoresSafeArea(.container, edges: .bottom)
                 // 下に続きがあるときは、画面の下端をぼかして（下ほど強く）切れていないと分かるようにする。
                 // 下の内容が透けて見えるよう、塗りつぶしの色は薄くする。
                 .overlay(alignment: .bottom) {
@@ -385,7 +384,6 @@ struct StoryViewer: View {
                     .animation(.easeOut(duration: 0.2), value: scrollAtBottom)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                    .ignoresSafeArea(.container, edges: .bottom)
                 }
                 Text(hint(card: card, data: data))
                     .font(.caption)
@@ -394,13 +392,16 @@ struct StoryViewer: View {
                     .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, minHeight: 18)
                     .padding(.horizontal, 12)
-                    .padding(.bottom, 4)
+                    .padding(.bottom, 4 + pageBottomInset)
                     .allowsHitTesting(false)
             }
             .frame(maxHeight: .infinity)
-            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { pageBottomInset = $0 }
+            // 領域ごと safe area の下まで伸ばす（スクロールだけに付けると、枠が下に伸びず黒い帯が残る）。
+            .ignoresSafeArea(.container, edges: .bottom)
         }
         .padding(.top, 4)
+        // 下の safe area（ホームインジケータの分）は、伸ばす前の外側で測る。
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { pageBottomInset = $0 }
         .backgroundPreferenceValue(ChartScrollsHorizontallyKey.self) { scrolls in
             Color.clear
                 .onChange(of: scrolls, initial: true) { _, value in chartScrolls = value }
