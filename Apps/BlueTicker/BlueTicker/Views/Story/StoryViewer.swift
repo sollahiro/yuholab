@@ -39,6 +39,8 @@ struct StoryViewer: View {
     @State private var scrollAtTop = true
     /// カードのスクロールが末尾か（中身が画面に収まっているときも `true`）。上へのスワイプで数値の表を出すのはこのときだけ。
     @State private var scrollAtBottom = true
+    /// カードの領域の下の safe area（ホームインジケータの分）。ぼかしを画面の下端まで届かせるのに使う。
+    @State private var pageBottomInset: CGFloat = 0
     /// 数値の表のカードを出しているか。カード・会社が変わると隠す。
     @State private var showsTable = false
     /// 今のスワイプで数値の表を出した。指を離すまで、同じスワイプで閉じたり会社を送ったりしない。
@@ -342,51 +344,57 @@ struct StoryViewer: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(overview)
             }
-            ScrollView {
-                StoryCardContent(kind: card, company: company, data: data)
-                    // ストーリーは 1 画面に 1 枚なので、カードの角丸の背景（タイル）は付けない。
-                    .environment(\.analysisCardChrome, false)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 10)
-                    .padding(.bottom, 8)
-            }
-            .id(card)
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.y + geometry.contentInsets.top <= 1
-            } action: { _, atTop in
-                scrollAtTop = atTop
-            }
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.y + geometry.containerSize.height
-                    >= geometry.contentSize.height + geometry.contentInsets.bottom - 1
-            } action: { _, atBottom in
-                scrollAtBottom = atBottom
-            }
-            // 下に続きがあるときは、カードの下端をぼかして（下ほど強く）切れていないと分かるようにする。
-            .overlay(alignment: .bottom) {
-                // 下ほど強くぼける（すりガラス）。上端は透明にして、境目が見えないようにする。
-                ZStack {
-                    Rectangle().fill(.ultraThinMaterial)
-                    LinearGradient(colors: [Theme.shell.opacity(0), Theme.shell.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+            // カードは画面の一番下まで伸ばし、下端の案内とぼかしはその上に重ねる（下に黒い帯を残さない）。
+            ZStack(alignment: .bottom) {
+                ScrollView {
+                    StoryCardContent(kind: card, company: company, data: data)
+                        // ストーリーは 1 画面に 1 枚なので、カードの角丸の背景（タイル）は付けない。
+                        .environment(\.analysisCardChrome, false)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 10)
+                        // 下端の案内（重ねて出す）の分だけ、最後まで読めるように空ける。
+                        .padding(.bottom, 8 + 26)
                 }
-                .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
-                    .frame(height: 56)
-                    .opacity(scrollAtBottom ? 0 : 1)
-                    .animation(.easeOut(duration: 0.2), value: scrollAtBottom)
+                .id(card)
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.contentInsets.top <= 1
+                } action: { _, atTop in
+                    scrollAtTop = atTop
+                }
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.containerSize.height
+                        >= geometry.contentSize.height + geometry.contentInsets.bottom - 1
+                } action: { _, atBottom in
+                    scrollAtBottom = atBottom
+                }
+                .ignoresSafeArea(.container, edges: .bottom)
+                // 下に続きがあるときは、画面の下端をぼかして（下ほど強く）切れていないと分かるようにする。
+                // 下の内容が透けて見えるよう、塗りつぶしの色は薄くする。
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
+                        .frame(height: 56 + pageBottomInset)
+                        .opacity(scrollAtBottom ? 0 : 1)
+                        .animation(.easeOut(duration: 0.2), value: scrollAtBottom)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .ignoresSafeArea(.container, edges: .bottom)
+                }
+                Text(hint(card: card, data: data))
+                    .font(.caption)
+                    .foregroundStyle(Theme.textMuted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, minHeight: 18)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 4)
                     .allowsHitTesting(false)
-                    .accessibilityHidden(true)
             }
             .frame(maxHeight: .infinity)
-            Text(hint(card: card, data: data))
-                .font(.caption)
-                .foregroundStyle(Theme.textMuted)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, minHeight: 18)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 4)
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { pageBottomInset = $0 }
         }
         .padding(.top, 4)
         .backgroundPreferenceValue(ChartScrollsHorizontallyKey.self) { scrolls in
