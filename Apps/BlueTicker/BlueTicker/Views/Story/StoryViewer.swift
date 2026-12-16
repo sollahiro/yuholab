@@ -100,48 +100,18 @@ struct StoryViewer: View {
         _frame = State(initialValue: StoryFrame(companies: session.companies, index: index, card: .performance))
     }
 
+    /// 後ろを縮めている間だけ角を丸める切り抜き（画面の端まで広げる）。式を分けて、`body` の型検査が重くならないようにする。
+    private var backdropMask: some View {
+        let radius: CGFloat = tableBackdropShrunk ? Self.tableBackdropCornerRadius : 0
+        return RoundedRectangle(cornerRadius: radius, style: .continuous).ignoresSafeArea()
+    }
+
     var body: some View {
         let company = currentCompany
         let data = cache.data(for: company.code)
-        let cards = data.availableCards
-        let card = effectiveCard(in: cards)
-        VStack(spacing: 0) {
-            progressBars(cards: cards, current: card)
-            header(company: company, data: data)
-            page(company: company, data: data, card: card)
-                .id(company.code)
-                .transition(reduceMotion ? .opacity : .push(from: direction))
-        }
-        // 数値の表を出している間は、後ろの画面を少し奥へ小さくする。
-        .clipShape(RoundedRectangle(cornerRadius: tableBackdropShrunk ? Self.tableBackdropCornerRadius : 0, style: .continuous))
-        .scaleEffect(tableBackdropShrunk ? 1 - Self.tableBackdropShrink : 1, anchor: .center)
-        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.35, bounce: 0.1), value: tableBackdropShrunk)
-        // 数値の表は OS のシート（高さは中身に合わせる）で下から出す。iOS 26 では画面の端から少し離れた角丸のガラスのカードになり、
-        // 下端は画面の下端の近くまで下りる（株価アプリのニュースと同じ）。指に付く引き下げ・外のタップで隠す動きも OS に任せる。
-        // 2026-12-15: 自前のカードを safe area やウィンドウの大きさから測って下げる形では、実機で下に隙間が残ったので替えた。
-        .sheet(isPresented: tableSheetBinding(card: card, data: data)) {
-            StoryNumberTableCard(kind: card, data: data)
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    if height > 0 { tableContentHeight = height }
-                }
-                .frame(maxHeight: .infinity, alignment: .top)
-                // シートの下端の余白（ホームインジケータの分）も高さに足す。
-                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { tableSheetBottomInset = $0 }
-                .presentationDetents([.height(tableContentHeight + tableSheetBottomInset)])
-                .presentationDragIndicator(.visible)
-                // OS がシートを隠し終えて `isPresented` を戻すのは、シートが画面から消えきった後。
-                // それを待つと後ろの画面が戻るのが遅れるので、シートが下がり始めた時点で戻す。
-                .background(SheetDismissObserver(
-                    onWillDismiss: { interactive in tableSheetWillDismiss(interactive: interactive) },
-                    onInteractionEnded: { cancelled in tableSheetInteractionEnded(cancelled: cancelled) }))
-        }
-        // 見出しのアイコンの位置は、横スライドの前の座標で測る。
-        .coordinateSpace(.named(Self.coordinateSpaceName))
-        // 元の会社へ戻る横スライドは中身だけを動かす。背景ごと動かすと、後ろのホームが見えてしまう。
-        .offset(x: dragOffset.width)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.shell.ignoresSafeArea())
+        let card = effectiveCard(in: data.availableCards)
+        // 式が長すぎて型検査が終わらなくなるので、見た目の部分と、タップ・自動送りなどの部分に分ける。
+        frameContent(company: company, data: data, card: card)
         .contentShape(Rectangle())
         .onTapGesture(coordinateSpace: .local) { location in
             tap(at: location)
@@ -199,6 +169,50 @@ struct StoryViewer: View {
             }
         }
         .accessibilityAction(.escape) { onClose() }
+    }
+
+    /// 見た目の部分（後ろを縮める・数値の表のシート・左右の動き・背景）。
+    private func frameContent(company: CompanyRef, data: StoryCompanyData, card: StoryCardKind) -> some View {
+        let cards = data.availableCards
+        return VStack(spacing: 0) {
+            progressBars(cards: cards, current: card)
+            header(company: company, data: data)
+            page(company: company, data: data, card: card)
+                .id(company.code)
+                .transition(reduceMotion ? .opacity : .push(from: direction))
+        }
+        // 数値の表を出している間は、後ろの画面を少し奥へ小さくする。
+        // clipShape は View の枠（safe area の内側）で切ってしまい、下へ伸ばしたカードが下端で切れて黒い帯になる（2026-12-16）。
+        // 画面の端まで広げた形で切り抜く。
+        .mask { backdropMask }
+        .scaleEffect(tableBackdropShrunk ? 1 - Self.tableBackdropShrink : 1, anchor: .center)
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.35, bounce: 0.1), value: tableBackdropShrunk)
+        // 数値の表は OS のシート（高さは中身に合わせる）で下から出す。iOS 26 では画面の端から少し離れた角丸のガラスのカードになり、
+        // 下端は画面の下端の近くまで下りる（株価アプリのニュースと同じ）。指に付く引き下げ・外のタップで隠す動きも OS に任せる。
+        // 2026-12-15: 自前のカードを safe area やウィンドウの大きさから測って下げる形では、実機で下に隙間が残ったので替えた。
+        .sheet(isPresented: tableSheetBinding(card: card, data: data)) {
+            StoryNumberTableCard(kind: card, data: data)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    if height > 0 { tableContentHeight = height }
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+                // シートの下端の余白（ホームインジケータの分）も高さに足す。
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { tableSheetBottomInset = $0 }
+                .presentationDetents([.height(tableContentHeight + tableSheetBottomInset)])
+                .presentationDragIndicator(.visible)
+                // OS がシートを隠し終えて `isPresented` を戻すのは、シートが画面から消えきった後。
+                // それを待つと後ろの画面が戻るのが遅れるので、シートが下がり始めた時点で戻す。
+                .background(SheetDismissObserver(
+                    onWillDismiss: { interactive in tableSheetWillDismiss(interactive: interactive) },
+                    onInteractionEnded: { cancelled in tableSheetInteractionEnded(cancelled: cancelled) }))
+        }
+        // 見出しのアイコンの位置は、横スライドの前の座標で測る。
+        .coordinateSpace(.named(Self.coordinateSpaceName))
+        // 元の会社へ戻る横スライドは中身だけを動かす。背景ごと動かすと、後ろのホームが見えてしまう。
+        .offset(x: dragOffset.width)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.shell.ignoresSafeArea())
     }
 
     // MARK: - 表示
