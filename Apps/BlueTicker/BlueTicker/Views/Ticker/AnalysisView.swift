@@ -513,6 +513,27 @@ private struct CardSurfaceIf: ViewModifier {
     }
 }
 
+/// 指標の説明。見出し 1 行と本文の薄い枠（資本効率の ROE・ROIC・RORA、EPS で共通）。
+struct AnalysisExplainerNote: View {
+    var title: String
+    var text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.footnote.bold())
+                .foregroundStyle(Theme.text)
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(Theme.textMuted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Theme.textMuted.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct AnalysisNote: View {
     var text: String
 
@@ -1631,6 +1652,9 @@ private struct PerShareCharts: View {
                         color: ChartStyle.line, shape: .line),
                 ])
                 perShareFigures
+                AnalysisExplainerNote(
+                    title: "EPS（1株あたり純利益）",
+                    text: "純利益を発行済み株式数で割った、1株あたりの利益です。純利益が増えるか、株数が減る（自社株買い・消却）と大きくなります。")
             } else {
                 AnalysisNote(text: "EPS の開示がありません。")
             }
@@ -1765,25 +1789,31 @@ struct ManagementEfficiencySection: View {
                         detail: latest.map { "\(Format.percent(series.value($0), digits: 2))（\(Format.fy($0.fyEnd))）" }
                     )
                 })
-                if ratioName == "RORA" { roraNote }
+                ratioNotes
             }
         }
     }
 
-    /// 銀行だけに出す RORA の説明。ROIC の枠に RORA を出していることを読み手に伝える。
-    private var roraNote: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("RORA（リスク・アセット利益率）")
-                .font(.footnote.bold())
-                .foregroundStyle(Theme.text)
-            Text("純利益をリスク・アセット（損の出やすさで重みづけした貸出や有価証券など）で割った比率です。銀行業ではROICに代えて、RORAを表示しています。")
-                .font(.footnote)
-                .foregroundStyle(Theme.textMuted)
+    /// 指標の説明（ROE・ROIC・RORA）。表示している指標の分だけ出す。
+    private var ratioNotes: some View {
+        VStack(spacing: 8) {
+            if years.contains(where: { $0.roe != nil }) {
+                AnalysisExplainerNote(
+                    title: "ROE（自己資本利益率）",
+                    text: "純利益を株主の持ち分（自己資本）で割った比率です。株主から預かったお金で、1年にどれだけ利益を生んだかを表します。")
+            }
+            if years.contains(where: { $0.roic != nil }) {
+                if ratioName == "RORA" {
+                    AnalysisExplainerNote(
+                        title: "RORA（リスク・アセット利益率）",
+                        text: "純利益をリスク・アセット（損の出やすさで重みづけした貸出や有価証券など）で割った比率です。銀行業ではROICに代えて、RORAを表示しています。")
+                } else {
+                    AnalysisExplainerNote(
+                        title: "ROIC（投下資本利益率）",
+                        text: "本業の利益（税引き後の営業利益）を、事業に投じたお金（自己資本＋有利子負債）で割った比率です。借入を含めた事業全体のお金が、どれだけ効率よく利益を生んでいるかを表します。")
+                }
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Theme.textMuted.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .accessibilityElement(children: .combine)
     }
 
     private enum RatioSeries: String, CaseIterable, Identifiable {
