@@ -40,12 +40,13 @@ import Foundation
 /// （breaking。設備投資は financials の capital_expenditures（キャッシュ・フロー計算書の支出）だけにする）。
 /// v29（2026-12-14）: feed/updates の `doc_type` 省略時を 120 から 120,160（有報と半期報告書）にした（既定の意味変更で breaking。
 /// 有報だけが要るときは `doc_type=120` を付ける。応答の形と `feed` の `schema_version` は変えない）。
+/// v35（2026-12-16）: financials の `years[]` に `lease_repayment`（財務CFのリース返済額）と `lease_repayment_basis`（その取り方）を足した（追加のみ。`cfc` は残す）。
 /// v34（2026-12-15）: relations（大株主。`GET /v1/companies/{code}/relations`）を廃止した（breaking。常に 404。`get-relations` を外した）。
 /// v30（2026-12-15）: breakdown の axis `goodwill` を廃止した（breaking。常に 404）。
 /// v31（2026-12-15）: financials / waterfall の `years[]` から `eps` / `bps` を廃止した（breaking）。
 /// v33（2026-12-15）: financials の `years[]` に `esr`（保険会社の連結規制ESR、％。手入力。追加のみ）を足した。
 /// v32（2026-12-15）: financials の `years[]` に `equity_ratio` / `cet1_ratio` / `domestic_capital_ratio` を足した（追加のみ）。
-public let apiSkillsSchemaVersion = 34
+public let apiSkillsSchemaVersion = 35
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -220,6 +221,10 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 投資不動産、営業CFの賃貸・レンタル資産の取得。支出を正。長期前払費用・使用権資産・投資CFのリース資産は含めません）。
                 depreciation（減価償却費）はキャッシュ・フロー計算書の営業CFの減価償却費です（無形固定資産・ソフトウェア等の
                 償却を別行で開示する会社は足します。のれん償却は含めません。IFRS は使用権資産の減価償却を含みます）。
+                lease_repayment（リース返済額）は財務キャッシュ・フロー計算書のリース債務・リース負債の返済による支出です
+                （会計基準を問わず、本表に行があれば入ります。支出を正。借入・社債・利息の支払は含めません）。
+                lease_repayment_basis はその取り方で、standard_tag は標準タグの行、label は会社拡張の行のラベルから拾ったものです。
+                本表に行がない会社は両方 null です（フリーCFを 営業CF − 設備投資 − リース返済 と計算するときは 0 として扱います）。
                 equity_ratio（自己資本比率、%）は有報の「主要な経営指標等の推移」の当期の開示値をそのまま返します
                 （計算し直しません。日本基準は（純資産 − 新株予約権 − 非支配株主持分）÷ 総資産、IFRS は親会社所有者帰属持分比率。
                 連結の値を優先し、連結を作らない会社は提出会社の値）。銀行業の equity_ratio は純資産ベース（規制上の比率ではありません）。

@@ -16,6 +16,8 @@ import Foundation
 public enum FinancialsPatchField: String, CaseIterable, Sendable, Comparable {
     case capex
     case depreciation
+    /// リース返済額（財務CFのリース債務・リース負債の返済。取り方 `lease_repayment_basis` も一緒に書く）。
+    case leaseRepayment = "lease_repayment"
     /// 自己資本比率（主要な経営指標等の推移の当期の開示値）。
     case equityRatio = "equity_ratio"
     /// 銀行の連結普通株式等 Tier1 比率（国際統一基準の銀行だけ）。
@@ -56,7 +58,7 @@ func financialsPatchFields(
     return fields
 }
 
-/// `--fields capex,depreciation,equity_ratio,cet1_ratio,domestic_capital_ratio` を読む。空・知らない項目を含めば nil。
+/// `--fields capex,depreciation,lease_repayment,equity_ratio,cet1_ratio,domestic_capital_ratio` を読む。空・知らない項目を含めば nil。
 public func parseFinancialsPatchFields(_ csv: String?) -> Set<FinancialsPatchField>? {
     guard let csv else { return nil }
     var result = Set<FinancialsPatchField>()
@@ -74,7 +76,9 @@ struct FinancialsPatchDocument {
     let xbrlDir: URL
     /// EDINET 提出者業種。銀行判定（全組立の RORA・規制比率と同じ）に使う。
     let edinetIndustry: String?
-    private var capexAndDepreciation: (capex: Double?, depreciation: Double?)?
+    private var cashFlowValues: (
+        capex: Double?, depreciation: Double?, leaseRepayment: Double?, leaseRepaymentBasis: String?
+    )?
     private var bankCapital: (isBank: Bool, capital: BankRiskWeightedAssets.Capital?)?
 
     init(xbrlDir: URL, edinetIndustry: String? = nil) {
@@ -95,9 +99,17 @@ struct FinancialsPatchDocument {
 
     /// CF 本表の設備投資と減価償却費（円）。
     mutating func cashFlowCapexAndDepreciation() -> (capex: Double?, depreciation: Double?) {
-        if let cached = capexAndDepreciation { return cached }
-        let values = StatementFinancialsResolver.capexAndDepreciation(xbrlDir: xbrlDir)
-        capexAndDepreciation = values
+        let values = cashFlow()
+        return (values.capex, values.depreciation)
+    }
+
+    /// CF 本表の設備投資・減価償却費・リース返済（円）と、リース返済の取り方。
+    mutating func cashFlow() -> (
+        capex: Double?, depreciation: Double?, leaseRepayment: Double?, leaseRepaymentBasis: String?
+    ) {
+        if let cached = cashFlowValues { return cached }
+        let values = StatementFinancialsResolver.cashFlowValues(xbrlDir: xbrlDir)
+        cashFlowValues = values
         return values
     }
 }
@@ -110,6 +122,8 @@ extension FinancialsPatchField {
             return document.cashFlowCapexAndDepreciation().capex.map { $0 / Financial.millionYen }
         case .depreciation:
             return document.cashFlowCapexAndDepreciation().depreciation.map { $0 / Financial.millionYen }
+        case .leaseRepayment:
+            return document.cashFlow().leaseRepayment.map { $0 / Financial.millionYen }
         case .equityRatio:
             return EquityRatioResolver.resolve(xbrlDir: document.xbrlDir)
         case .cet1Ratio:
@@ -124,9 +138,18 @@ extension FinancialsPatchField {
         switch self {
         case .capex: year.capex = value
         case .depreciation: year.depreciation = value
+        case .leaseRepayment: year.leaseRepayment = value
         case .equityRatio: year.equityRatio = value
         case .cet1Ratio: year.cet1Ratio = value
         case .domesticCapitalRatio: year.domesticCapitalRatio = value
+        }
+    }
+
+    /// 項目と一緒に書く付随の値（リース返済の取り方）。値が無ければ取り方も null。
+    func assignCompanion(from document: inout FinancialsPatchDocument, to year: inout FinancialsYear) {
+        switch self {
+        case .leaseRepayment: year.leaseRepaymentBasis = document.cashFlow().leaseRepaymentBasis
+        default: break
         }
     }
 
@@ -135,7 +158,7 @@ extension FinancialsPatchField {
     static func recomputeDependents(of fields: Set<FinancialsPatchField>, in years: inout [FinancialsYear]) {
         for field in fields {
             switch field {
-            case .capex, .depreciation, .equityRatio, .cet1Ratio, .domesticCapitalRatio:
+            case .capex, .depreciation, .leaseRepayment, .equityRatio, .cet1Ratio, .domesticCapitalRatio:
                 break
             }
         }

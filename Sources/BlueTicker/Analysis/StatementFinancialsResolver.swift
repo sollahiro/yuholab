@@ -40,6 +40,10 @@ struct StatementFinancialsValues {
     var capex: Double? = nil
     /// 減価償却費（円）。CF 本表の営業CFの減価償却費行（`CapexDepreciationResolver`）。
     var depreciation: Double? = nil
+    /// リース返済（円、支出を正）。財務CFのリース債務・リース負債の返済の行（`LeaseRepaymentResolver`）。
+    var leaseRepayment: Double? = nil
+    /// リース返済の取り方（`standard_tag` / `label`）。
+    var leaseRepaymentBasis: String? = nil
     /// 資金配分（waterfall の現金増減ブリッジ）の材料。US-GAAP は nil（HTML 本表の区分が揃わないため）。
     var cashAllocation: CashAllocationValues? = nil
     var pretaxIncome: Double?
@@ -112,16 +116,26 @@ enum StatementFinancialsResolver {
     /// 全組立（`resolveBundle`）と同じ本表解決から同じ規則で取る。本表が解けない書類は両方 nil
     /// （全組立でも `statementMain` が nil になり、両方 null になる）。
     static func capexAndDepreciation(xbrlDir: URL) -> (capex: Double?, depreciation: Double?) {
+        let values = cashFlowValues(xbrlDir: xbrlDir)
+        return (values.capex, values.depreciation)
+    }
+
+    /// CF 本表から読む項目（設備投資・減価償却費・リース返済）。
+    static func cashFlowValues(xbrlDir: URL) -> (
+        capex: Double?, depreciation: Double?, leaseRepayment: Double?, leaseRepaymentBasis: String?
+    ) {
         let tagElements = XBRLUtils.collectAllNumericElements(in: xbrlDir, nilAsZero: false)
         guard !tagElements.isEmpty,
             case .resolved(let year) = StatementAnalyzer.resolveFromXBRL(
                 xbrlDir: xbrlDir,
                 docID: nil,
                 statementTypes: [.balanceSheet, .incomeStatement, .cashFlow, .changesInEquity])
-        else { return (nil, nil) }
+        else { return (nil, nil, nil, nil) }
+        let lease = LeaseRepaymentResolver.resolve(cashFlow: year.cashFlow)
         return (
             CapexDepreciationResolver.capex(cashFlow: year.cashFlow),
-            CapexDepreciationResolver.depreciation(cashFlow: year.cashFlow)
+            CapexDepreciationResolver.depreciation(cashFlow: year.cashFlow),
+            lease?.amount, lease?.basis.rawValue
         )
     }
 
@@ -173,6 +187,9 @@ enum StatementFinancialsResolver {
         bundle.values.currency = year.currency
         bundle.values.capex = CapexDepreciationResolver.capex(cashFlow: year.cashFlow)
         bundle.values.depreciation = CapexDepreciationResolver.depreciation(cashFlow: year.cashFlow)
+        let lease = LeaseRepaymentResolver.resolve(cashFlow: year.cashFlow)
+        bundle.values.leaseRepayment = lease?.amount
+        bundle.values.leaseRepaymentBasis = lease?.basis.rawValue
         if let cost = operatingFinanceCost(year.incomeStatement) {
             bundle.values.operatingFinanceCost = cost
             // 営業外の支払利息（数百万円）は調達コストの実態を表さない。営業費用内の金融費用を優先する。

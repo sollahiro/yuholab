@@ -90,6 +90,18 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
     var capex: Double?
     /// 減価償却費。CF 計算書（営業CF）の減価償却費の行。
     var depreciation: Double?
+    /// リース返済額。財務CFのリース債務・リース負債の返済（正の値）。行が無い会社は nil（フリーCFでは 0 として引く）。
+    var leaseRepayment: Double?
+    /// リース返済の取り方（`standard_tag`＝標準タグの行、`label`＝会社拡張のラベル）。
+    var leaseRepaymentBasis: String?
+    /// 自己資本比率（％）。有報の主要な経営指標等の当期の開示値。
+    var equityRatio: Double?
+    /// 銀行の連結普通株式等 Tier1 比率（％。国際統一基準の銀行だけ）。
+    var cet1Ratio: Double?
+    /// 銀行の連結自己資本比率（％。国内基準の銀行だけ）。
+    var domesticCapitalRatio: Double?
+    /// 保険会社の連結規制ESR（％。手入力）。
+    var esr: Double?
     var employees: Int?
     var totalAssets: Double?
     var currentAssets: Double?
@@ -152,6 +164,12 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
         case cfi
         case capex
         case depreciation
+        case leaseRepayment = "lease_repayment"
+        case leaseRepaymentBasis = "lease_repayment_basis"
+        case equityRatio = "equity_ratio"
+        case cet1Ratio = "cet1_ratio"
+        case domesticCapitalRatio = "domestic_capital_ratio"
+        case esr
         case employees
         case totalAssets = "total_assets"
         case currentAssets = "current_assets"

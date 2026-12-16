@@ -118,6 +118,7 @@ public func isFieldPatchableFinancialsAssemblyFingerprint(
 // | issued_shares | notes `issued_shares_and_capital`（as_of_period_end） | StatementNotesResolver.financialsCanonicalIssuedShares | done |
 // | capex | statement CF 本表の固定資産の取得による支出（支出を正）。投資CFの有形固定資産・無形固定資産（合算行・ソフトウェアを含む）・投資不動産・探鉱・評価資産と開発・生産資産の取得 ＋ 賃貸・レンタル・リース用資産の取得（投資CF・営業CFとも）。長期前払費用・使用権資産・除却による支出・リース債権／リース投資資産は含めない。行が無ければ null（設備投資等の概要の総額は 2026-12 に廃止） | CapexDepreciationResolver.capex | done |
 // | depreciation | statement CF 本表の営業CFの減価償却費（標準タグ `DepreciationAndAmortizationOpeCF(IFRS)`、無ければ「減価償却」か「有形固定資産…減価償却費」で始まる行。区分の付かない営業CFタグの行も読む）。無形固定資産・ソフトウェア・賃貸資産・リース車両等の償却を別行で開示する会社は足す。本体が有形固定資産だけの行なら「その他の償却費」も足す。本体がどれにも当たらない会社は賃貸・レンタル・社用資産やソフトウェアの償却費の行を使う。除却損・売却原価が混ざる行は足さない（のれん・長期前払費用・顧客関連資産・コンテンツ等は足さない）。IFRS は使用権資産の減価償却を含む。行が無ければ null | CapexDepreciationResolver.depreciation | done |
+// | lease_repayment, lease_repayment_basis | 財務CFのリース債務・リース負債の返済（支出を正、百万円）。会計基準を問わず、本表の財務CFに行があれば入れる（標準タグ `RepaymentsOfLeaseObligationsFinCF` ほか。標準タグが無い会社は「リース債務／リース負債の返済・支払」のラベル。借入・社債・利息・リースバックの収入は含めない）。基準は `lease_repayment_basis`＝`standard_tag`（標準タグの行）／`label`（会社拡張のラベル）。行が無ければ両方 null（アプリはフリーCF＝営業CF−設備投資−リース返済で 0 として引く）。注記だけで開示する会社の読み取りは後の段階（basis `note`）。旧 `cfc`（営業CF＋投資CF）は残す。`--fields lease_repayment` で項目だけ取り込める（2026-12-16） | LeaseRepaymentResolver | done |
 // | equity_ratio | 主要な経営指標等の推移の当期の開示値（％）をそのまま読む（計算し直さない）。日本基準 `EquityToAssetRatioSummaryOfBusinessResults`、IFRS `RatioOfOwnersEquityToGrossAssetsIFRSSummaryOfBusinessResults`（`EquityToAssetRatioIFRS…` は 1 株当たり純資産なので使わない）、JMIS・US-GAAP の同名タグ。連結（接尾辞なしの文脈）を優先し、連結を作らない会社は `_NonConsolidatedMember`。銀行は純資産ベースの開示値（規制比率ではない）。`--fields equity_ratio` で項目だけ取り込める（2026-12-15） | EquityRatioResolver | done |
 // | cet1_ratio, domestic_capital_ratio | 銀行だけ（RORA と同じ判定）。MD&A の自己資本比率の表（RORA の分母と同じ表。RWA が検算に通った表だけ）。国際統一基準の表の連結普通株式等 Tier1 比率は `cet1_ratio`（資本の額 ÷ RWA で検算）、国内基準の表の連結自己資本比率（連結なしは単体）は `domestic_capital_ratio`。銀行ごとにどちらか一方だけ値、もう一方は null。タグは無い（主要な経営指標等に規制比率のタグは使われていない）。`--fields cet1_ratio,domestic_capital_ratio` で項目だけ取り込める（2026-12-15） | BankRiskWeightedAssets.capital | done |
 // | esr | 保険会社の連結規制ESR（％）。有報からは取らず、開示資料からの手入力（company_solvency_ratios）を読み出し時に fy_end で重ねる。保険10社以外と値のない年は null | StoredSolvencyRatios / withSolvencyRatios | done |
@@ -192,6 +193,8 @@ struct FinancialsYear: Codable, Sendable {
     var cfc: Double?
     var capex: Double?
     var depreciation: Double?
+    var leaseRepayment: Double?
+    var leaseRepaymentBasis: String?
     var equityRatio: Double?
     var cet1Ratio: Double?
     var domesticCapitalRatio: Double?
@@ -281,6 +284,8 @@ struct FinancialsYear: Codable, Sendable {
         case cfc
         case capex
         case depreciation
+        case leaseRepayment = "lease_repayment"
+        case leaseRepaymentBasis = "lease_repayment_basis"
         case equityRatio = "equity_ratio"
         case cet1Ratio = "cet1_ratio"
         case domesticCapitalRatio = "domestic_capital_ratio"
@@ -367,6 +372,8 @@ struct FinancialsYear: Codable, Sendable {
             case .cfc: try container.encode(cfc, forKey: key)
             case .capex: try container.encode(capex, forKey: key)
             case .depreciation: try container.encode(depreciation, forKey: key)
+            case .leaseRepayment: try container.encode(leaseRepayment, forKey: key)
+            case .leaseRepaymentBasis: try container.encode(leaseRepaymentBasis, forKey: key)
             case .equityRatio: try container.encode(equityRatio, forKey: key)
             case .cet1Ratio: try container.encode(cet1Ratio, forKey: key)
             case .domesticCapitalRatio: try container.encode(domesticCapitalRatio, forKey: key)
@@ -460,6 +467,8 @@ extension FinancialsYear {
         cfc = calc.cfc
         capex = raw.capex
         depreciation = raw.depreciation
+        leaseRepayment = raw.leaseRepayment
+        leaseRepaymentBasis = raw.leaseRepaymentBasis
         equityRatio = raw.equityRatio
         cet1Ratio = raw.cet1Ratio
         domesticCapitalRatio = raw.domesticCapitalRatio
@@ -510,6 +519,8 @@ extension FinancialsYear {
         raw.cfi = cfi
         raw.capex = capex
         raw.depreciation = depreciation
+        raw.leaseRepayment = leaseRepayment
+        raw.leaseRepaymentBasis = leaseRepaymentBasis
         raw.equityRatio = equityRatio
         raw.cet1Ratio = cet1Ratio
         raw.domesticCapitalRatio = domesticCapitalRatio
@@ -673,7 +684,7 @@ let financialsUnits: [String: AmountUnit.Code] = {
         "interest_bearing_debt", "interest_expense", "total_assets", "current_assets",
         "non_current_assets", "ppe_total", "current_liabilities", "non_current_liabilities",
         "net_assets", "accounts_receivable", "inventory", "accounts_payable", "working_capital",
-        "cash_equivalents", "net_cash", "cfo", "cfi", "cfc", "capex", "depreciation", "buyback", "rd",
+        "cash_equivalents", "net_cash", "cfo", "cfi", "cfc", "capex", "depreciation", "lease_repayment", "buyback", "rd",
         "cf_treasury_stock", "dividend_ss", "dividend_paid_cf",
         "cff", "cf_debt_change", "cf_dividends_parent", "cf_buyback", "cf_other_financing",
         "cf_fx_effect", "cf_cash_change", "cf_other_cash_change",

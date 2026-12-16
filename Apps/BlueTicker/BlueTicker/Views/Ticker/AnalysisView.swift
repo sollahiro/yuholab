@@ -1,8 +1,8 @@
 import Charts
 import SwiftUI
 
-/// 銘柄の分析結果。売上高・純利益、事業利益の増減要因、セグメント、地域、資本効率、EPSと純利益、設備投資と減価償却、財務の健全性、
-/// 従業員数を縦に並べ、スクロールで見る。
+/// 銘柄の分析結果。売上高・純利益、セグメント、地域、事業利益の増減要因、資本効率、EPSと純利益、設備投資とフリーCF、
+/// 財務の健全性（8 枚）を縦に並べ、スクロールで見る。
 /// 入力は Waterfall（`/waterfall`）。Summary の水準値に前年差を足した上位集合なので 1 本で足りる。
 /// 分析カードの並べ方。`.single` が現行（縦 1 列）。大画面だけ他を使う。
 enum AnalysisLayout {
@@ -63,6 +63,7 @@ struct AnalysisView: View {
         // 銀行は API の `roic` が RORA（当期純利益 ÷ 期末リスク・アセット）。キーは同じでラベルだけ変える。
         let ratioName = response.sector == "銀行業" ? "RORA" : "ROIC"
         let terms = ProfitTerms(sector: response.sector)
+        let healthKind = FinancialHealthKind(sector: response.sector)
         let currency = response.currency ?? Format.latestYear(response.years)?.currency
         // 売上高・純利益だけは通期 5 年度と、その後の上期だけの年度を出す。
         let performanceYears = PerformanceSection.shownYears(
@@ -73,13 +74,12 @@ struct AnalysisView: View {
                 VStack(spacing: Theme.cardContentInset) {
                     if let header { header }
                     PerformanceSection(years: performanceYears, currency: currency)
-                    BusinessProfitSection(years: years, currency: currency, terms: terms)
                     BreakdownSections(model: breakdown)
+                    BusinessProfitSection(years: years, currency: currency, terms: terms)
                     ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
                     EpsNetProfitSection(code: code, years: years, currency: currency)
-                    CapexDepreciationSection(years: years, currency: currency)
-                    CashAllocationSection(years: years, currency: currency)
-                    ProductivitySection(years: years, currency: currency)
+                    CapexFreeCashFlowSection(years: years, currency: currency)
+                    FinancialHealthSection(years: years, currency: currency, kind: healthKind)
                 }
                 .padding(Theme.cardContentInset)
             case .twoColumn:
@@ -87,14 +87,13 @@ struct AnalysisView: View {
                     VStack(spacing: Theme.cardContentInset) {
                         PerformanceSection(years: performanceYears, currency: currency)
                         BreakdownSections(model: breakdown)
-                        ProductivitySection(years: years, currency: currency)
+                        EpsNetProfitSection(code: code, years: years, currency: currency)
                     }
                     VStack(spacing: Theme.cardContentInset) {
                         BusinessProfitSection(years: years, currency: currency, terms: terms)
                         ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
-                        EpsNetProfitSection(code: code, years: years, currency: currency)
-                        CapexDepreciationSection(years: years, currency: currency)
-                        CashAllocationSection(years: years, currency: currency)
+                        CapexFreeCashFlowSection(years: years, currency: currency)
+                        FinancialHealthSection(years: years, currency: currency, kind: healthKind)
                     }
                 }
                 .padding(Theme.cardContentInset)
@@ -107,17 +106,18 @@ struct AnalysisView: View {
                         PerformanceSection(years: performanceYears, currency: currency),
                         rows: AnalysisTableRows(years: performanceYears, currency: currency).performance,
                         tableYears: performanceYears)
+                    BreakdownSections(model: breakdown)
                     b.mergedCard(
                         BusinessProfitSection(years: years, currency: currency, terms: terms),
                         rows: rows.businessProfit(factors: terms))
-                    BreakdownSections(model: breakdown)
                     b.mergedCard(
                         ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName),
                         rows: rows.efficiency(ratioName: ratioName))
                     b.mergedCard(EpsNetProfitSection(code: code, years: years, currency: currency), rows: rows.epsNetProfit)
-                    b.mergedCard(CapexDepreciationSection(years: years, currency: currency), rows: rows.capexDepreciation)
-                    b.mergedCard(CashAllocationSection(years: years, currency: currency), rows: rows.cashAllocation)
-                    b.mergedCard(ProductivitySection(years: years, currency: currency), rows: rows.productivity)
+                    b.mergedCard(CapexFreeCashFlowSection(years: years, currency: currency), rows: rows.capexFreeCashFlow)
+                    b.mergedCard(
+                        FinancialHealthSection(years: years, currency: currency, kind: healthKind),
+                        rows: rows.financialHealth(kind: healthKind))
                 }
                 .padding(Theme.cardContentInset)
             }
@@ -336,43 +336,6 @@ struct AnalysisTableRows {
         ]
     }
 
-    /// 設備投資と減価償却。2 つの金額は同じ単位にそろえる。
-    var capexDepreciation: [AnalysisTableRow] {
-        let scale = Format.commonScale(for: years.map(\.capex) + years.map(\.depreciation), currency: currency)
-        func scaled(_ label: String, _ value: @escaping (FinancialsYear) -> Double?) -> AnalysisTableRow {
-            .init(label, unit: scale?.unit ?? "") { year in
-                guard let scale else { return "—" }
-                return Format.scaledYen(value(year), scale: scale)
-            }
-        }
-        return [
-            scaled("設備投資") { $0.capex },
-            scaled("減価償却費") { $0.depreciation },
-        ]
-    }
-
-    /// 財務の健全性。
-    var cashAllocation: [AnalysisTableRow] {
-        let scale = commonScale(\.cfc, \.netCash)
-        return [
-            amount("フリーCF", scale: scale) { $0.cfc },
-            amount("ネットキャッシュ", scale: scale) { $0.netCash },
-        ]
-    }
-
-    /// 従業員数。
-    var productivity: [AnalysisTableRow] {
-        [
-            .init("従業員数", unit: "人") { year in
-                year.employees.map { Format.groupedNumber(Double($0)) } ?? "—"
-            },
-            amount("1人あたり売上高") { year in
-                guard let sales = year.sales, let employees = year.employees, employees > 0 else { return nil }
-                return sales / Double(employees)
-            },
-        ]
-    }
-
     /// 金額の項目。全年度で共通の単位（兆円・億円など）にそろえる。
     func amount(_ label: String, _ value: @escaping (FinancialsYear) -> Double?) -> AnalysisTableRow {
         amount(label, scale: commonScale([value]), value)
@@ -573,7 +536,7 @@ enum ChartStyle {
 }
 
 /// 凡例の印。棒は角丸の四角、線は丸。
-private struct LegendItem: Identifiable {
+struct LegendItem: Identifiable {
     enum Shape {
         case bar
         case line
@@ -586,7 +549,7 @@ private struct LegendItem: Identifiable {
     var id: String { title }
 }
 
-private struct ChartLegend: View {
+struct ChartLegend: View {
     var items: [LegendItem]
 
     var body: some View {
@@ -1888,295 +1851,6 @@ struct ManagementEfficiencySection: View {
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
                         Text(Format.percent(number, digits: 0))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-            }
-        }
-        .chartLegend(.hidden)
-        .frame(height: ChartStyle.height)
-    }
-}
-
-// MARK: - 従業員数
-
-/// 従業員数の推移（棒・左軸）と、従業員 1 人あたり売上高の推移（折れ線・右軸）を 1 枚に重ねる。
-struct ProductivitySection: View {
-    var years: [FinancialsYear]
-    var currency: String?
-
-    private var hasEmployees: Bool { years.contains { $0.employees != nil } }
-    private var hasSalesPerEmployee: Bool { years.contains { Self.salesPerEmployee($0) != nil } }
-
-    var body: some View {
-        AnalysisCard(title: "従業員数") {
-            if hasEmployees || hasSalesPerEmployee {
-                chart
-                ChartLegend(items: [
-                    LegendItem(title: "従業員数（左軸）", color: ChartStyle.primaryBar, shape: .bar),
-                    LegendItem(
-                        title: PerformanceSection.axisTitle("1人あたり売上高", side: "右軸", unit: scale?.unit),
-                        color: ChartStyle.line, shape: .line),
-                ])
-            }
-        }
-    }
-
-    private var labels: [String] { years.map { Format.fy($0.fyEnd) } }
-
-    private var scale: Format.YenScale? {
-        Format.commonScale(for: years.map(Self.salesPerEmployee), currency: currency)
-    }
-
-    static func salesPerEmployee(_ year: FinancialsYear) -> Double? {
-        guard let sales = year.sales, let employees = year.employees, employees > 0 else { return nil }
-        return sales / Double(employees)
-    }
-
-    private var employeeTicks: [Double] {
-        let values = years.compactMap { $0.employees.map(Double.init) }
-        return ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
-    }
-
-    private var salesTicks: [Double] {
-        let values = years.compactMap(Self.salesPerEmployee)
-        return ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
-    }
-
-    /// 1 人あたり売上高を左軸（従業員数）の目盛りに重ねる倍率。0 は共通。
-    private var lineFactor: Double {
-        let leftTop = employeeTicks.max() ?? 0
-        let rightTop = salesTicks.max() ?? 0
-        guard leftTop > 0, rightTop > 0 else { return 1 }
-        return leftTop / rightTop
-    }
-
-    private var domain: ClosedRange<Double> {
-        let factor = lineFactor
-        let lower = min(employeeTicks.min() ?? 0, (salesTicks.min() ?? 0) * factor)
-        let upper = max(employeeTicks.max() ?? 0, (salesTicks.max() ?? 0) * factor)
-        let pad = (upper - lower) * 0.05
-        return (lower - (lower < 0 ? pad : 0))...(upper + pad)
-    }
-
-    private var chart: some View {
-        let factor = lineFactor
-        let points = ChartMath.linePoints(years, value: Self.salesPerEmployee)
-        return Chart {
-            ForEach(years) { year in
-                if let employees = year.employees {
-                    let label = Format.fy(year.fyEnd)
-                    BarMark(x: .value("年度", label), y: .value("従業員数", Double(employees)), width: .fixed(16))
-                        .foregroundStyle(ChartStyle.primaryBar)
-                        .cornerRadius(3)
-                        .accessibilityLabel("\(label) 従業員数")
-                        .accessibilityValue("\(Format.groupedNumber(Double(employees)))人")
-                }
-            }
-            ForEach(points) { point in
-                LineMark(
-                    x: .value("年度", point.label),
-                    y: .value("1人あたり売上高", point.value * factor),
-                    series: .value("線", "sales-\(point.run)")
-                )
-                .foregroundStyle(ChartStyle.line)
-                .lineStyle(StrokeStyle(lineWidth: 2.5))
-                PointMark(x: .value("年度", point.label), y: .value("1人あたり売上高", point.value * factor))
-                    .foregroundStyle(ChartStyle.line)
-                    .symbolSize(40)
-                    .accessibilityLabel("\(point.label) 従業員あたりの売上高")
-                    .accessibilityValue(Format.autoYen(point.value, currency: currency))
-            }
-            RuleMark(y: .value("zero", 0))
-                .foregroundStyle(ChartStyle.zeroLine)
-                .lineStyle(StrokeStyle(lineWidth: 0.5))
-        }
-        .chartXScale(domain: labels)
-        .chartYScale(domain: domain)
-        .chartXAxis {
-            AxisMarks { _ in
-                AxisValueLabel()
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textMuted)
-            }
-        }
-        .chartYAxis {
-            AxisMarks(position: .leading, values: employeeTicks) { value in
-                AxisGridLine(stroke: ChartStyle.grid)
-                    .foregroundStyle(ChartStyle.gridColor)
-                AxisValueLabel {
-                    if let number = value.as(Double.self) {
-                        Text("\(Format.groupedNumber(number))人")
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-            }
-            AxisMarks(position: .trailing, values: salesTicks.map { $0 * factor }) { value in
-                AxisValueLabel {
-                    if let number = value.as(Double.self) {
-                        let amount = number / factor
-                        Text(scale.map { Format.scaledYen(amount, scale: $0) } ?? Format.autoYen(amount))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-            }
-        }
-        .chartLegend(.hidden)
-        .frame(height: ChartStyle.height)
-    }
-}
-
-// MARK: - 設備投資と減価償却
-
-/// 設備投資と減価償却。設備投資（明るい灰色）と減価償却費（濃い灰色）の棒を年度ごとに並べる。
-/// 設備投資が償却を上回り続けていれば、設備を増やしている（将来への投資を続けている）と読める。
-/// どちらも CF 計算書の値（設備投資は取得による支出、減価償却費は営業CFの行）。
-struct CapexDepreciationSection: View {
-    var years: [FinancialsYear]
-    var currency: String?
-
-    var body: some View {
-        AnalysisCard(title: "設備投資と減価償却") {
-            if years.contains(where: { $0.capex != nil || $0.depreciation != nil }) {
-                chart
-                // 2 本の棒は同じ単位の 1 本の軸。単位は凡例に添える。
-                ChartLegend(items: [
-                    LegendItem(title: Self.legendTitle("設備投資", unit: scale?.unit), color: ChartStyle.primaryBar, shape: .bar),
-                    LegendItem(title: Self.legendTitle("減価償却費", unit: scale?.unit), color: ChartStyle.secondaryBar, shape: .bar),
-                ])
-            } else {
-                AnalysisNote(text: "設備投資と減価償却費の開示がありません。")
-            }
-        }
-    }
-
-    private static func legendTitle(_ name: String, unit: String?) -> String {
-        guard let unit, !unit.isEmpty else { return name }
-        return "\(name)（\(unit)）"
-    }
-
-    private var scale: Format.YenScale? {
-        Format.commonScale(for: years.map(\.capex) + years.map(\.depreciation), currency: currency)
-    }
-
-    private var chart: some View {
-        let labels = years.map { Format.fy($0.fyEnd) }
-        let scale = self.scale
-        return Chart {
-            ForEach(years) { year in
-                let label = Format.fy(year.fyEnd)
-                if let capex = year.capex {
-                    BarMark(x: .value("年度", label), y: .value("金額", capex), width: .fixed(12))
-                        .position(by: .value("系列", "1設備投資"))
-                        .foregroundStyle(ChartStyle.primaryBar)
-                        .cornerRadius(3)
-                        .accessibilityLabel("\(label) 設備投資")
-                        .accessibilityValue(Format.autoYen(capex, currency: currency))
-                }
-                if let depreciation = year.depreciation {
-                    BarMark(x: .value("年度", label), y: .value("金額", depreciation), width: .fixed(12))
-                        .position(by: .value("系列", "2減価償却費"))
-                        .foregroundStyle(ChartStyle.secondaryBar)
-                        .cornerRadius(3)
-                        .accessibilityLabel("\(label) 減価償却費")
-                        .accessibilityValue(Format.autoYen(depreciation, currency: currency))
-                }
-            }
-            RuleMark(y: .value("zero", 0))
-                .foregroundStyle(ChartStyle.zeroLine)
-                .lineStyle(StrokeStyle(lineWidth: 0.5))
-        }
-        .chartXScale(domain: labels)
-        .chartXAxis {
-            AxisMarks { _ in
-                AxisValueLabel()
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textMuted)
-            }
-        }
-        .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine(stroke: ChartStyle.grid)
-                    .foregroundStyle(ChartStyle.gridColor)
-                AxisValueLabel {
-                    if let number = value.as(Double.self) {
-                        Text(scale.map { Format.scaledYen(number, scale: $0) } ?? Format.autoYen(number))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-            }
-        }
-        .chartLegend(.hidden)
-        .frame(height: ChartStyle.height)
-    }
-}
-
-// MARK: - 財務の健全性
-
-/// 財務の健全性。フリーCF とネットキャッシュの推移を棒で並べる。
-struct CashAllocationSection: View {
-    var years: [FinancialsYear]
-    var currency: String?
-    var body: some View {
-        AnalysisCard(title: "財務の健全性") {
-            if years.contains(where: { $0.netCash != nil || $0.cfc != nil }) {
-                balanceChart
-                ChartLegend(items: [
-                    LegendItem(title: "フリーCF", color: ChartStyle.primaryBar, shape: .bar),
-                    LegendItem(title: "ネットキャッシュ", color: ChartStyle.line, shape: .bar),
-                ])
-            }
-        }
-    }
-
-    /// フリーCF（灰色）とネットキャッシュ（青。マイナスも同じ色）の棒を年度ごとに並べる。
-    /// マイナスになり得るので 0 の線を引く。
-    private var balanceChart: some View {
-        let labels = years.map { Format.fy($0.fyEnd) }
-        let scale = Format.commonScale(for: years.map(\.netCash) + years.map(\.cfc), currency: currency)
-        return Chart {
-            ForEach(years) { year in
-                let label = Format.fy(year.fyEnd)
-                if let freeCF = year.cfc {
-                    BarMark(x: .value("年度", label), y: .value("金額", freeCF), width: .fixed(12))
-                        .position(by: .value("系列", "1フリーCF"))
-                        .foregroundStyle(ChartStyle.primaryBar)
-                        .cornerRadius(3)
-                        .accessibilityLabel("\(label) フリーCF")
-                        .accessibilityValue(Format.autoYen(freeCF, currency: currency))
-                }
-                if let netCash = year.netCash {
-                    BarMark(x: .value("年度", label), y: .value("金額", netCash), width: .fixed(12))
-                        .position(by: .value("系列", "2ネットキャッシュ"))
-                        .foregroundStyle(ChartStyle.line)
-                        .cornerRadius(3)
-                        .accessibilityLabel("\(label) ネットキャッシュ")
-                        .accessibilityValue(Format.autoYen(netCash, currency: currency))
-                }
-            }
-            RuleMark(y: .value("zero", 0))
-                .foregroundStyle(Theme.textMuted.opacity(0.6))
-                .lineStyle(StrokeStyle(lineWidth: 0.5))
-        }
-        .chartXScale(domain: labels)
-        .chartXAxis {
-            AxisMarks { _ in
-                AxisValueLabel()
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textMuted)
-            }
-        }
-        .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine(stroke: ChartStyle.grid)
-                    .foregroundStyle(ChartStyle.gridColor)
-                AxisValueLabel {
-                    if let number = value.as(Double.self) {
-                        Text(scale.map { Format.scaledYen(number, scale: $0) } ?? Format.autoYen(number))
                             .font(.caption2)
                             .foregroundStyle(Theme.textMuted)
                     }
