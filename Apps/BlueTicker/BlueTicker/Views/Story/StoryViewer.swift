@@ -60,6 +60,8 @@ struct StoryViewer: View {
     /// 会社を送るときに、次の画面が入ってくる向き。
     @State private var direction: Edge = .trailing
     @State private var watchToast: WatchToast?
+    /// 会社ごとに、最後に見ていたカード。左右のスライドで別の会社へ移ってから戻ったときに、そのカードを開く。
+    @State private var lastCards: [String: StoryCardKind] = [:]
 
     /// カードを自動で次へ送るまでの秒数。
     static let autoAdvanceSeconds: TimeInterval = 45
@@ -362,6 +364,20 @@ struct StoryViewer: View {
             } action: { _, atBottom in
                 scrollAtBottom = atBottom
             }
+            // 下に続きがあるときは、カードの下端をぼかして（下ほど強く）切れていないと分かるようにする。
+            .overlay(alignment: .bottom) {
+                // 下ほど強くぼける（すりガラス）。上端は透明にして、境目が見えないようにする。
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    LinearGradient(colors: [Theme.shell.opacity(0), Theme.shell.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                }
+                .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
+                    .frame(height: 56)
+                    .opacity(scrollAtBottom ? 0 : 1)
+                    .animation(.easeOut(duration: 0.2), value: scrollAtBottom)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             .frame(maxHeight: .infinity)
             Text(hint(card: card, data: data))
                 .font(.caption)
@@ -595,7 +611,7 @@ struct StoryViewer: View {
 
     private func nextCompany() {
         if frame.index + 1 < frame.companies.count {
-            moveCompany(by: 1)
+            moveCompany(by: 1, restoringCard: true)
         } else if stack.isEmpty {
             onClose()
         }
@@ -603,14 +619,17 @@ struct StoryViewer: View {
 
     private func previousCompany() {
         guard frame.index > 0 else { return }
-        moveCompany(by: -1)
+        moveCompany(by: -1, restoringCard: true)
     }
 
-    private func moveCompany(by delta: Int) {
+    /// 会社を送る。`restoringCard` は左右のスライドのとき（その会社で最後に見ていたカードへ戻る）。
+    /// カードをタップして最後のカードから次の会社へ進むときは、最初のカードから見る。
+    private func moveCompany(by delta: Int, restoringCard: Bool = false) {
         direction = delta > 0 ? .trailing : .leading
+        lastCards[currentCompany.code] = effectiveCard(in: currentCards)
         withAnimation(.snappy(duration: 0.28)) {
             frame.index += delta
-            frame.card = .performance
+            frame.card = restoringCard ? (lastCards[currentCompany.code] ?? .performance) : .performance
         }
     }
 
