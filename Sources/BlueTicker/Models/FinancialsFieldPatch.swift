@@ -16,10 +16,10 @@ import Foundation
 public enum FinancialsPatchField: String, CaseIterable, Sendable, Comparable {
     case capex
     case depreciation
-    /// 自己資本比率（主要な経営指標等の推移の当期の開示値）。
-    case equityRatio = "equity_ratio"
     /// リース返済額（財務CFのリース債務・リース負債の返済。取り方 `lease_repayment_basis` も一緒に書く）。
     case leaseRepayment = "lease_repayment"
+    /// 自己資本比率（主要な経営指標等の推移の当期の開示値）。
+    case equityRatio = "equity_ratio"
     /// 銀行の連結普通株式等 Tier1 比率（国際統一基準の銀行だけ）。
     case cet1Ratio = "cet1_ratio"
     /// 銀行の連結自己資本比率（国内基準の銀行だけ）。
