@@ -7,7 +7,6 @@ import UIKit
 /// （上の進み具合の棒が満ちたら送る。最後の会社の最後のカードでは止まり、閉じはしない）。
 /// 最後のカードの次は次の会社。左右のスワイプで会社ごと送り、下へのスワイプで閉じる。
 /// 財務のカードは既定ではグラフだけを出し、上へのスワイプで数値の表のカードを下から出す（下へのスワイプで隠す）。
-/// 株主構成の事業会社をタップするとその会社を開き、戻る（‹・右への大きなスライド・最後のカードで右をタップ）で元の会社の株主構成へ戻る。
 struct StoryViewer: View {
     var feedItems: [FeedRSS.Item]
     var read: StoryReadState
@@ -30,8 +29,6 @@ struct StoryViewer: View {
     /// 操作の説明を出したか。最初の 1 回だけ出す。
 
     @State private var frame: StoryFrame
-    /// 株主構成から別の会社を開いたときの、元の会社の位置。
-    @State private var stack: [StoryFrame] = []
     @State private var cache = StoryDataCache()
     @State private var dragOffset: CGSize = .zero
     @State private var width: CGFloat = 0
@@ -201,7 +198,7 @@ struct StoryViewer: View {
                 setShowsTable(true)
             }
         }
-        .accessibilityAction(.escape) { closeOrReturn() }
+        .accessibilityAction(.escape) { onClose() }
     }
 
     // MARK: - 表示
@@ -250,9 +247,9 @@ struct StoryViewer: View {
 
     // MARK: - 自動送り
 
-    /// 自動送りの時間を数え直す単位（会社・カード・株主構成から開いた深さ）。
+    /// 自動送りの時間を数え直す単位（会社・カード）。
     private func autoAdvanceKey(company: CompanyRef, card: StoryCardKind) -> String {
-        "\(stack.count)|\(company.code)|\(card.rawValue)"
+        "\(company.code)|\(card.rawValue)"
     }
 
     /// 自動送りを止める間。指で動かしている・グラフをスライドしている・説明を開いている・
@@ -267,11 +264,11 @@ struct StoryViewer: View {
         return min(max((cardElapsed + running) / Self.autoAdvanceSeconds, 0), 1)
     }
 
-    /// 時間が来たら次のカードへ。最後の会社の最後のカード（株主構成から開いた会社の最後のカードも）では止まる。
+    /// 時間が来たら次のカードへ。最後の会社の最後のカードでは止まる。
     private func autoAdvance() {
         let cards = currentCards
         let isLastCard = effectiveCard(in: cards) == cards.last
-        if isLastCard, frame.index + 1 >= frame.companies.count || !stack.isEmpty { return }
+        if isLastCard, frame.index + 1 >= frame.companies.count { return }
         next()
     }
 
@@ -310,16 +307,16 @@ struct StoryViewer: View {
             .buttonStyle(.plain)
             .accessibilityLabel(watchedNow ? "リストから削除" : "リストに追加")
             Button {
-                closeOrReturn()
+                onClose()
             } label: {
-                Image(systemName: stack.isEmpty ? "xmark" : "chevron.left")
+                Image(systemName: "xmark")
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(Theme.text)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(returnTarget.map { "\(Format.displayName($0.name, fallback: $0.code))に戻る" } ?? "閉じる")
+            .accessibilityLabel("閉じる")
         }
         .padding(.leading, 12)
         .padding(.trailing, 4)
@@ -412,27 +409,12 @@ struct StoryViewer: View {
         }
     }
 
-    /// カードの下の小さな案内。株主構成から開いた会社では戻り方を、最後の会社の最後のカードでは閉じることを出す。
-    /// ほかに出すものが無く、数値の表を隠している財務のカードでは、表の出し方を出す。次の会社へ進むときはそれ以外を出さない。
+    /// カードの下の小さな案内。最後の会社の最後のカードでだけ、閉じ方を出す（次の会社へ進むときは何も出さない）。
     private func hint(card: StoryCardKind, data: StoryCompanyData) -> String {
-        let cards = data.availableCards
-        let isLast = card == cards.last
-        let back = returnTarget.map { Format.displayName($0.name, fallback: $0.code) }
-        // 「上へスライドで数値の表」の案内は出さない（2026-12-16）。
-        guard isLast else {
-            return back.map { "右へスライドで\($0)に戻る" } ?? ""
-        }
+        guard card == data.availableCards.last else { return "" }
         if frame.index + 1 < frame.companies.count { return "" }
-        if let back { return "右をタップで\(back)に戻る" }
         return "右をタップで閉じる"
     }
-
-    /// 株主構成から別の会社を開いているときの、戻り先の会社。
-    private var returnTarget: CompanyRef? {
-        guard let last = stack.last, last.companies.indices.contains(last.index) else { return nil }
-        return last.companies[last.index]
-    }
-
 
     // MARK: - 数値の表
 
@@ -549,8 +531,6 @@ struct StoryViewer: View {
                         return
                     }
                     onDismissDrag(value.translation)
-                } else if !stack.isEmpty, !chartScrolls, dx > 0, dx > abs(dy) {
-                    dragOffset = CGSize(width: dx, height: 0)
                 } else if dragOffset != .zero {
                     dragOffset = .zero
                 }
@@ -578,14 +558,8 @@ struct StoryViewer: View {
                     }
                     return
                 }
-                if !stack.isEmpty, !chartScrolls, dx > max(90, pageWidth * 0.3), dx > abs(dy) {
-                    // 別の会社を開いているときは、左から右への大きなスライドで元の会社へ戻る（会社送りはしない）。
-                    // 指を離した位置から、戻りのアニメーションと一続きで動かす（いったん元の位置へ戻してから送らない）。
-                    returnToOrigin()
-                    return
-                }
                 withAnimation(.snappy(duration: 0.25)) { dragOffset = .zero }
-                guard !chartScrolls, stack.isEmpty else { return }
+                guard !chartScrolls else { return }
                 if abs(dx) > 60, abs(dx) > abs(dy) {
                     if dx < 0 { nextCompany() } else { previousCompany() }
                 }
@@ -606,7 +580,7 @@ struct StoryViewer: View {
         if frame.index + 1 < frame.companies.count {
             moveCompany(by: 1)
         } else {
-            closeOrReturn()
+            onClose()
         }
     }
 
@@ -625,7 +599,7 @@ struct StoryViewer: View {
     private func nextCompany() {
         if frame.index + 1 < frame.companies.count {
             moveCompany(by: 1, restoringCard: true)
-        } else if stack.isEmpty {
+        } else {
             onClose()
         }
     }
@@ -643,24 +617,6 @@ struct StoryViewer: View {
         withAnimation(.snappy(duration: 0.28)) {
             frame.index += delta
             frame.card = restoringCard ? (lastCards[currentCompany.code] ?? .performance) : .performance
-        }
-    }
-
-    private func returnToOrigin() {
-        guard let origin = stack.popLast() else { return }
-        direction = .leading
-        withAnimation(.snappy(duration: 0.28)) {
-            frame = origin
-            dragOffset = .zero
-        }
-    }
-
-    /// 閉じるボタン・最後の会社の最後のカード。別の会社を開いていれば元の会社へ戻る。
-    private func closeOrReturn() {
-        if stack.isEmpty {
-            onClose()
-        } else {
-            returnToOrigin()
         }
     }
 
