@@ -35,7 +35,7 @@ struct StoryViewer: View {
     /// カードのスクロールが先頭か。先頭のときだけ、下へのスワイプで閉じる。
     @State private var scrollAtTop = true
     /// カードのスクロールが末尾か（中身が画面に収まっているときも `true`）。上へのスワイプで数値の表を出すのはこのときだけ。
-    @State private var scrollAtBottom = true
+    @State private var scrollAtBottom = false
     /// カードの領域の下の safe area（ホームインジケータの分）。ぼかしを画面の下端まで届かせるのに使う。
     @State private var pageBottomInset: CGFloat = 0
     /// 数値の表のカードを出しているか。カード・会社が変わると隠す。
@@ -122,6 +122,8 @@ struct StoryViewer: View {
         // カード・会社が変わったら、自動送りの時間を数え直す。
         .onChange(of: autoAdvanceKey(company: company, card: card), initial: true) {
             showsTable = false
+            // カードを開いた瞬間から下端をぼかしておく（スクロール位置が分かってから出すと、一瞬ぼけないで見える）。
+            scrollAtBottom = false
             tableBackdropShrunk = false
             tableToggledInDrag = false
             cardElapsed = 0
@@ -392,7 +394,8 @@ struct StoryViewer: View {
                     }
                     .frame(height: 96 + pageBottomInset)
                     .opacity(scrollAtBottom ? 0 : 1)
-                    .animation(.easeOut(duration: 0.2), value: scrollAtBottom)
+                    // 出るときは一気に（カードを開いた瞬間からぼけている）、消えるときだけゆっくり。
+                    .animation(scrollAtBottom ? .easeOut(duration: 0.2) : nil, value: scrollAtBottom)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 }
