@@ -35,7 +35,9 @@ struct StoryViewer: View {
     /// カードのスクロールが先頭か。先頭のときだけ、下へのスワイプで閉じる。
     @State private var scrollAtTop = true
     /// カードのスクロールが末尾か（中身が画面に収まっているときも `true`）。上へのスワイプで数値の表を出すのはこのときだけ。
-    @State private var scrollAtBottom = true
+    @State private var scrollAtBottom = false
+    /// カードごとの「中身が収まる／末尾にいる」の前回の判定（会社コード|カード）。開いた瞬間に、前回の結果でぼかしを決める。
+    @State private var bottomByCard: [String: Bool] = [:]
     /// カードの領域の下の safe area（ホームインジケータの分）。ぼかしを画面の下端まで届かせるのに使う。
     @State private var pageBottomInset: CGFloat = 0
     /// 数値の表のカードを出しているか。カード・会社が変わると隠す。
@@ -122,6 +124,8 @@ struct StoryViewer: View {
         // カード・会社が変わったら、自動送りの時間を数え直す。
         .onChange(of: autoAdvanceKey(company: company, card: card), initial: true) {
             showsTable = false
+            // カードを開いた瞬間のぼかしは、前に開いたときの判定で決める（まだ測れていない初回は、続きがあるものとして出す）。
+            scrollAtBottom = bottomByCard[scrollKey(company: company, card: card)] ?? false
             tableBackdropShrunk = false
             tableToggledInDrag = false
             cardElapsed = 0
@@ -261,6 +265,10 @@ struct StoryViewer: View {
 
     // MARK: - 自動送り
 
+    private func scrollKey(company: CompanyRef, card: StoryCardKind) -> String {
+        "\(company.code)|\(card.rawValue)"
+    }
+
     /// 自動送りの時間を数え直す単位（会社・カード）。
     private func autoAdvanceKey(company: CompanyRef, card: StoryCardKind) -> String {
         "\(company.code)|\(card.rawValue)"
@@ -379,6 +387,7 @@ struct StoryViewer: View {
                         >= geometry.contentSize.height + geometry.contentInsets.bottom - 1
                 } action: { _, atBottom in
                     scrollAtBottom = atBottom
+                    bottomByCard[scrollKey(company: company, card: card)] = atBottom
                 }
                 // 下に続きがあるときは、画面の下端をぼかして（下ほど強く）切れていないと分かるようにする。
                 // 下の内容が透けて見えるよう、塗りつぶしの色は薄くする。
@@ -392,7 +401,8 @@ struct StoryViewer: View {
                     }
                     .frame(height: 96 + pageBottomInset)
                     .opacity(scrollAtBottom ? 0 : 1)
-                    .animation(.easeOut(duration: 0.2), value: scrollAtBottom)
+                    // 出るときは一気に（カードを開いた瞬間からぼけている）、消えるときだけゆっくり。
+                    .animation(scrollAtBottom ? .easeOut(duration: 0.2) : nil, value: scrollAtBottom)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 }
