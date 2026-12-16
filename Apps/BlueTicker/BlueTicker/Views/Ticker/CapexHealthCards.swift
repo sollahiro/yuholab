@@ -271,7 +271,7 @@ private struct CapexFreeCashFlowChart: View {
                 var scaled = context
                 let resolved = context.resolve(Text(text).font(.caption2).foregroundStyle(Theme.textMuted))
                 let maxWidth = Self.axisWidth - 4
-                let width = resolved.measure(in: CGSize(width: .infinity, height: .infinity)).width
+                let width = resolved.measure(in: CGSize(width: CGFloat.infinity, height: CGFloat.infinity)).width
                 if width > maxWidth, width > 0 {
                     scaled.translateBy(x: maxWidth, y: y(tick))
                     scaled.scaleBy(x: maxWidth / width, y: maxWidth / width)
