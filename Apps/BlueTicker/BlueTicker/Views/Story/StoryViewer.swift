@@ -373,15 +373,19 @@ struct StoryViewer: View {
                 // 下に続きがあるときは、画面の下端をぼかして（下ほど強く）切れていないと分かるようにする。
                 // 下の内容が透けて見えるよう、塗りつぶしの色は薄くする。
                 .overlay(alignment: .bottom) {
-                    Rectangle()
-                        .fill(.ultraThinMaterial)
-                        .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
-                        .frame(height: 56 + pageBottomInset)
-                        .opacity(scrollAtBottom ? 0 : 1)
-                        .animation(.easeOut(duration: 0.2), value: scrollAtBottom)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                        .ignoresSafeArea(.container, edges: .bottom)
+                    ZStack {
+                        Rectangle()
+                            .fill(.ultraThinMaterial)
+                            .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
+                        // うっすら暗いグラデーション（内容の色は透けて残す。真っ黒にはしない）。
+                        LinearGradient(colors: [.black.opacity(0), .black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
+                    }
+                    .frame(height: 96 + pageBottomInset)
+                    .opacity(scrollAtBottom ? 0 : 1)
+                    .animation(.easeOut(duration: 0.2), value: scrollAtBottom)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .ignoresSafeArea(.container, edges: .bottom)
                 }
                 Text(hint(card: card, data: data))
                     .font(.caption)
