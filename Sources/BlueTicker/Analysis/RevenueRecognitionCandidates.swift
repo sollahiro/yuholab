@@ -405,6 +405,16 @@ enum RevenueRecognitionCandidates {
         }
         for (column, header) in headers.sorted(by: { $0.key < $1.key }) {
             if column == wholeCompanyColumn { continue }
+            // 地域の和と合計の間の調整額列（保険の 計 / 調整額 / 合計。東京海上 S100VZFR）。
+            // 捨てると地域の和が合計から外れるので調整行として残す。
+            if geographySales, compactCell(header) == "調整額",
+               column < row.count, let amount = parseAmount(row[column])
+            {
+                built.append(BuiltRow(
+                    categoryGroup: "調整額", category: nil, amount: amount,
+                    isPartial: false, rowKind: "reconciling"))
+                continue
+            }
             if isAggregateColumnHeader(header) { continue }
             if isOfWhichColumnHeader(header) { continue }
             if isPeriodHeadingLabel(header) { continue }

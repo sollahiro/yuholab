@@ -384,7 +384,8 @@ enum GeographyBreakdownLLMNormalizer {
             table: selectedTable, consolidatedSales: consolidatedSales,
             tableGrandTotal: tableGrandTotal, salesLabel: salesLabel), anchor != 0
         {
-            let coverageShare = segmentSum / anchor
+            // 調整額（reconciling）があるときは、地域の和に足した値が合計と照らす対象。
+            let coverageShare = (segmentSum + reconcilingSum) / anchor
             if !denominatorTolerance.contains(coverageShare) {
                 needsReview = true
                 if !warnings.contains("llm_row_sum_mismatch") {

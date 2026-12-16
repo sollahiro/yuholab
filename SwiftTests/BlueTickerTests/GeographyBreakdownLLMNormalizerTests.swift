@@ -395,6 +395,29 @@ struct GeographyBreakdownLLMNormalizerTests {
         #expect(snap.denominatorTag == "llm_table_subtotal")
     }
 
+    // 8766 東京海上HD S100VZFR(25/03): 計 8,959,389 に調整額 △519,274 を足して合計 8,440,114（調整額が約6%）。
+    @Test("横表の計・調整額・合計は調整額を reconciling 行にして分母整合に入れる")
+    func horizontalTableKeepsAdjustmentColumnAsReconciling() async throws {
+        let html = """
+            <p>当連結会計年度</p>
+            <p>(１)経常収益</p>
+            <p>（単位：百万円）</p>
+            <table>
+              <tr><td>日本</td><td>米国</td><td>その他</td><td>計</td><td>調整額</td><td>合計</td></tr>
+              <tr><td>4,352,037</td><td>2,994,890</td><td>1,612,460</td><td>8,959,389</td><td>△519,274</td><td>8,440,114</td></tr>
+            </table>
+            """
+        let snap = try #require(
+            await Self.normalizeHTML(
+                html, sales: 8_440_114 * Financial.millionYen, salesLabel: "経常収益"))
+        #expect(snap.needsReview == false)
+        #expect(!snap.warnings.contains("llm_row_sum_mismatch"))
+        #expect(snap.rows.filter { $0.rowKind == "segment" }.map(\.labelRaw) == ["日本", "米国", "その他"])
+        let adj = try #require(snap.rows.first { $0.rowKind == "reconciling" })
+        #expect(adj.labelRaw == "調整額")
+        #expect(adj.amount == -519_274 * Financial.millionYen)
+    }
+
     @Test("脚注マーカーをラベルから決定的に除去する")
     func stripsGeographyLabelFootnotes() {
         #expect(GeographyBreakdownLLMNormalizer.stripGeographyLabelFootnotes("米州（注）2") == "米州")
