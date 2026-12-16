@@ -59,7 +59,7 @@ struct CapexFreeCashFlowSection: View {
         let unit = Format.commonScale(for: CapexFreeCashFlowChart.extremes(years), currency: currency)?.unit
         return CapexLegendFlow {
             // 内訳がオフでも項目は消さず、グラフに出ていない項目は暗く出す（凡例の大きさを変えない）。
-            CapexLegendItem(title: showsDetail ? "営業CF（太枠）" : "営業CF", style: showsDetail ? .outline : .outlineFilled)
+            CapexLegendItem(title: "営業CF（太枠）", style: showsDetail ? .outline : .outlineFilled)
             CapexLegendItem(
                 title: "減価償却費", style: .fill(CapexFreeCashFlowChart.depreciationColor), dimmed: !showsDetail)
             CapexLegendItem(title: "設備投資", style: .fill(CapexFreeCashFlowChart.capexColor), dimmed: !showsDetail)
