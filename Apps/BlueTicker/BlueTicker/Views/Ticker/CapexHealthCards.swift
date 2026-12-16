@@ -58,16 +58,14 @@ struct CapexFreeCashFlowSection: View {
     private var legend: some View {
         let unit = Format.commonScale(for: CapexFreeCashFlowChart.extremes(years), currency: currency)?.unit
         return CapexLegendFlow {
-            if showsDetail {
-                CapexLegendItem(title: "営業CF（太枠）", style: .outline)
-                CapexLegendItem(title: "減価償却費", style: .fill(CapexFreeCashFlowChart.depreciationColor))
-                CapexLegendItem(title: "設備投資", style: .fill(CapexFreeCashFlowChart.capexColor))
-                CapexLegendItem(title: "リース返済（財務CF）", style: .fill(CapexFreeCashFlowChart.leaseColor))
-                CapexLegendItem(title: "フリーCF", style: .fill(CapexFreeCashFlowChart.freeCashFlowColor))
-            } else {
-                CapexLegendItem(title: "営業CF", style: .outlineFilled)
-                CapexLegendItem(title: "フリーCF", style: .fill(CapexFreeCashFlowChart.freeCashFlowColor))
-            }
+            // 内訳がオフでも項目は消さず、グラフに出ていない項目は暗く出す（凡例の大きさを変えない）。
+            CapexLegendItem(title: showsDetail ? "営業CF（太枠）" : "営業CF", style: showsDetail ? .outline : .outlineFilled)
+            CapexLegendItem(
+                title: "減価償却費", style: .fill(CapexFreeCashFlowChart.depreciationColor), dimmed: !showsDetail)
+            CapexLegendItem(title: "設備投資", style: .fill(CapexFreeCashFlowChart.capexColor), dimmed: !showsDetail)
+            CapexLegendItem(
+                title: "リース返済（財務CF）", style: .fill(CapexFreeCashFlowChart.leaseColor), dimmed: !showsDetail)
+            CapexLegendItem(title: "フリーCF", style: .fill(CapexFreeCashFlowChart.freeCashFlowColor))
             if let unit, !unit.isEmpty {
                 Text("単位：\(unit)")
                     .font(.caption)
@@ -88,6 +86,8 @@ private struct CapexLegendItem: View {
 
     var title: String
     var style: Style
+    /// グラフに出ていない項目。色合いを少し暗くする。
+    var dimmed = false
 
     var body: some View {
         HStack(spacing: 5) {
@@ -107,6 +107,7 @@ private struct CapexLegendItem: View {
                 .foregroundStyle(Theme.textMuted)
                 .lineLimit(1)
         }
+        .opacity(dimmed ? 0.4 : 1)
         .accessibilityElement(children: .combine)
     }
 }

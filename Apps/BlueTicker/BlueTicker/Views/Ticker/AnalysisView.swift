@@ -479,7 +479,8 @@ struct AnalysisCard<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
+            // 右の部品（内訳のスイッチなど）はタイトルの縦の中央にそろえる（ベースラインだと背の高い部品が下にずれる）。
+            HStack(alignment: .center) {
                 Text(title)
                     .font(.title3.bold())
                     .foregroundStyle(Theme.text)
