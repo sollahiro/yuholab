@@ -713,12 +713,10 @@ private struct StoryCardContent: View {
             ManagementEfficiencySection(years: context.years, currency: context.currency, ratioName: context.ratioName)
         case .epsNetProfit:
             EpsNetProfitSection(code: company.code, years: context.years, currency: context.currency)
-        case .capexDepreciation:
-            CapexDepreciationSection(years: context.years, currency: context.currency)
-        case .cashAllocation:
-            CashAllocationSection(years: context.years, currency: context.currency)
-        case .productivity:
-            ProductivitySection(years: context.years, currency: context.currency)
+        case .capexFreeCF:
+            CapexFreeCashFlowSection(years: context.years, currency: context.currency)
+        case .health:
+            FinancialHealthSection(years: context.years, currency: context.currency, kind: context.healthKind)
         case .segment, .region:
             EmptyView()
         }
@@ -738,7 +736,11 @@ private struct StoryFinancialContext {
         years = Format.chronological(response.years)
         currency = response.currency ?? Format.latestYear(response.years)?.currency
         ratioName = response.sector == "銀行業" ? "RORA" : "ROIC"
+        healthKind = FinancialHealthKind(sector: response.sector)
     }
+
+    /// 財務の健全性で出す比率（事業会社・銀行・保険）。
+    var healthKind: FinancialHealthKind
 
     /// `売上高・純利益` の年度（通期 5 年度と、その後の上期だけの年度）。
     var performanceYears: [FinancialsYear] {
@@ -782,12 +784,10 @@ private struct StoryNumberTableCard: View {
             YearValueTable(years: context.years, rows: rows.efficiency(ratioName: context.ratioName))
         case .epsNetProfit:
             YearValueTable(years: context.years, rows: rows.epsNetProfit)
-        case .capexDepreciation:
-            YearValueTable(years: context.years, rows: rows.capexDepreciation)
-        case .cashAllocation:
-            YearValueTable(years: context.years, rows: rows.cashAllocation)
-        case .productivity:
-            YearValueTable(years: context.years, rows: rows.productivity)
+        case .capexFreeCF:
+            YearValueTable(years: context.years, rows: rows.capexFreeCashFlow)
+        case .health:
+            YearValueTable(years: context.years, rows: rows.financialHealth(kind: context.healthKind))
         case .segment, .region:
             EmptyView()
         }

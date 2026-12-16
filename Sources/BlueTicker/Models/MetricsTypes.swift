@@ -30,6 +30,10 @@ struct RawData: Codable {
     var cfi: Double?
     var capex: Double?
     var depreciation: Double?
+    /// リース返済額（百万円、支出を正）。財務CFのリース債務・リース負債の返済の行。
+    var leaseRepayment: Double?
+    /// リース返済の取り方（`standard_tag` / `label`）。
+    var leaseRepaymentBasis: String?
     /// 自己資本比率（％）。主要な経営指標等の推移の当期の開示値（`EquityRatioResolver`）。
     var equityRatio: Double?
     /// 銀行の連結普通株式等 Tier1 比率（％。国際統一基準の銀行だけ）。MD&A の自己資本比率の表から。
@@ -59,6 +63,7 @@ struct RawData: Codable {
         case op = "OP"; case np = "NP"; case netAssets = "NetAssets"; case parentEquity = "ParentEquity"
         case cfo = "CFO"; case cfi = "CFI"; case capex = "Capex"
         case depreciation = "Depreciation"; case buyback = "Buyback"
+        case leaseRepayment = "LeaseRepayment"; case leaseRepaymentBasis = "LeaseRepaymentBasis"
         case equityRatio = "EquityRatio"; case cet1Ratio = "Cet1Ratio"; case domesticCapitalRatio = "DomesticCapitalRatio"
         case rd = "RD"; case eps = "EPS"; case bps = "BPS"; case shOutFY = "ShOutFY"
         case cashEq = "CashEq"; case currency = "Currency"

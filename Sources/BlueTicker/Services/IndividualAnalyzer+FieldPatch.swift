@@ -47,6 +47,7 @@ extension IndividualAnalyzer {
             var document = FinancialsPatchDocument(xbrlDir: xbrlDir, edinetIndustry: edinetIndustry)
             for field in ordered {
                 field.assign(field.read(from: &document), to: &years[index])
+                field.assignCompanion(from: &document, to: &years[index])
             }
         }
         FinancialsPatchField.recomputeDependents(of: fields, in: &years)

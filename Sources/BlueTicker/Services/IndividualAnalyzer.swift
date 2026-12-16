@@ -165,6 +165,9 @@ struct IndividualAnalyzer {
         // 設備投資と減価償却費: CF 本表の行（`CapexDepreciationResolver`）。行が無ければ nil
         raw.capex = statementMain?.capex.map { $0 / millionYen }
         raw.depreciation = statementMain?.depreciation.map { $0 / millionYen }
+        // リース返済: 財務CF のリース債務・リース負債の返済の行（`LeaseRepaymentResolver`）。行が無ければ nil
+        raw.leaseRepayment = statementMain?.leaseRepayment.map { $0 / millionYen }
+        raw.leaseRepaymentBasis = statementMain?.leaseRepayment == nil ? nil : statementMain?.leaseRepaymentBasis
         raw.rd = BreakdownFinancialsResolver.financialsCanonicalRd(xbrlDir: xbrlDir)
             .map { $0 / millionYen }
         raw.buyback = statementMain?.buyback.map { $0 / millionYen }

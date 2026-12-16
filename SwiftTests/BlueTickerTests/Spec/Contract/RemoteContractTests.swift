@@ -22,7 +22,7 @@ import Testing
           "net_assets": null, "accounts_receivable": null, "inventory": null,
           "accounts_payable": null, "working_capital": null, "cash_equivalents": null,
           "net_cash": null, "net_de": null, "cfo": null, "cfi": null, "cfc": null,
-          "capex": null, "depreciation": null, "equity_ratio": null, "esr": null, "cet1_ratio": null,
+          "capex": null, "depreciation": null, "lease_repayment": null, "lease_repayment_basis": null, "equity_ratio": null, "esr": null, "cet1_ratio": null,
           "domestic_capital_ratio": null, "buyback": null, "rd": null, "cf_treasury_stock": null,
           "dividend_ss": null, "dividend_paid_cf": null,
           "cff": null, "cf_debt_change": null, "cf_dividends_parent": null, "cf_buyback": null, "cf_other_financing": null,

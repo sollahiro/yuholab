@@ -171,11 +171,11 @@ enum CapexDepreciationResolver {
 
     // MARK: - ラベル
 
-    private static func normalizedLabel(_ label: String?) -> String {
+    static func normalizedLabel(_ label: String?) -> String {
         USGAAPHtml.stripSectionPrefix(label ?? "")
     }
 
-    private static func containsAny(_ text: String, _ words: [String]) -> Bool {
+    static func containsAny(_ text: String, _ words: [String]) -> Bool {
         words.contains { text.contains($0) }
     }
 
@@ -210,5 +210,52 @@ enum CapexDepreciationResolver {
         }
         output += text[cursor...]
         return output.trimmingCharacters(in: .whitespaces)
+    }
+}
+
+// MARK: - リース返済（財務CF）
+
+/// financials の `lease_repayment`（リース返済額）と `lease_repayment_basis`（その取り方）。
+/// フリーCF（アプリで 営業CF − 設備投資 − リース返済 と計算）の材料。会計基準を問わず、財務CFにリース債務・
+/// リース負債の返済の行があればその額（円、支出を正）。行が無ければ nil（アプリは 0 として引く）。
+/// 注記だけで開示する会社（約25社）の読み取りは後の段階で、取り方は別の値（`note`）で足す。
+enum LeaseRepaymentResolver {
+    /// 取り方。`standard_tag` は標準タグの行、`label` は会社拡張タグ（ラベルの決まりで拾った行）。
+    enum Basis: String {
+        case standardTag = "standard_tag"
+        case label = "label"
+    }
+
+    /// 財務CFのリース返済の標準タグ（日本基準・IFRS）。
+    static let standardTags: Set<String> = [
+        "RepaymentsOfLeaseObligationsFinCF",
+        "RepaymentsOfFinanceLeaseObligationsFinCF",
+        "RepaymentsOfLeaseObligationsFinCFIFRS",
+        "LeaseLiabilitiesPaidFinCFIFRS",
+    ]
+
+    private static let leaseObligationWords = ["リース債務", "リース負債", "リース契約債務", "リース料"]
+    private static let repaymentWords = ["返済", "支払", "償還"]
+    private static let excludedWords = [
+        "借入", "社債", "収入", "債権", "投資資産", "リースバック", "利息", "増加", "新規", "取得", "貸手", "貸付",
+    ]
+
+    /// リース返済（円、支出を正）と取り方。対象行が無ければ nil。
+    static func resolve(cashFlow: [StatementLineItem]) -> (amount: Double, basis: Basis)? {
+        let rows = cashFlow.filter { $0.section == .financing && !$0.isTotal }
+        let tagged = rows.filter { standardTags.contains($0.tag) }
+        if !tagged.isEmpty {
+            return (-tagged.reduce(0) { $0 + $1.value }, .standardTag)
+        }
+        let labeled = rows.filter(isLeaseRepaymentLabel)
+        guard !labeled.isEmpty else { return nil }
+        return (-labeled.reduce(0) { $0 + $1.value }, .label)
+    }
+
+    static func isLeaseRepaymentLabel(_ item: StatementLineItem) -> Bool {
+        let label = CapexDepreciationResolver.normalizedLabel(item.label)
+        return CapexDepreciationResolver.containsAny(label, leaseObligationWords)
+            && CapexDepreciationResolver.containsAny(label, repaymentWords)
+            && !CapexDepreciationResolver.containsAny(label, excludedWords)
     }
 }

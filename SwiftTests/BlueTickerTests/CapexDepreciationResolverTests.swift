@@ -187,3 +187,53 @@ import Foundation
         #expect(CapexDepreciationResolver.stripBracketed("固定資産＜賃貸＞の取得", when: { _ in true }) == "固定資産の取得")
     }
 }
+
+// リース返済（財務CF）。取り方は標準タグ（standard_tag）か会社拡張のラベル（label）。
+@Suite struct LeaseRepaymentResolverTests {
+    private func line(
+        _ tag: String, _ label: String, _ value: Double, _ section: StatementLineSection?, total: Bool = false
+    ) -> StatementLineItem {
+        StatementLineItem(
+            tag: tag, label: label, value: value, unit: "currency_amount", order: 0,
+            section: section, isTotal: total)
+    }
+
+    @Test func standardTagRowIsTakenAsPositiveOutflow() throws {
+        let rows = [
+            line("RepaymentsOfLeaseObligationsFinCF", "リース債務の返済による支出", -120, .financing),
+            line("RepaymentsOfLongTermLoansPayableFinCF", "長期借入金の返済による支出", -900, .financing),
+        ]
+        let result = try #require(LeaseRepaymentResolver.resolve(cashFlow: rows))
+        #expect(result.amount == 120)
+        #expect(result.basis == .standardTag)
+    }
+
+    @Test func ifrsTagIsTaken() throws {
+        let rows = [line("RepaymentsOfLeaseObligationsFinCFIFRS", "リース負債の返済による支出", -80, .financing)]
+        let result = try #require(LeaseRepaymentResolver.resolve(cashFlow: rows))
+        #expect(result.amount == 80)
+        #expect(result.basis == .standardTag)
+    }
+
+    @Test func companyExtensionIsTakenByLabelAndSums() throws {
+        let rows = [
+            line("jpcrp_cor:A", "リース債務の返済による支出", -30, .financing),
+            line("jpcrp_cor:B", "リース負債の返済による支出（子会社）", -5, .financing),
+            line("jpcrp_cor:C", "リース負債に係る利息の支払額", -2, .financing),
+            line("jpcrp_cor:D", "セール・アンド・リースバックによる収入", 40, .financing),
+            line("jpcrp_cor:E", "長期借入金及びリース債務の返済による支出", -300, .financing),
+        ]
+        let result = try #require(LeaseRepaymentResolver.resolve(cashFlow: rows))
+        #expect(result.amount == 35)
+        #expect(result.basis == .label)
+    }
+
+    @Test func rowsOutsideFinancingOrTotalsAreIgnored() {
+        let rows = [
+            line("RepaymentsOfLeaseObligationsFinCF", "リース債務の返済による支出", -10, .operating),
+            line("jpcrp_cor:A", "リース債務の返済による支出", -10, nil),
+            line("NetCashProvidedByUsedInFinancingActivities", "財務活動によるキャッシュ・フロー", -10, .financing, total: true),
+        ]
+        #expect(LeaseRepaymentResolver.resolve(cashFlow: rows) == nil)
+    }
+}
