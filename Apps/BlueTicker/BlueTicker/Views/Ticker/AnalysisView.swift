@@ -523,14 +523,47 @@ struct AnalysisExplainerNote: View {
             Text(title)
                 .font(.footnote.bold())
                 .foregroundStyle(Theme.text)
-            Text(text)
-                .font(.footnote)
-                .foregroundStyle(Theme.textMuted)
+            JustifiedText(text: text, style: .footnote, color: UIColor(Theme.textMuted))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(Theme.textMuted.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// 両端揃え（最終行は左揃え）の本文。SwiftUI の `Text` には両端揃えが無いので `UILabel` で描く。
+/// 文字の大きさは Dynamic Type に追従し、幅は親の提案に合わせて折り返す。
+struct JustifiedText: UIViewRepresentable {
+    var text: String
+    var style: UIFont.TextStyle
+    var color: UIColor
+
+    func makeUIView(context: Context) -> UILabel {
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.adjustsFontForContentSizeCategory = true
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return label
+    }
+
+    func updateUIView(_ label: UILabel, context: Context) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .justified
+        label.attributedText = NSAttributedString(
+            string: text,
+            attributes: [
+                .font: UIFont.preferredFont(forTextStyle: style),
+                .foregroundColor: color,
+                .paragraphStyle: paragraph,
+            ])
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UILabel, context: Context) -> CGSize? {
+        let width = proposal.width ?? 320
+        let fitted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        return CGSize(width: width, height: ceil(fitted.height))
     }
 }
 
