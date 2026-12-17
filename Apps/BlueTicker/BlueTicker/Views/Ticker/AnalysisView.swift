@@ -1367,16 +1367,11 @@ private struct PerShareCharts: View {
                 AnalysisExplainerNote(
                     title: "EPS（1株あたり純利益）",
                     text: "純利益を発行済み株式数で割った、1株あたりの利益です。純利益が増えるか、株数が減る（自社株買い・消却）と大きくなります。")
-                // 潜在株式調整後 EPS・継続 EPS の説明は、その値が出ている銘柄にだけ出す。
+                // 潜在株式調整後 EPS の説明は、その値が出ている銘柄にだけ出す（継続 EPS は値だけで、説明カードは出さない）。
                 if latestShares?.dilutedEps != nil {
                     AnalysisExplainerNote(
                         title: "潜在株式調整後EPS",
                         text: "新株予約権や転換社債などが、すべて株式に変わったと仮定して計算した1株あたり純利益です。株数が増える分、通常のEPSより小さくなることがあります。")
-                }
-                if latestShares?.continuingEps != nil {
-                    AnalysisExplainerNote(
-                        title: "継続EPS",
-                        text: "継続して行う事業（廃止した事業を除く）だけの利益で計算した、1株あたり純利益です。事業の売却や撤退の影響を除いた、本業の稼ぐ力を見るのに使います。")
                 }
             } else {
                 AnalysisNote(text: "EPS の開示がありません。")
