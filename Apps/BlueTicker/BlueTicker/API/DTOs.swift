@@ -303,22 +303,6 @@ extension SharesResponse {
         }
     }
 
-    /// 財務の年度ごとの発行済株式数（`history` の `issued_shares`）。年度の対応は `applyingEps` と同じ（最新年度の書類 ID が違う、history に無い年度は nil）。
-    /// 値は有報の記載のまま（過去年度は千株未満が丸められ、分割も補正されない）。
-    func issuedShares(for years: [FinancialsYear]) -> [Double?] {
-        var byEnd: [String: Double] = [:]
-        if let latest = Format.latestYear(years), latest.docId == docId, let latestEnd = Self.yearMonth(latest.fyEnd) {
-            for point in history {
-                guard let value = point.issuedShares, value > 0 else { continue }
-                byEnd["\(latestEnd.year - point.yearsAgo)-\(latestEnd.month)"] = value
-            }
-        }
-        return years.map { year in
-            guard let end = Self.yearMonth(year.fyEnd) else { return nil }
-            return byEnd["\(end.year)-\(end.month)"]
-        }
-    }
-
     private static func yearMonth(_ fyEnd: String?) -> (year: Int, month: Int)? {
         guard let parts = fyEnd?.split(separator: "-"), parts.count >= 2,
               let year = Int(parts[0]), let month = Int(parts[1])
