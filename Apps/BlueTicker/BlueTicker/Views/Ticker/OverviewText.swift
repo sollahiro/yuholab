@@ -39,13 +39,16 @@ struct JustifiedOverviewText: UIViewRepresentable {
         _ proposal: ProposedViewSize, uiView: JustifiedOverviewLabel, context: Context
     ) -> CGSize? {
         let width = proposal.width ?? 0
-        guard width > 0 else { return .zero }
+        // 極端に狭い幅（遷移中の 0 に近い値）や無限大を渡すと、字ごとの折り返しで TextKit の配置が終わらず、
+        // メインスレッドが止まってウォッチドッグに落とされる（2026-12-17 ニデックを開いたとき）。
+        guard width.isFinite, width >= JustifiedOverviewLabel.minimumWidth else { return .zero }
         uiView.setOverview(text)
         return uiView.fittingSize(width: width)
     }
 }
 
 final class JustifiedOverviewLabel: UIView {
+    static let minimumWidth: CGFloat = 40
     private let maxLines = 5
     private let storage = NSTextStorage()
     private let manager = NSLayoutManager()
@@ -68,6 +71,8 @@ final class JustifiedOverviewLabel: UIView {
         container.lineFragmentPadding = 0
         container.maximumNumberOfLines = maxLines
         container.lineBreakMode = .byCharWrapping
+        // 既定の大きさは 0 × 0。文字列を入れた時点の配置が 0 幅で走らないよう、先に有限の幅を入れておく。
+        container.size = CGSize(width: 320, height: .greatestFiniteMagnitude)
     }
 
     required init?(coder: NSCoder) {
@@ -75,13 +80,15 @@ final class JustifiedOverviewLabel: UIView {
     }
 
     func setOverview(_ text: String) {
+        let attributed = makeAttributed(text)
+        // 同じ内容を入れ直すと、そのたびに配置が無効になる。変わったときだけ入れる。
+        guard self.text != text || !storage.isEqual(to: attributed) else { return }
         self.text = text
-        storage.setAttributedString(makeAttributed())
+        storage.setAttributedString(attributed)
         setNeedsDisplay()
     }
 
     func fittingSize(width: CGFloat) -> CGSize {
-        storage.setAttributedString(makeAttributed())
         container.size = CGSize(width: width, height: .greatestFiniteMagnitude)
         manager.ensureLayout(for: container)
         let used = manager.usedRect(for: container)
@@ -103,7 +110,7 @@ final class JustifiedOverviewLabel: UIView {
         manager.drawGlyphs(forGlyphRange: glyphs, at: .zero)
     }
 
-    private func makeAttributed() -> NSAttributedString {
+    private func makeAttributed(_ text: String) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.alignment = .justified
         style.lineBreakMode = .byCharWrapping
