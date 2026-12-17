@@ -72,7 +72,7 @@ final class JustifiedOverviewLabel: UIView {
         container.maximumNumberOfLines = maxLines
         container.lineBreakMode = .byCharWrapping
         // 既定の大きさは 0 × 0。文字列を入れた時点の配置が 0 幅で走らないよう、先に有限の幅を入れておく。
-        container.size = CGSize(width: 320, height: .greatestFiniteMagnitude)
+        container.size = CGSize(width: 320, height: CGFloat.greatestFiniteMagnitude)
     }
 
     required init?(coder: NSCoder) {
@@ -89,7 +89,7 @@ final class JustifiedOverviewLabel: UIView {
     }
 
     func fittingSize(width: CGFloat) -> CGSize {
-        container.size = CGSize(width: width, height: .greatestFiniteMagnitude)
+        container.size = CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)
         manager.ensureLayout(for: container)
         let used = manager.usedRect(for: container)
         return CGSize(width: width, height: ceil(used.height))
