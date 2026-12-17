@@ -137,6 +137,7 @@ struct StoryHomeView: View {
                     onHeaderIconFrame: { headerIconFrame = $0 }
                 )
                 .id(story.id)
+                .ignoresSafeArea(.keyboard)
                 .modifier(
                     StoryCardFrame(
                         rect: currentCardRect, corner: currentCardCorner, screen: screenFrame, insets: screenInsets,
@@ -947,6 +948,9 @@ private struct StorySearchView: View {
 
     private func row(_ company: CompanyRef) -> some View {
         Button {
+            // キーボードを出したままストーリーを開くと、キーボードの分で下の余白が揺れ、カードの
+            // 「収まるか」の判定とレイアウトが繰り返されて固まる（2026-12-17 ニデック）。先に閉じる。
+            focused = false
             onSelect(company)
         } label: {
             HStack {
