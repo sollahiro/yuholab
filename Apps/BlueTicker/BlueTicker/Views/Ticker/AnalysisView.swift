@@ -1286,7 +1286,8 @@ struct EpsNetProfitSection: View {
 
 private struct PerShareFigure: Identifiable {
     var title: String
-    var value: Double
+    /// 表示する文字列（円は通貨名つき、株数は億株・万株）。
+    var text: String
     var id: String { title }
 }
 
@@ -1297,14 +1298,20 @@ private struct PerShareCharts: View {
     /// shares の `history` の最新年度（years_ago 0）。潜在株式調整後 EPS と継続 EPS の最新値を凡例の下に文字で出す
     /// （グラフにはしない）。取れなければ何も出さない。
     @State private var latestShares: SharesHistoryPoint?
+    /// 年度ごとの発行済株式数（分母の推移）。2 点以上あるときだけ折れ線を出す。
+    @State private var issuedShares: [Double?] = []
 
     private var labels: [String] { years.map { Format.fy($0.fyEnd) } }
 
     /// 凡例の下の最新値（潜在株式調整後 EPS・継続 EPS）。開示のある値だけを並べる。
     private var perShareFigureItems: [PerShareFigure] {
         var items: [PerShareFigure] = []
-        if let value = latestShares?.dilutedEps { items.append(PerShareFigure(title: "潜在株式調整後EPS", value: value)) }
-        if let value = latestShares?.continuingEps { items.append(PerShareFigure(title: "継続EPS", value: value)) }
+        if let value = latestShares?.dilutedEps {
+            items.append(PerShareFigure(title: "潜在株式調整後EPS", text: Format.groupedNumber(value, fractionDigits: 2) + Format.currencyName(currency)))
+        }
+        if let value = latestShares?.continuingEps {
+            items.append(PerShareFigure(title: "継続EPS", text: Format.groupedNumber(value, fractionDigits: 2) + Format.currencyName(currency)))
+        }
         return items
     }
 
@@ -1316,7 +1323,7 @@ private struct PerShareCharts: View {
                         Text(figure.title)
                             .font(.caption)
                             .foregroundStyle(Theme.textMuted)
-                        Text(Format.groupedNumber(figure.value, fractionDigits: 2) + Format.currencyName(currency))
+                        Text(figure.text)
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(Theme.text)
                     }
@@ -1343,6 +1350,7 @@ private struct PerShareCharts: View {
                         color: ChartStyle.line, shape: .line),
                 ])
                 perShareFigures
+                issuedSharesSection
                 AnalysisExplainerNote(
                     title: "EPS（1株あたり純利益）",
                     text: "純利益を発行済み株式数で割った、1株あたりの利益です。純利益が増えるか、株数が減る（自社株買い・消却）と大きくなります。")
@@ -1362,7 +1370,67 @@ private struct PerShareCharts: View {
             }
         }
         .task(id: code) {
-            latestShares = try? await APIClient.shared.shares(code: code).history.first { $0.yearsAgo == 0 }
+            let shares = try? await APIClient.shared.shares(code: code)
+            latestShares = shares?.history.first { $0.yearsAgo == 0 }
+            issuedShares = shares?.issuedShares(for: years) ?? []
+        }
+    }
+
+    // MARK: 発行済株式数（EPS の分母）
+
+    private var issuedSharePoints: [(label: String, value: Double)] {
+        zip(years, issuedShares).compactMap { year, value in
+            value.map { (Format.fy(year.fyEnd), $0) }
+        }
+    }
+
+    /// 発行済株式数の折れ線（EPS の分母の増減）。有報の記載のままなので、過去年度は千株未満が丸められ、
+    /// 分割・併合があった年は線が段差になる。2 点未満なら出さない。
+    @ViewBuilder private var issuedSharesSection: some View {
+        let points = issuedSharePoints
+        if points.count >= 2 {
+            // 増減が見えるよう、0 から始めずに値の範囲へ余白を足した軸にする。
+            let lower = points.map(\.value).min() ?? 0, upper = points.map(\.value).max() ?? 0
+            let pad = max((upper - lower) * 0.15, upper * 0.02)
+            let domain = max(0, lower - pad)...(upper + pad)
+            VStack(alignment: .leading, spacing: 8) {
+                ChartLegend(items: [
+                    LegendItem(
+                        title: "発行済株式数", color: ChartStyle.line, shape: .line,
+                        detail: points.last.map { Format.sharesCount($0.value) }),
+                ])
+                Chart {
+                    ForEach(points, id: \.label) { point in
+                        LineMark(x: .value("年度", point.label), y: .value("発行済株式数", point.value))
+                            .foregroundStyle(ChartStyle.line)
+                            .lineStyle(StrokeStyle(lineWidth: 2.5))
+                        PointMark(x: .value("年度", point.label), y: .value("発行済株式数", point.value))
+                            .foregroundStyle(ChartStyle.line)
+                            .symbolSize(40)
+                            .accessibilityLabel("\(point.label) 発行済株式数")
+                            .accessibilityValue(Format.sharesCount(point.value))
+                    }
+                }
+                .chartXScale(domain: labels)
+                .chartYScale(domain: domain)
+                .chartXAxis {
+                    AxisMarks { _ in
+                        AxisValueLabel().font(.caption2).foregroundStyle(Theme.textMuted)
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
+                        AxisGridLine(stroke: ChartStyle.grid).foregroundStyle(ChartStyle.gridColor)
+                        AxisValueLabel {
+                            if let number = value.as(Double.self) {
+                                Text(Format.sharesCount(number)).font(.caption2).foregroundStyle(Theme.textMuted)
+                            }
+                        }
+                    }
+                }
+                .chartLegend(.hidden)
+                .frame(height: ChartStyle.height * 0.7)
+            }
         }
     }
 
