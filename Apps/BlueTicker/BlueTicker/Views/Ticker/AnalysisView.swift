@@ -562,7 +562,9 @@ enum ChartStyle {
     static let secondaryBar = Color(white: 0.45)
     static let line = Color(red: 0.30, green: 0.52, blue: 0.95)
     /// 0 の線。Swift Charts の `RuleMark` と横棒で同じ色にする。
-    static let zeroLine = Theme.textMuted.opacity(0.6)
+    static let zeroLine = Theme.textMuted.opacity(0.8)
+    /// 0 の線の太さ。点線の目盛り線より目立つ実線にする（利益率カードの 0% の線に合わせて、全グラフで共通）。
+    static let zeroLineStroke = StrokeStyle(lineWidth: 1)
 }
 
 /// 凡例の印。棒は角丸の四角、線は丸。
@@ -1213,7 +1215,7 @@ struct BusinessProfitSection: View {
             }
             RuleMark(y: .value("zero", 0))
                 .foregroundStyle(ChartStyle.zeroLine)
-                .lineStyle(StrokeStyle(lineWidth: 0.5))
+                .lineStyle(ChartStyle.zeroLineStroke)
             if let selected {
                 RuleMark(x: .value("年度", selected))
                     .foregroundStyle(Theme.textMuted.opacity(0.5))
@@ -1531,7 +1533,7 @@ private struct PerShareCharts: View {
             }
             RuleMark(y: .value("zero", 0))
                 .foregroundStyle(ChartStyle.zeroLine)
-                .lineStyle(StrokeStyle(lineWidth: 0.5))
+                .lineStyle(ChartStyle.zeroLineStroke)
         }
         .chartXScale(domain: labels)
         .chartYScale(domain: epsDomain)
@@ -1667,8 +1669,8 @@ struct ManagementEfficiencySection: View {
                 }
             }
             RuleMark(y: .value("zero", 0))
-                .foregroundStyle(Theme.textMuted.opacity(0.6))
-                .lineStyle(StrokeStyle(lineWidth: 0.5))
+                .foregroundStyle(ChartStyle.zeroLine)
+                .lineStyle(ChartStyle.zeroLineStroke)
         }
         .chartXScale(domain: years.map { Format.fy($0.fyEnd) })
         .chartXAxis {
