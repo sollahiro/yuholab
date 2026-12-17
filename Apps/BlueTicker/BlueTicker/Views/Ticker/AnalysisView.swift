@@ -1286,7 +1286,8 @@ struct EpsNetProfitSection: View {
 
 private struct PerShareFigure: Identifiable {
     var title: String
-    var value: Double
+    /// 表示する文字列（円は通貨名つき、株数は億株・万株）。
+    var text: String
     var id: String { title }
 }
 
@@ -1303,8 +1304,16 @@ private struct PerShareCharts: View {
     /// 凡例の下の最新値（潜在株式調整後 EPS・継続 EPS）。開示のある値だけを並べる。
     private var perShareFigureItems: [PerShareFigure] {
         var items: [PerShareFigure] = []
-        if let value = latestShares?.dilutedEps { items.append(PerShareFigure(title: "潜在株式調整後EPS", value: value)) }
-        if let value = latestShares?.continuingEps { items.append(PerShareFigure(title: "継続EPS", value: value)) }
+        if let value = latestShares?.dilutedEps {
+            items.append(PerShareFigure(title: "潜在株式調整後EPS", text: Format.groupedNumber(value, fractionDigits: 2) + Format.currencyName(currency)))
+        }
+        if let value = latestShares?.continuingEps {
+            items.append(PerShareFigure(title: "継続EPS", text: Format.groupedNumber(value, fractionDigits: 2) + Format.currencyName(currency)))
+        }
+        // 発行済株式数は最新年度（1株単位で正確）だけ。過去年度は千株未満が丸められ、分割も補正されないので出さない。
+        if let value = latestShares?.issuedShares, value > 0 {
+            items.append(PerShareFigure(title: "発行済株式数", text: Format.sharesCount(value)))
+        }
         return items
     }
 
@@ -1316,7 +1325,7 @@ private struct PerShareCharts: View {
                         Text(figure.title)
                             .font(.caption)
                             .foregroundStyle(Theme.textMuted)
-                        Text(Format.groupedNumber(figure.value, fractionDigits: 2) + Format.currencyName(currency))
+                        Text(figure.text)
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(Theme.text)
                     }
