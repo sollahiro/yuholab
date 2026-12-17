@@ -431,7 +431,7 @@ struct FinancialHealthSection: View {
             }
             RuleMark(y: .value("zero", 0))
                 .foregroundStyle(ChartStyle.zeroLine)
-                .lineStyle(StrokeStyle(lineWidth: 0.5))
+                .lineStyle(ChartStyle.zeroLineStroke)
         }
         .chartXScale(domain: years.map { Format.fy($0.fyEnd) })
         .chartYScale(domain: (ticks.first ?? 0)...max(ticks.last ?? 1, 1))

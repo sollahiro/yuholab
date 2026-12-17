@@ -562,7 +562,9 @@ enum ChartStyle {
     static let secondaryBar = Color(white: 0.45)
     static let line = Color(red: 0.30, green: 0.52, blue: 0.95)
     /// 0 の線。Swift Charts の `RuleMark` と横棒で同じ色にする。
-    static let zeroLine = Theme.textMuted.opacity(0.6)
+    static let zeroLine = Theme.textMuted.opacity(0.8)
+    /// 0 の線の太さ。点線の目盛り線より目立つ実線にする（利益率カードの 0% の線に合わせて、全グラフで共通）。
+    static let zeroLineStroke = StrokeStyle(lineWidth: 1)
 }
 
 /// 凡例の印。棒は角丸の四角、線は丸。
@@ -1179,7 +1181,7 @@ struct BusinessProfitSection: View {
                         color: layer.color,
                         shape: .bar,
                         detail: value.map { Format.percent($0) })
-                })
+                }, stacked: true)
                 if let unit = scale?.unit {
                     Text("年の下の数字は売上高（\(unit)）です。")
                         .font(.caption)
@@ -1213,7 +1215,7 @@ struct BusinessProfitSection: View {
             }
             RuleMark(y: .value("zero", 0))
                 .foregroundStyle(ChartStyle.zeroLine)
-                .lineStyle(StrokeStyle(lineWidth: 0.5))
+                .lineStyle(ChartStyle.zeroLineStroke)
             if let selected {
                 RuleMark(x: .value("年度", selected))
                     .foregroundStyle(Theme.textMuted.opacity(0.5))
@@ -1512,7 +1514,8 @@ private struct PerShareCharts: View {
                             .foregroundStyle(item.color)
                             .symbol(.triangle)
                             .symbolSize(50)
-                            .annotation(position: point.value > 0 ? .top : .bottom, spacing: 2) {
+                            // 下端に止めた点は、下に置くと年度の文字と重なるので、上に置く（上端も上）。
+                            .annotation(position: .top, spacing: 2) {
                                 Text(String(format: "%+.0f%%", point.value))
                                     .font(.caption2.bold())
                                     .foregroundStyle(Theme.text)
@@ -1530,7 +1533,7 @@ private struct PerShareCharts: View {
             }
             RuleMark(y: .value("zero", 0))
                 .foregroundStyle(ChartStyle.zeroLine)
-                .lineStyle(StrokeStyle(lineWidth: 0.5))
+                .lineStyle(ChartStyle.zeroLineStroke)
         }
         .chartXScale(domain: labels)
         .chartYScale(domain: epsDomain)
@@ -1554,6 +1557,9 @@ private struct PerShareCharts: View {
                 }
             }
             AxisMarks(position: .trailing, values: netTicks.map { $0 * factor }) { value in
+                // 右軸の目盛りにも、左軸と同じ点線の罫線を引く。
+                AxisGridLine(stroke: ChartStyle.grid)
+                    .foregroundStyle(ChartStyle.gridColor)
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
                         let amount = factor == 0 ? 0 : number / factor
@@ -1666,8 +1672,8 @@ struct ManagementEfficiencySection: View {
                 }
             }
             RuleMark(y: .value("zero", 0))
-                .foregroundStyle(Theme.textMuted.opacity(0.6))
-                .lineStyle(StrokeStyle(lineWidth: 0.5))
+                .foregroundStyle(ChartStyle.zeroLine)
+                .lineStyle(ChartStyle.zeroLineStroke)
         }
         .chartXScale(domain: years.map { Format.fy($0.fyEnd) })
         .chartXAxis {
