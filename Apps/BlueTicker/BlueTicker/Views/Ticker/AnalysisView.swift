@@ -1179,7 +1179,7 @@ struct BusinessProfitSection: View {
                         color: layer.color,
                         shape: .bar,
                         detail: value.map { Format.percent($0) })
-                })
+                }, stacked: true)
                 if let unit = scale?.unit {
                     Text("年の下の数字は売上高（\(unit)）です。")
                         .font(.caption)
@@ -1512,7 +1512,8 @@ private struct PerShareCharts: View {
                             .foregroundStyle(item.color)
                             .symbol(.triangle)
                             .symbolSize(50)
-                            .annotation(position: point.value > 0 ? .top : .bottom, spacing: 2) {
+                            // 下端に止めた点は、下に置くと年度の文字と重なるので、上に置く（上端も上）。
+                            .annotation(position: .top, spacing: 2) {
                                 Text(String(format: "%+.0f%%", point.value))
                                     .font(.caption2.bold())
                                     .foregroundStyle(Theme.text)
