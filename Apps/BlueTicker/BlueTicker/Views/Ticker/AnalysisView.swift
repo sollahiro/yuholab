@@ -581,35 +581,50 @@ struct LegendItem: Identifiable {
 
 struct ChartLegend: View {
     var items: [LegendItem]
+    /// true なら項目ごとに改行して縦に並べる（項目名が長く 1 行に収まらないとき。EPS と純利益・株数のカード）。
+    var stacked = false
 
     var body: some View {
-        HStack(spacing: 14) {
-            ForEach(items) { item in
-                HStack(spacing: 5) {
-                    switch item.shape {
-                    case .bar:
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(item.color)
-                            .frame(width: 10, height: 10)
-                    case .line:
-                        Circle()
-                            .fill(item.color)
-                            .frame(width: 9, height: 9)
-                    }
-                    Text(item.title)
-                        .font(.caption)
-                        .foregroundStyle(Theme.textMuted)
-                    if let detail = item.detail {
-                        Text(detail)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(Theme.text)
-                    }
+        if stacked {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(items) { item in
+                    itemView(item)
                 }
-                .accessibilityElement(children: .combine)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(spacing: 14) {
+                ForEach(items) { item in
+                    itemView(item)
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+        }
+    }
+
+    private func itemView(_ item: LegendItem) -> some View {
+        HStack(spacing: 5) {
+            switch item.shape {
+            case .bar:
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(item.color)
+                    .frame(width: 10, height: 10)
+            case .line:
+                Circle()
+                    .fill(item.color)
+                    .frame(width: 9, height: 9)
+            }
+            Text(item.title)
+                .font(.caption)
+                .foregroundStyle(Theme.textMuted)
+            if let detail = item.detail {
+                Text(detail)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Theme.text)
             }
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1347,7 +1362,7 @@ private struct PerShareCharts: View {
                     LegendItem(
                         title: item.title + "（右軸）", color: item.color, shape: .line,
                         detail: item.points.last.map { String(format: "%+.1f%%", $0.value) })
-                })
+                }, stacked: true)
                 perShareFigures
                 AnalysisExplainerNote(
                     title: "EPS（1株あたり純利益）",
