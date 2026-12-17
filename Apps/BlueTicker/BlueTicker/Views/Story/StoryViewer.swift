@@ -742,8 +742,7 @@ private struct StoryCardContent: View {
         case .performance:
             PerformanceSection(years: context.performanceYears, currency: context.currency)
         case .businessProfit:
-            BusinessProfitSection(
-                years: context.years, currency: context.currency, terms: ProfitTerms(sector: response.sector))
+            BusinessProfitSection(years: context.years, currency: context.currency)
         case .efficiency:
             ManagementEfficiencySection(years: context.years, currency: context.currency, ratioName: context.ratioName)
         case .epsNetProfit:

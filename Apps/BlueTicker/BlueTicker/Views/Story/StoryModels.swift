@@ -50,7 +50,7 @@ enum StoryCardKind: Int, CaseIterable, Identifiable {
         case .performance: "売上高・純利益"
         case .segment: "セグメント別売上高"
         case .region: "地域別売上高"
-        case .businessProfit: "事業利益の増減要因"
+        case .businessProfit: "利益率"
         case .efficiency: "資本効率"
         case .epsNetProfit: "EPSと純利益"
         case .capexFreeCF: "設備投資とフリーCF"
