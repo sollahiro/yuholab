@@ -1,7 +1,7 @@
 import Charts
 import SwiftUI
 
-/// 銘柄の分析結果。売上高・純利益、セグメント、地域、事業利益の増減要因、資本効率、EPSと純利益、設備投資とフリーCF、
+/// 銘柄の分析結果。売上高・純利益、セグメント、地域、利益率、資本効率、EPSと純利益、設備投資とフリーCF、
 /// 財務の健全性（8 枚）を縦に並べ、スクロールで見る。
 /// 入力は Waterfall（`/waterfall`）。Summary の水準値に前年差を足した上位集合なので 1 本で足りる。
 /// 分析カードの並べ方。`.single` が現行（縦 1 列）。大画面だけ他を使う。
@@ -62,7 +62,6 @@ struct AnalysisView: View {
         let years = Format.chronological(response.years)
         // 銀行は API の `roic` が RORA（当期純利益 ÷ 期末リスク・アセット）。キーは同じでラベルだけ変える。
         let ratioName = response.sector == "銀行業" ? "RORA" : "ROIC"
-        let terms = ProfitTerms(sector: response.sector)
         let healthKind = FinancialHealthKind(sector: response.sector)
         let currency = response.currency ?? Format.latestYear(response.years)?.currency
         // 売上高・純利益だけは通期 5 年度と、その後の上期だけの年度を出す。
@@ -75,7 +74,7 @@ struct AnalysisView: View {
                     if let header { header }
                     PerformanceSection(years: performanceYears, currency: currency)
                     BreakdownSections(model: breakdown)
-                    BusinessProfitSection(years: years, currency: currency, terms: terms)
+                    BusinessProfitSection(years: years, currency: currency)
                     ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
                     EpsNetProfitSection(code: code, years: years, currency: currency)
                     CapexFreeCashFlowSection(years: years, currency: currency)
@@ -90,7 +89,7 @@ struct AnalysisView: View {
                         EpsNetProfitSection(code: code, years: years, currency: currency)
                     }
                     VStack(spacing: Theme.cardContentInset) {
-                        BusinessProfitSection(years: years, currency: currency, terms: terms)
+                        BusinessProfitSection(years: years, currency: currency)
                         ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
                         CapexFreeCashFlowSection(years: years, currency: currency)
                         FinancialHealthSection(years: years, currency: currency, kind: healthKind)
@@ -108,8 +107,8 @@ struct AnalysisView: View {
                         tableYears: performanceYears)
                     BreakdownSections(model: breakdown)
                     b.mergedCard(
-                        BusinessProfitSection(years: years, currency: currency, terms: terms),
-                        rows: rows.businessProfit(factors: terms))
+                        BusinessProfitSection(years: years, currency: currency),
+                        rows: rows.businessProfit)
                     b.mergedCard(
                         ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName),
                         rows: rows.efficiency(ratioName: ratioName))
@@ -277,47 +276,23 @@ struct AnalysisTableRows {
         !years.contains { $0.businessProfit != nil } && years.contains { $0.operatingProfit != nil }
     }
 
-    /// 事業利益の増減要因。事業利益を作れない会社は営業利益・営業利益率・前年差にする。
+    /// 利益率。粗利率・事業利益率・純利益率（売上高に対する割合）と事業利益の金額。
+    /// 事業利益を作れない会社は営業利益・営業利益率・純利益率にする。
     var businessProfit: [AnalysisTableRow] {
-        businessProfit(factors: nil)
-    }
-
-    /// 事業利益の増減要因。`factors` を渡すと、売上・利益率・販管費の要因の行も足す（全画面の表）。
-    /// 営業利益だけの会社は要因の行を足さない。金額の行はすべて同じ単位にそろえる。
-    func businessProfit(factors terms: ProfitTerms?) -> [AnalysisTableRow] {
         if showsOperatingProfitOnly {
-            let ordered = Format.chronological(years)
-            let change: (FinancialsYear) -> Double? = { year in
-                guard let index = ordered.firstIndex(where: { $0.id == year.id }), index > 0,
-                      let current = year.operatingProfit,
-                      let prior = ordered[index - 1].operatingProfit
-                else { return nil }
-                return current - prior
-            }
-            let scale = commonScale(\.operatingProfit, change)
+            let scale = commonScale(\.operatingProfit)
             return [
                 amount("営業利益", scale: scale) { $0.operatingProfit },
                 percent("営業利益率") { Format.operatingProfitMargin($0) },
-                amount("前年差", scale: scale, change),
+                percent("純利益率") { Format.netProfitMargin($0) },
             ]
         }
-        var amounts: [(FinancialsYear) -> Double?] = [\.businessProfit, \.businessProfitChange]
-        if terms != nil {
-            amounts += [\.salesChangeImpact, \.grossMarginChangeImpact, \.sgaChangeImpact]
+        var rows = [amount("事業利益") { $0.businessProfit }]
+        if years.contains(where: { $0.grossProfitMargin != nil }) {
+            rows.append(percent("粗利率") { $0.grossProfitMargin })
         }
-        let scale = commonScale(amounts)
-        var rows = [
-            amount("事業利益", scale: scale) { $0.businessProfit },
-            percent("利益率") { $0.businessProfitMargin },
-            amount("前年差", scale: scale) { $0.businessProfitChange },
-        ]
-        if let terms {
-            rows += [
-                amount(terms.salesFactor, scale: scale) { $0.salesChangeImpact },
-                amount(terms.marginFactor, scale: scale) { $0.grossMarginChangeImpact },
-                amount(terms.sgaFactor, scale: scale) { $0.sgaChangeImpact },
-            ]
-        }
+        rows.append(percent("事業利益率") { $0.businessProfitMargin })
+        rows.append(percent("純利益率") { Format.netProfitMargin($0) })
         return rows
     }
 
@@ -1117,400 +1092,156 @@ private struct HalfStackLegend: View {
     }
 }
 
-// MARK: - 事業利益の増減要因
+// MARK: - 利益率
 
-/// 横スクロールの止まる位置が年の区切り（前年度・今年度の棒が両端に来る位置）に近いときだけ、その位置へ吸着する。
-/// それ以外は指を離した位置の流れのまま止まる。
-private struct YearSnapBehavior: ScrollTargetBehavior {
-    var yearWidth: CGFloat
-    var maxIndex: Int
-
-    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-        guard yearWidth > 0 else { return }
-        let x = target.rect.origin.x
-        let index = min(max((x / yearWidth).rounded(), 0), CGFloat(maxIndex))
-        let snapped = index * yearWidth
-        // 1 年分の 2 割以内なら吸着する。
-        if abs(x - snapped) <= yearWidth * 0.2 {
-            target.rect.origin.x = snapped
-        }
-    }
-}
-
-/// 事業利益の推移。年ごとの事業利益の棒の間に前年差の浮き棒を置く。前年差をダブルタップすると
-/// 同じグラフの中で、前年度・今年度の事業利益が両端に寄り、間が要因のウォーターフォールに変わる。
+/// 売上高に対する粗利率・事業利益率・純利益率の推移。面は積み上げず、0 からそれぞれ重ねて描く
+/// （奥から粗利率 → 事業利益率 → 純利益率）。年をタップするとその年を選び、凡例に値を添える。
+/// 売上原価・販管費を開示しない会社（NTT など）は事業利益を作れないので、営業利益率と純利益率の 2 層にする。
 struct BusinessProfitSection: View {
     var years: [FinancialsYear]
     var currency: String?
-    /// 銀行は要因の名前を銀行の呼び名にする。
-    var terms = ProfitTerms(sector: nil)
-    /// ダブルタップで拡大している前年差の年。
-    @State private var expandedYearID: String?
-    /// 拡大の遷移（棒の動き）が終わったら、1 年ごとに止まる横スライドのページ送りへ切り替える。
-    @State private var pagerReady = false
-    /// 連続スライドの位置。
-    @State private var scrollPosition = ScrollPosition(x: 0)
-    /// 選んだ年の位置までスクロールし終えたか。終えるまでは、スクロール位置から年を読み取らない
-    /// （最初の位置 0 を読んで、いちばん左の年を選んだことにしてしまうため）。
-    @State private var pagerSettled = false
-    @State private var showsInfo = false
+    /// タップで選んだ年（`Format.fy` の表記）。無いときは最新の年。
+    @State private var selectedLabel: String?
 
-    private enum FactorKind: String, CaseIterable {
-        case salesChange
-        case grossMarginChange
-        case sgaChange
+    private struct MarginSeries: Identifiable {
+        var id: String
+        var title: String
+        var color: Color
+        var value: (FinancialsYear) -> Double?
+    }
 
-        func title(_ terms: ProfitTerms) -> String {
-            switch self {
-            case .salesChange: terms.salesFactor
-            case .grossMarginChange: terms.marginFactor
-            case .sgaChange: terms.sgaFactor
-            }
+    private static let businessProfitColor = Color(red: 0.28, green: 0.78, blue: 0.66)
+
+    /// 出す層。値が 1 年度でもあるものだけ。
+    private var series: [MarginSeries] {
+        let hasBusinessProfit = years.contains { $0.businessProfit != nil }
+        var result: [MarginSeries] = []
+        if years.contains(where: { $0.grossProfitMargin != nil }) && hasBusinessProfit {
+            result.append(MarginSeries(id: "gross", title: "粗利率", color: ChartStyle.line) { $0.grossProfitMargin })
         }
-
-        /// 下軸の表示用。2 行に分けて、隣の棒の名前と干渉しないようにする。
-        func axisTitle(_ terms: ProfitTerms) -> String {
-            title(terms).replacingOccurrences(of: "要因", with: "\n要因")
+        if hasBusinessProfit {
+            result.append(
+                MarginSeries(id: "business", title: "事業利益率", color: Self.businessProfitColor) { $0.businessProfitMargin })
+        } else if years.contains(where: { Format.operatingProfitMargin($0) != nil }) {
+            result.append(
+                MarginSeries(id: "business", title: "営業利益率", color: Self.businessProfitColor) {
+                    Format.operatingProfitMargin($0)
+                })
         }
-
-        func value(_ year: FinancialsYear) -> Double? {
-            switch self {
-            case .salesChange: year.salesChangeImpact
-            case .grossMarginChange: year.grossMarginChangeImpact
-            case .sgaChange: year.sgaChangeImpact
-            }
+        if years.contains(where: { Format.netProfitMargin($0) != nil }) {
+            result.append(
+                MarginSeries(id: "net", title: "純利益率", color: Theme.growthTint) { Format.netProfitMargin($0) })
         }
+        return result
+    }
+
+    private var labels: [String] { years.map { Format.fy($0.fyEnd) } }
+
+    private func year(of label: String) -> FinancialsYear? {
+        years.first { Format.fy($0.fyEnd) == label }
+    }
+
+    /// 選んでいる年。既定は値のある最新の年。
+    private func selected(_ series: [MarginSeries]) -> String? {
+        if let selectedLabel, labels.contains(selectedLabel) { return selectedLabel }
+        return years.last { year in series.contains { $0.value(year) != nil } }.map { Format.fy($0.fyEnd) }
     }
 
     var body: some View {
-        AnalysisCard(title: "事業利益の増減要因", onInfo: { showsInfo = true }) {
-            if years.contains(where: { $0.businessProfit != nil }) {
-                // 縦軸は左端に固定し、右のグラフだけを横にスライドさせる。
-                HStack(spacing: 0) {
-                    yAxisColumn
-                    chartArea
-                }
-                if expandedDelta == nil {
-                    ChartLegend(items: [
-                        LegendItem(title: "事業利益", color: ChartStyle.primaryBar, shape: .bar),
-                        LegendItem(title: "増益", color: Theme.positive, shape: .bar),
-                        LegendItem(title: "減益", color: Theme.negative, shape: .bar),
-                    ])
-                } else {
-                    ChartLegend(items: [
-                        LegendItem(title: "事業利益", color: ChartStyle.primaryBar, shape: .bar),
-                        LegendItem(title: "プラス要因", color: Theme.positive, shape: .bar),
-                        LegendItem(title: "マイナス要因", color: Theme.negative, shape: .bar),
-                    ])
-                }
-            } else if years.contains(where: { $0.operatingProfit != nil }) {
-                // 売上原価・販管費を開示しない会社（NTT など）は事業利益を作れない。営業利益の推移だけを出す。
-                OperatingProfitOnlyChart(years: years, currency: currency)
-                let unit = Format.commonScale(for: years.map(\.operatingProfit), currency: currency)?.unit
-                ChartLegend(items: [
-                    LegendItem(
-                        title: unit.map { "営業利益（\($0)）" } ?? "営業利益",
-                        color: ChartStyle.primaryBar, shape: .bar),
-                ])
-            }
-        }
-        .sheet(isPresented: $showsInfo) {
-            ProfitBridgeExplainer(years: years, currency: currency, terms: terms)
-                .presentationDetents([.large])
-        }
-        // 要因分解を開いている間は、グラフが横にスライドする。ストーリーの左右スワイプ（会社送り）を止める合図。
-        .preference(key: ChartScrollsHorizontallyKey.self, value: expandedYearID != nil)
-        // 説明のシートを開いている間は、ストーリーのカードを自動で送らない。
-        .preference(key: StoryHoldsAutoAdvanceKey.self, value: showsInfo)
-    }
-
-    private func collapse() {
-        // ページ送りから、同じ見た目の単独グラフに戻してから、元の推移へ動かす。
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            pagerReady = false
-            pagerSettled = false
-        }
-        withAnimation(.snappy(duration: 0.45)) {
-            expandedYearID = nil
-        }
-    }
-
-    private func expand(_ delta: ProfitDelta) {
-        withAnimation(.snappy(duration: 0.45)) {
-            expandedYearID = delta.id
-        }
-        // 遷移が終わったら、見た目を変えずにページ送りへ切り替える。
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(550))
-            guard expandedYearID != nil else { return }
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                pagerSettled = false
-                pagerReady = true
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var chartArea: some View {
-        if pagerReady {
-            pager
-        } else {
-            profitChart(expanded: expandedDelta)
-        }
-    }
-
-    /// 拡大中の x カテゴリ。1 年分（前年度・要因 3 つ・当年度）を 4 カテゴリずつ連ねる。
-    /// 前年度の棒は前の年の当年度と共有する。年が飛ぶときは空きを入れ、どの年の前年度も 4 の倍数の位置に揃える。
-    private var continuousSlots: (slots: [String], starts: [(id: String, index: Int)]) {
-        var slots: [String] = []
-        var starts: [(id: String, index: Int)] = []
-        for delta in deltas {
-            if slots.last != delta.priorLabel {
-                while slots.count % Self.slotsPerYear != 0 { slots.append("空\(slots.count)") }
-                slots.append(delta.priorLabel)
-            }
-            starts.append((delta.id, slots.count - 1))
-            slots += FactorKind.allCases.map { Self.factorSlot(delta, $0) }
-            slots.append(delta.label)
-        }
-        return (slots, starts)
-    }
-
-    /// 1 年分で進むカテゴリ数。1 画面にはこれに 1 を足した 5 カテゴリ（前年度〜今年度）を収める。
-    private static let slotsPerYear = 4
-    private static let slotsPerScreen = 5
-
-    /// 全年度の要因分解を横に連ねたグラフ。指に追従して連続的に流れ、途中で止めることもできる。
-    /// 止まる位置が前年度・今年度の棒を両端にする位置（年の区切り）に近いときだけ、その位置へ吸着する。
-    private var pager: some View {
-        let layout = continuousSlots
-        return GeometryReader { geo in
-            let band = geo.size.width / CGFloat(Self.slotsPerScreen)
-            let yearWidth = band * CGFloat(Self.slotsPerYear)
-            ScrollView(.horizontal, showsIndicators: false) {
-                profitChart(expanded: nil, continuous: true)
-                    .frame(width: band * CGFloat(layout.slots.count))
-            }
-            .scrollPosition($scrollPosition)
-            .scrollTargetBehavior(YearSnapBehavior(yearWidth: yearWidth, maxIndex: max(layout.starts.count - 1, 0)))
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, offset in
-                // 今いちばん近い年を覚えておく（元の推移へ戻るときの基準）。
-                guard pagerSettled else { return }
-                let nearest = layout.starts.min { abs(CGFloat($0.index) * band - offset) < abs(CGFloat($1.index) * band - offset) }
-                if let nearest, nearest.id != expandedYearID { expandedYearID = nearest.id }
-            }
-            .onAppear {
-                // 選んだ年の位置へ移し、移し終えてからスクロール位置を読み始める。
-                guard let id = expandedYearID, let start = layout.starts.first(where: { $0.id == id }) else {
-                    pagerSettled = true
-                    return
-                }
-                let target = CGFloat(start.index) * band
-                scrollPosition.scrollTo(x: target)
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(80))
-                    scrollPosition.scrollTo(x: target)
-                    try? await Task.sleep(for: .milliseconds(200))
-                    pagerSettled = true
+        let layers = series
+        let current = selected(layers)
+        let scale = Format.commonScale(for: years.map(\.sales), currency: currency)
+        AnalysisCard(title: "利益率") {
+            if !layers.isEmpty {
+                Text("売上高に対する割合")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textMuted)
+                marginChart(layers, selected: current, scale: scale)
+                ChartLegend(items: layers.map { layer -> LegendItem in
+                    let value = current.flatMap { year(of: $0) }.flatMap { layer.value($0) }
+                    return LegendItem(
+                        title: layer.title,
+                        color: layer.color,
+                        shape: .bar,
+                        detail: value.map { Format.percent($0) })
+                })
+                if let unit = scale?.unit {
+                    Text("年の下の数字は売上高（\(unit)）です。")
+                        .font(.caption)
+                        .foregroundStyle(Theme.textMuted)
                 }
             }
         }
-        .frame(height: ChartStyle.height)
     }
 
-    private var expandedDelta: ProfitDelta? {
-        guard let expandedYearID else { return nil }
-        return deltas.first { $0.id == expandedYearID }
-    }
-
-    /// 年をまたぐ前年差の段。`start` は前年、`end` は当年の事業利益。
-    private struct ProfitDelta: Identifiable {
-        var year: FinancialsYear
-        var priorLabel: String
-        var label: String
-        var start: Double
-        var end: Double
-        var id: String { year.id }
-        /// x 軸のカテゴリ。年のラベルと重ならないようにし、軸には出さない。
-        var slot: String { "差\(label)" }
-    }
-
-    /// 前年差の要因がある年だけ、前年と当年の事業利益の間に段を置く。
-    private var deltas: [ProfitDelta] {
-        years.compactMap { year in
-            guard isYearSelectable(year), let end = year.businessProfit,
-                  let prior = priorYear(of: year, in: years), let start = prior.businessProfit
-            else { return nil }
-            return ProfitDelta(
-                year: year, priorLabel: Format.fy(prior.fyEnd), label: Format.fy(year.fyEnd), start: start, end: end)
-        }
-    }
-
-    /// 拡大中は 5 本だけなので、棒の間が空きすぎないよう太くする。
-    private static let expandedBarWidth: CGFloat = 32
-
-    /// 拡大中に並べる 3 つの要因の x カテゴリ（棒の名前）。
-    private static func factorSlot(_ delta: ProfitDelta, _ kind: FactorKind) -> String { "\(delta.label)|\(kind.rawValue)" }
-
-    /// x カテゴリが要因の棒なら、その要因の名前。
-    private func factorTitle(of slot: String) -> String? {
-        FactorKind.allCases.first { slot.hasSuffix("|\($0.rawValue)") }?.axisTitle(terms)
-    }
-
-    /// 業績カードと同じ形の縦棒。事業利益の棒の間に前年差の浮き棒を置き、点線で段をつなぐ。
-    /// `expanded` を渡すと、その年の 前年度事業利益 → 3 要因 → 今年度事業利益 のウォーターフォール（データラベル付き）になる。
-    /// 推移 ⇄ 拡大は、同じグラフの棒が動くアニメーションで遷移する。
-    private func profitChart(expanded: ProfitDelta?, continuous: Bool = false) -> some View {
-        let deltas = deltas
-        let yearLabels = years.map { Format.fy($0.fyEnd) }
-        let slots: [String] = years.flatMap { year -> [String] in
-            let label = Format.fy(year.fyEnd)
-            guard let delta = deltas.first(where: { $0.id == year.id }) else { return [label] }
-            return [delta.slot, label]
-        }
-        let showsExpanded = expanded != nil || continuous
-        let continuousLayout = continuousSlots.slots
-        let expandedSlots: [String] = continuous ? continuousLayout : expanded.map { delta in
-            [delta.priorLabel] + FactorKind.allCases.map { Self.factorSlot(delta, $0) } + [delta.label]
-        } ?? []
-        let visibleYears: [FinancialsYear] = {
-            if continuous { return years.filter { continuousLayout.contains(Format.fy($0.fyEnd)) } }
-            guard let expanded, let prior = priorYear(of: expanded.year, in: years) else { return years }
-            return [prior, expanded.year]
-        }()
-        let chart = Chart {
-            ForEach(visibleYears) { year in
-                if let profit = year.businessProfit {
-                    let label = Format.fy(year.fyEnd)
-                    BarMark(x: .value("年度", label), y: .value("金額", profit), width: .fixed(showsExpanded ? Self.expandedBarWidth : 16))
-                        .foregroundStyle(ChartStyle.primaryBar)
-                        .cornerRadius(3)
-                        .annotation(position: profit < 0 ? .bottom : .top, spacing: 2) {
-                            if showsExpanded {
-                                dataLabel(Format.autoYen(profit, currency: currency))
-                            }
-                        }
-                        .accessibilityLabel("\(label) 事業利益")
-                        .accessibilityValue(Format.autoYen(profit, currency: currency))
-                }
-            }
-            if continuous {
-                ForEach(deltas) { delta in expandedMarks(delta) }
-            } else if let expanded {
-                expandedMarks(expanded)
-            } else {
-                ForEach(deltas) { delta in
-                    BarMark(
-                        x: .value("年度", delta.slot), yStart: .value("金額", delta.start), yEnd: .value("金額", delta.end),
-                        width: .fixed(12)
+    private func marginChart(_ layers: [MarginSeries], selected: String?, scale: Format.YenScale?) -> some View {
+        Chart {
+            ForEach(layers) { layer in
+                ForEach(ChartMath.linePoints(years, value: layer.value)) { point in
+                    AreaMark(
+                        x: .value("年度", point.label),
+                        yStart: .value("基準", 0),
+                        yEnd: .value("比率", point.value),
+                        series: .value("面", "\(layer.id)-\(point.run)")
                     )
-                    .foregroundStyle(delta.end >= delta.start ? Theme.positive : Theme.negative)
-                    .cornerRadius(3)
-                    .accessibilityLabel("\(delta.label) 前年差")
-                    .accessibilityValue(Format.autoYen(delta.end - delta.start, currency: currency))
-                    // 前年の棒の上端 → 前年差 → 当年の棒の上端を点線でつなぐ。
-                    ForEach([(delta.priorLabel, delta.start, "a"), (delta.label, delta.end, "b")], id: \.2) { label, value, side in
-                        LineMark(x: .value("年度", label), y: .value("金額", value), series: .value("線", "\(delta.id)-\(side)"))
-                            .foregroundStyle(ChartStyle.gridColor)
-                            .lineStyle(ChartStyle.grid)
-                        LineMark(x: .value("年度", delta.slot), y: .value("金額", value), series: .value("線", "\(delta.id)-\(side)"))
-                            .foregroundStyle(ChartStyle.gridColor)
-                            .lineStyle(ChartStyle.grid)
-                    }
+                    .foregroundStyle(layer.color.opacity(0.28))
+                    .interpolationMethod(.monotone)
+                    LineMark(
+                        x: .value("年度", point.label),
+                        y: .value("比率", point.value),
+                        series: .value("線", "\(layer.id)-\(point.run)")
+                    )
+                    .foregroundStyle(layer.color)
+                    .lineStyle(StrokeStyle(lineWidth: 2))
+                    .interpolationMethod(.monotone)
                 }
             }
             RuleMark(y: .value("zero", 0))
                 .foregroundStyle(ChartStyle.zeroLine)
                 .lineStyle(StrokeStyle(lineWidth: 0.5))
+            if let selected {
+                RuleMark(x: .value("年度", selected))
+                    .foregroundStyle(Theme.textMuted.opacity(0.5))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                if let selectedYear = year(of: selected) {
+                    ForEach(layers) { layer in
+                        if let value = layer.value(selectedYear) {
+                            PointMark(x: .value("年度", selected), y: .value("比率", value))
+                                .foregroundStyle(value < 0 ? Theme.negative : layer.color)
+                                .symbolSize(48)
+                                .accessibilityLabel("\(selected) \(layer.title)")
+                                .accessibilityValue(Format.percent(value))
+                        }
+                    }
+                }
+            }
         }
-        .chartXScale(domain: showsExpanded ? expandedSlots : slots)
-        // 遷移の前後で縦軸（棒の高さ）が変わらないよう、全年の事業利益・前年差・要因の積み上げを含む範囲に固定する。
-        .chartYScale(domain: yDomain)
+        .chartXScale(domain: labels)
         .chartXAxis {
             AxisMarks { value in
-                // 通常は前年差の枠にラベルを出さない。拡大中は要因名も出す（2 行にして隣と干渉しないようにする）。
-                if let slot = value.as(String.self), yearLabels.contains(slot) || (showsExpanded && factorTitle(of: slot) != nil) {
-                    AxisValueLabel {
-                        Text(factorTitle(of: slot) ?? slot)
-                            .font(.system(size: Self.xLabelSize))
-                            .foregroundStyle(Theme.textMuted)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            // 1 行の年ラベルも 2 行の要因名も同じ高さにして、固定の縦軸の列と下端をそろえる。
-                            .frame(height: Self.xLabelHeight, alignment: .top)
-                    }
-                }
-            }
-        }
-        // 前年の棒の中心から当年の棒の中心までを、その前年差のダブルタップ範囲にする。
-        // 細い浮き棒の枠だけだと狙いにくいため。スクロールを奪わないようタップだけ拾う。
-        .chartGesture { proxy in
-            SpatialTapGesture(count: 2)
-                .onEnded { value in
-                    if expandedYearID != nil {
-                        collapse()
-                        return
-                    }
-                    guard let hit = hitDelta(at: value.location.x, proxy: proxy, deltas: deltas) else { return }
-                    expand(hit)
-                }
-        }
-        // 縦軸の文字は左端の固定列（yAxisColumn）に出す。ここでは目盛りの線だけを引く。
-        return chart
-            .chartYAxis {
-                AxisMarks(position: .leading, values: yTicks) { _ in
-                    AxisGridLine(stroke: ChartStyle.grid)
-                        .foregroundStyle(ChartStyle.gridColor)
-                }
-            }
-            .chartLegend(.hidden)
-            .frame(height: ChartStyle.height)
-    }
-
-    private static let xLabelSize: CGFloat = 11
-    /// 下軸の文字の高さ（11pt の 2 行ぶん）。
-    private static let xLabelHeight: CGFloat = 30
-    private static let axisWidth: CGFloat = 52
-
-    private var profitScale: Format.YenScale? {
-        Format.commonScale(for: years.map(\.businessProfit), currency: currency)
-    }
-
-    private var yTicks: [Double] {
-        let domain = yDomain
-        return ChartMath.niceTicks(lower: domain.lowerBound, upper: domain.upperBound)
-            .filter { domain.contains($0) }
-    }
-
-    /// 左端に固定する縦軸。右のグラフと同じ縦軸の範囲・目盛り・下軸の高さにして、スクロールしても動かさない。
-    private var yAxisColumn: some View {
-        Chart {
-            RuleMark(y: .value("zero", 0))
-                .foregroundStyle(.clear)
-        }
-        .chartXScale(domain: ["-"])
-        .chartYScale(domain: yDomain)
-        .chartXAxis {
-            AxisMarks { _ in
-                // 右のグラフの下軸と同じ高さにするための、見えない文字。
                 AxisValueLabel {
-                    Text("年")
-                        .font(.system(size: Self.xLabelSize))
-                        .lineLimit(1)
-                        .frame(height: Self.xLabelHeight, alignment: .top)
-                        .opacity(0)
+                    if let label = value.as(String.self) {
+                        VStack(spacing: 2) {
+                            Text(label)
+                                .font(.caption2.weight(label == selected ? .bold : .regular))
+                                .foregroundStyle(label == selected ? Theme.text : Theme.textMuted)
+                            if let scale, let sales = year(of: label)?.sales {
+                                Text(Format.scaledYen(sales, scale: scale))
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(Theme.textMuted)
+                            }
+                        }
+                    }
                 }
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading, values: yTicks) { value in
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine(stroke: ChartStyle.grid)
+                    .foregroundStyle(ChartStyle.gridColor)
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
-                        Text(profitScale.map { Format.scaledYen(number, scale: $0) } ?? Format.autoYen(number))
+                        Text(Format.percent(number, digits: 0))
                             .font(.caption2)
                             .foregroundStyle(Theme.textMuted)
                     }
@@ -1518,94 +1249,21 @@ struct BusinessProfitSection: View {
             }
         }
         .chartLegend(.hidden)
-        .frame(width: Self.axisWidth, height: ChartStyle.height)
-    }
-
-    private func dataLabel(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 9).monospacedDigit())
-            .foregroundStyle(Theme.text)
-            .lineLimit(1)
-            .fixedSize()
-    }
-
-    private var yDomain: ClosedRange<Double> {
-        var values: [Double] = [0]
-        values += years.compactMap(\.businessProfit)
-        for delta in deltas {
-            var running = delta.start
-            values += [delta.start, delta.end]
-            for factor in FactorKind.allCases {
-                running += factor.value(delta.year) ?? 0
-                values.append(running)
+        .chartOverlay { proxy in
+            GeometryReader { geo in
+                Rectangle()
+                    .fill(.clear)
+                    .contentShape(Rectangle())
+                    .onTapGesture { location in
+                        guard let plotFrame = proxy.plotFrame else { return }
+                        let x = location.x - geo[plotFrame].origin.x
+                        if let label: String = proxy.value(atX: x) {
+                            selectedLabel = label
+                        }
+                    }
             }
         }
-        let lower = values.min() ?? 0
-        let upper = values.max() ?? 0
-        // データラベルの分の余白を上下に取る。
-        let pad = (upper - lower) * 0.1
-        return (lower - pad)...(upper + pad)
-    }
-
-    /// 拡大中の中間の棒。前年度事業利益から要因を順に積み、各段を点線で次へつなぐ。
-    @ChartContentBuilder
-    private func expandedMarks(_ delta: ProfitDelta) -> some ChartContent {
-        let factors: [(slot: String, kind: FactorKind, value: Double)] = FactorKind.allCases.map {
-            (Self.factorSlot(delta, $0), $0, $0.value(delta.year) ?? 0)
-        }
-        // 各要因の始点・終点。
-        let levels: [(start: Double, end: Double)] = {
-            var running = delta.start
-            return factors.map { factor in
-                defer { running += factor.value }
-                return (running, running + factor.value)
-            }
-        }()
-        ForEach(Array(factors.enumerated()), id: \.element.slot) { index, factor in
-            let level = levels[index]
-            BarMark(
-                x: .value("年度", factor.slot), yStart: .value("金額", level.start), yEnd: .value("金額", level.end),
-                width: .fixed(Self.expandedBarWidth)
-            )
-            .foregroundStyle(factor.value >= 0 ? Theme.positive : Theme.negative)
-            .cornerRadius(3)
-            .annotation(position: factor.value >= 0 ? .top : .bottom, spacing: 2) {
-                dataLabel((factor.value > 0 ? "+" : "") + Format.autoYen(factor.value, currency: currency))
-            }
-            .accessibilityLabel(factor.kind.title(terms))
-            .accessibilityValue(Format.autoYen(factor.value, currency: currency))
-        }
-        // 前年度の棒の上端 → 各要因の終点 → 今年度の棒の上端。
-        ForEach(0..<4, id: \.self) { index in
-            let level = index == 0 ? delta.start : levels[index - 1].end
-            let from = index == 0 ? delta.priorLabel : factors[index - 1].slot
-            let to = index < 3 ? factors[index].slot : delta.label
-            LineMark(x: .value("年度", from), y: .value("金額", level), series: .value("線", "step-\(delta.id)-\(index)"))
-                .foregroundStyle(ChartStyle.gridColor)
-                .lineStyle(ChartStyle.grid)
-            LineMark(x: .value("年度", to), y: .value("金額", level), series: .value("線", "step-\(delta.id)-\(index)"))
-                .foregroundStyle(ChartStyle.gridColor)
-                .lineStyle(ChartStyle.grid)
-        }
-    }
-
-    private func hitDelta(at x: CGFloat, proxy: ChartProxy, deltas: [ProfitDelta]) -> ProfitDelta? {
-        deltas.first { delta in
-            guard let from = proxy.position(forX: delta.priorLabel),
-                  let to = proxy.position(forX: delta.label)
-            else { return false }
-            return x >= min(from, to) && x <= max(from, to)
-        }
-    }
-
-    /// 事業利益は前年差（要因分解の合計）がある年度だけ選べる。
-    private func isYearSelectable(_ year: FinancialsYear) -> Bool {
-        year.businessProfitChange != nil
-    }
-
-    private func priorYear(of year: FinancialsYear, in years: [FinancialsYear]) -> FinancialsYear? {
-        guard let index = years.firstIndex(where: { $0.id == year.id }), index > 0 else { return nil }
-        return years[index - 1]
+        .frame(height: ChartStyle.height)
     }
 }
 
@@ -1934,604 +1592,5 @@ struct ManagementEfficiencySection: View {
         }
         .chartLegend(.hidden)
         .frame(height: ChartStyle.height)
-    }
-}
-
-/// 事業利益の分解で使う呼び名。銀行は業務粗利益 − 営業経費で事業利益を出すので、呼び名だけ銀行のものにする。
-/// 事業利益という言い方は銀行でも変えない。
-struct ProfitTerms {
-    var isBank: Bool
-
-    init(sector: String?) {
-        isBank = sector == "銀行業"
-    }
-
-    var sales: String { isBank ? "経常収益" : "売上高" }
-    var grossProfit: String { isBank ? "業務粗利益" : "売上総利益（粗利益）" }
-    var grossMargin: String { isBank ? "粗利益率" : "粗利率" }
-    var sga: String { isBank ? "営業経費" : "販管費" }
-    /// 売上（経常収益）から粗利を引いた残り。
-    var cost: String { isBank ? "資金調達費用など" : "売上原価" }
-    var salesFactor: String { isBank ? "経常収益要因" : "売上要因" }
-    var marginFactor: String { isBank ? "粗利益率要因" : "利益率要因" }
-    var sgaFactor: String { isBank ? "営業経費要因" : "販管費要因" }
-}
-
-/// 事業利益の要因分解の説明。i ボタンから開くシート。文章では説明せず、その会社の直近の年の数字で図にする。
-struct ProfitBridgeExplainer: View {
-    @Environment(\.dismiss) private var dismiss
-    var years: [FinancialsYear]
-    var currency: String?
-    var terms: ProfitTerms
-    /// 大画面の全画面表示では、シートではなくカードの中へ並べる（ナビ・閉じるなし）。
-    var embedded = false
-
-    /// 図にする年（3 つの要因がそろう最新の年）とその前年。
-    private var pair: (prior: FinancialsYear, current: FinancialsYear)? {
-        let sorted = Format.chronological(years)
-        for index in sorted.indices.reversed() where index > 0 {
-            let current = sorted[index]
-            let prior = sorted[index - 1]
-            if current.salesChangeImpact != nil, current.grossMarginChangeImpact != nil, current.sgaChangeImpact != nil,
-               current.businessProfit != nil, prior.businessProfit != nil {
-                return (prior, current)
-            }
-        }
-        return nil
-    }
-
-    var body: some View {
-        if embedded {
-            explanationContent
-        } else {
-            NavigationStack {
-                ScrollView {
-                    explanationContent
-                        .padding(20)
-                }
-                .navigationTitle("事業利益の要因分解")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("閉じる") { dismiss() }
-                    }
-                }
-            }
-        }
-    }
-
-    private var explanationContent: some View {
-        VStack(alignment: .leading, spacing: 26) {
-            if let pair {
-                let yenScale = commonScale(pair)
-                let format: (Double) -> String = { value in
-                    yenScale.map { Format.scaledYen(value, scale: $0) + $0.unit } ?? Format.autoYen(value, currency: currency)
-                }
-                Text("\(Format.fy(pair.current.fyEnd))期")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(Theme.textMuted)
-                if terms.isBank {
-                    block("銀行での呼び名") { BankTermMap() }
-                }
-                if let bar = ProfitDefinitionBar(year: pair.current, terms: terms, format: format) {
-                    block("事業利益とは") { bar }
-                }
-                if let area = GrossProfitArea(prior: pair.prior, current: pair.current, terms: terms, format: format) {
-                    block(
-                        "\(terms.grossProfit)の増減を2つに分ける",
-                        caption: "\(terms.grossProfit)＝\(terms.sales)×\(terms.grossMargin)"
-                    ) { area }
-                }
-                if let sga = SgaChangeBars(prior: pair.prior, current: pair.current, terms: terms, format: format) {
-                    block(terms.sgaFactor, caption: "\(terms.sga)が増えると減益、減ると増益") { sga }
-                }
-                block("3つを足すと前期からの増減") {
-                    ProfitBridgeChart(prior: pair.prior, current: pair.current, terms: terms, format: format)
-                }
-            } else {
-                Text("事業利益＝\(terms.grossProfit)−\(terms.sga)")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.text)
-            }
-        }
-    }
-
-    private func block<Content: View>(
-        _ title: String, caption: String? = nil, @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Theme.text)
-                if let caption {
-                    Text(caption)
-                        .font(.caption)
-                        .foregroundStyle(Theme.textMuted)
-                }
-            }
-            content()
-        }
-    }
-
-    /// 図の金額は 1 つの単位にそろえる。
-    private func commonScale(_ pair: (prior: FinancialsYear, current: FinancialsYear)) -> Format.YenScale? {
-        let values: [Double?] = [pair.current.sales, pair.prior.sales, pair.current.grossProfit, pair.current.businessProfit]
-        return Format.commonScale(for: values, currency: currency)
-    }
-}
-
-/// 銀行の呼び名の対応（一般の会社 → 銀行）。
-private struct BankTermMap: View {
-    private let general = ProfitTerms(sector: nil)
-    private let bank = ProfitTerms(sector: "銀行業")
-
-    var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-            GridRow {
-                Text("一般の会社")
-                Color.clear.frame(width: 14, height: 1)
-                Text("銀行")
-            }
-            .font(.caption)
-            .foregroundStyle(Theme.textMuted)
-            ForEach([(general.sales, bank.sales), (general.grossProfit, bank.grossProfit), (general.sga, bank.sga)], id: \.0) { pair in
-                GridRow {
-                    cell(pair.0, highlighted: false)
-                    Image(systemName: "arrow.right")
-                        .font(.caption2)
-                        .foregroundStyle(Theme.textMuted)
-                    cell(pair.1, highlighted: true)
-                }
-            }
-        }
-    }
-
-    private func cell(_ text: String, highlighted: Bool) -> some View {
-        Text(text)
-            .font(.footnote.weight(highlighted ? .semibold : .regular))
-            .foregroundStyle(highlighted ? Theme.text : Theme.textMuted)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(highlighted ? Theme.positive.opacity(0.18) : Color.white.opacity(0.07)))
-    }
-}
-
-/// 事業利益の中身。売上を、原価・販管費・事業利益の帯に分ける。
-private struct ProfitDefinitionBar: View {
-    var sales: Double
-    var grossProfit: Double
-    var sga: Double
-    var businessProfit: Double
-    /// 開示の営業利益。事業利益と違うときだけ並べる。
-    var operatingProfit: Double?
-    var terms: ProfitTerms
-    var format: (Double) -> String
-
-    init?(year: FinancialsYear, terms: ProfitTerms, format: @escaping (Double) -> String) {
-        guard let sales = year.sales, let grossProfit = year.grossProfit, let sga = year.sga,
-              let businessProfit = year.businessProfit,
-              sales > 0, grossProfit >= 0, grossProfit <= sales, sga >= 0, businessProfit >= 0
-        else { return nil }
-        self.sales = sales
-        self.grossProfit = grossProfit
-        self.sga = sga
-        self.businessProfit = businessProfit
-        if !terms.isBank, let op = year.operatingProfit, abs(op - businessProfit) > abs(businessProfit) * 0.005 {
-            operatingProfit = op
-        }
-        self.terms = terms
-        self.format = format
-    }
-
-    private var parts: [(name: String, value: Double, color: Color)] {
-        [
-            (terms.cost, sales - grossProfit, Color.white.opacity(0.16)),
-            (terms.sga, sga, ChartStyle.secondaryBar),
-            ("事業利益", businessProfit, ChartStyle.primaryBar),
-        ]
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // 棒全体が売上高。上に棒の端から端までの括弧を引き、その上に売上高を出す。
-            Text("\(terms.sales) \(format(sales))")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Theme.text)
-                .frame(maxWidth: .infinity)
-            GeometryReader { proxy in
-                let width = proxy.size.width
-                let costEnd = width * CGFloat((sales - grossProfit) / sales)
-                VStack(alignment: .leading, spacing: 4) {
-                    // 売上高の範囲を示す括弧（棒の全体）。
-                    Path { path in
-                        path.move(to: CGPoint(x: 0, y: 6))
-                        path.addLine(to: CGPoint(x: 0, y: 1))
-                        path.addLine(to: CGPoint(x: width - 2, y: 1))
-                        path.addLine(to: CGPoint(x: width - 2, y: 6))
-                    }
-                    .stroke(Theme.textMuted, lineWidth: 1)
-                    .frame(height: 6)
-                    HStack(spacing: 0) {
-                        ForEach(parts, id: \.name) { part in
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(part.color)
-                                .padding(.trailing, 2)
-                                .frame(width: width * CGFloat(part.value / sales))
-                        }
-                    }
-                    .frame(height: 28)
-                    // 粗利の範囲を示す括弧。
-                    Path { path in
-                        path.move(to: CGPoint(x: costEnd, y: 0))
-                        path.addLine(to: CGPoint(x: costEnd, y: 5))
-                        path.addLine(to: CGPoint(x: width - 2, y: 5))
-                        path.addLine(to: CGPoint(x: width - 2, y: 0))
-                    }
-                    .stroke(Theme.textMuted, lineWidth: 1)
-                    .frame(height: 6)
-                }
-            }
-            .frame(height: 48)
-            Text("\(terms.grossProfit) \(format(grossProfit))")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Theme.text)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            VStack(spacing: 6) {
-                ForEach(parts, id: \.name) { part in
-                    HStack(spacing: 6) {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(part.color)
-                            .frame(width: 10, height: 10)
-                        Text(part.name)
-                        Spacer()
-                        Text(format(part.value))
-                            .monospacedDigit()
-                    }
-                }
-                if let operatingProfit {
-                    Divider().overlay(Color.white.opacity(0.12))
-                    HStack {
-                        Text("開示の営業利益")
-                        Spacer()
-                        Text(format(operatingProfit))
-                            .monospacedDigit()
-                    }
-                    .foregroundStyle(Theme.textMuted)
-                }
-            }
-            .font(.footnote)
-            .foregroundStyle(Theme.text)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// 粗利 ＝ 売上 × 粗利率 を面積で描く（横が売上、縦が粗利率）。前期の粗利の四角に、
-/// 売上が増えた分（売上要因）と、粗利率が変わった分（利益率要因）を足し引きした形で見せる。
-private struct GrossProfitArea: View {
-    var s0: Double
-    var s1: Double
-    var m0: Double
-    var m1: Double
-    var gp0: Double
-    var salesFactor: Double
-    var marginFactor: Double
-    var terms: ProfitTerms
-    var format: (Double) -> String
-
-    init?(prior: FinancialsYear, current: FinancialsYear, terms: ProfitTerms, format: @escaping (Double) -> String) {
-        guard let s0 = prior.sales, let s1 = current.sales, let gp0 = prior.grossProfit, let gp1 = current.grossProfit,
-              let salesFactor = current.salesChangeImpact, let marginFactor = current.grossMarginChangeImpact,
-              s0 > 0, s1 > 0, gp0 > 0, gp1 > 0
-        else { return nil }
-        self.s0 = s0
-        self.s1 = s1
-        self.m0 = gp0 / s0
-        self.m1 = gp1 / s1
-        self.gp0 = gp0
-        self.salesFactor = salesFactor
-        self.marginFactor = marginFactor
-        self.terms = terms
-        self.format = format
-    }
-
-    private func signed(_ value: Double) -> String { (value > 0 ? "+" : "") + format(value) }
-
-    var body: some View {
-        Canvas { context, size in
-            // 左は「66.6%」が太字でも切れない幅を取る。上は、粗利率の文字を上下にずらしても切れない余白。
-            let left: CGFloat = 56
-            let right: CGFloat = 100
-            let top: CGFloat = 14
-            let bottom: CGFloat = 22
-            let plotWidth = size.width - left - right
-            let plotHeight = size.height - top - bottom
-            let salesMax = max(s0, s1)
-            let marginMax = max(m0, m1) * 1.12
-            func x(_ sales: Double) -> CGFloat { left + plotWidth * CGFloat(sales / salesMax) }
-            func y(_ margin: Double) -> CGFloat { top + plotHeight * CGFloat(1 - margin / marginMax) }
-            let base = top + plotHeight
-            let ctx = context
-            func paint(_ rect: CGRect, positive: Bool) {
-                if positive {
-                    ctx.fill(Path(rect), with: .color(Theme.positive))
-                } else {
-                    // 減った分は前期の四角に重ね、赤い枠で囲む。
-                    ctx.fill(Path(rect), with: .color(Theme.negative.opacity(0.4)))
-                    ctx.stroke(Path(rect), with: .color(Theme.negative), lineWidth: 1)
-                }
-            }
-            // 軸。
-            var axes = Path()
-            axes.move(to: CGPoint(x: left, y: top))
-            axes.addLine(to: CGPoint(x: left, y: base))
-            axes.addLine(to: CGPoint(x: left + plotWidth, y: base))
-            ctx.stroke(axes, with: .color(ChartStyle.gridColor), lineWidth: 1)
-            // 前期の粗利 ＝ 前期売上 × 前期粗利率。
-            ctx.fill(Path(CGRect(x: left, y: y(m0), width: x(s0) - left, height: base - y(m0))), with: .color(Color.white.opacity(0.22)))
-            // 売上要因 ＝ 売上の増減 × 前期粗利率。
-            let strip = CGRect(x: x(min(s0, s1)), y: y(m0), width: abs(x(s1) - x(s0)), height: base - y(m0))
-            paint(strip, positive: s1 >= s0)
-            // 利益率要因 ＝ 当期売上 × 粗利率の増減。
-            let band = CGRect(x: left, y: y(max(m0, m1)), width: x(s1) - left, height: abs(y(m1) - y(m0)))
-            paint(band, positive: m1 >= m0)
-            // 前期の粗利の文字。
-            let centerX = (left + x(min(s0, s1))) / 2
-            let centerY = (y(min(m0, m1)) + base) / 2
-            ctx.draw(Text("前期の粗利").font(.caption2.bold()).foregroundStyle(Theme.text), at: CGPoint(x: centerX, y: centerY - 7))
-            ctx.draw(Text(format(gp0)).font(.caption2.monospacedDigit()).foregroundStyle(Theme.text), at: CGPoint(x: centerX, y: centerY + 8))
-            // 右の名前と金額。引き出し線で図の部分とつなぐ。
-            func callout(_ title: String, _ value: Double, fromX: CGFloat, atY: CGFloat) {
-                var leader = Path()
-                leader.move(to: CGPoint(x: fromX + 3, y: atY))
-                leader.addLine(to: CGPoint(x: left + plotWidth + 12, y: atY))
-                ctx.stroke(leader, with: .color(Theme.textMuted.opacity(0.7)), lineWidth: 0.8)
-                ctx.draw(
-                    Text(title).font(.caption2.bold()).foregroundStyle(Theme.text),
-                    at: CGPoint(x: left + plotWidth + 16, y: atY - 7), anchor: .leading)
-                ctx.draw(
-                    Text(signed(value)).font(.caption2.monospacedDigit().bold())
-                        .foregroundStyle(value >= 0 ? Theme.positive : Theme.negative),
-                    at: CGPoint(x: left + plotWidth + 16, y: atY + 7), anchor: .leading)
-            }
-            callout(terms.marginFactor, marginFactor, fromX: x(s1), atY: band.midY)
-            callout(terms.salesFactor, salesFactor, fromX: max(x(s0), x(s1)), atY: max(band.maxY + 26, (y(m0) + base) / 2 + 14))
-            // 縦軸の粗利率。前期はグレー、当期は白の太字。近くて重なるときは、高い方を上へ、低い方を下へ離す。
-            var priorY = y(m0)
-            var currentY = y(m1)
-            let labelGap: CGFloat = 14
-            if abs(currentY - priorY) < labelGap {
-                let middle = (currentY + priorY) / 2
-                let upper = middle - labelGap / 2
-                let lower = middle + labelGap / 2
-                if m1 >= m0 {
-                    currentY = upper
-                    priorY = lower
-                } else {
-                    currentY = lower
-                    priorY = upper
-                }
-            }
-            ctx.draw(
-                Text(Format.percent(m0 * 100)).font(.caption2.monospacedDigit()).foregroundStyle(Theme.textMuted),
-                at: CGPoint(x: left - 6, y: priorY), anchor: .trailing)
-            ctx.draw(
-                Text(Format.percent(m1 * 100)).font(.caption2.monospacedDigit().bold()).foregroundStyle(Theme.text),
-                at: CGPoint(x: left - 6, y: currentY), anchor: .trailing)
-            // 下の売上。粗利率と同じく、前期はグレー、当期は白の太字。
-            let salesLine = Text("\(terms.sales) \(format(s0)) → ").foregroundStyle(Theme.textMuted)
-                + Text(format(s1)).bold().foregroundStyle(Theme.text)
-            ctx.draw(
-                salesLine.font(.caption2.monospacedDigit()),
-                at: CGPoint(x: left + plotWidth / 2, y: base + 12), anchor: .center)
-        }
-        .frame(height: 190)
-        .accessibilityElement()
-        .accessibilityLabel("\(terms.salesFactor) \(signed(salesFactor))、\(terms.marginFactor) \(signed(marginFactor))")
-    }
-}
-
-/// 販管費（営業経費）の前期と当期。増えた分が減益、減った分が増益。
-private struct SgaChangeBars: View {
-    var prior: Double
-    var current: Double
-    var factor: Double
-    var terms: ProfitTerms
-    var format: (Double) -> String
-
-    init?(prior: FinancialsYear, current: FinancialsYear, terms: ProfitTerms, format: @escaping (Double) -> String) {
-        guard let p = prior.sga, let c = current.sga, let factor = current.sgaChangeImpact, max(p, c) > 0 else { return nil }
-        self.prior = p
-        self.current = c
-        self.factor = factor
-        self.terms = terms
-        self.format = format
-    }
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            GeometryReader { proxy in
-                let barMax = proxy.size.width - 110
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach([("前期", prior), ("当期", current)], id: \.0) { row in
-                        HStack(spacing: 6) {
-                            Text(row.0)
-                                .foregroundStyle(Theme.textMuted)
-                                .frame(width: 30, alignment: .leading)
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(ChartStyle.secondaryBar)
-                                .frame(width: max(barMax * CGFloat(row.1 / max(prior, current)), 2), height: 18)
-                            Text(format(row.1))
-                                .monospacedDigit()
-                                .foregroundStyle(Theme.text)
-                        }
-                    }
-                }
-            }
-            .frame(height: 44)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(terms.sgaFactor)
-                    .font(.caption2.bold())
-                    .foregroundStyle(Theme.text)
-                Text((factor > 0 ? "+" : "") + format(factor))
-                    .font(.caption2.monospacedDigit().bold())
-                    .foregroundStyle(factor >= 0 ? Theme.positive : Theme.negative)
-            }
-        }
-        .font(.caption2)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// 前期の事業利益 → 3 つの要因 → 当期の事業利益 のウォーターフォール。
-private struct ProfitBridgeChart: View {
-    private struct Bar: Identifiable {
-        var title: String
-        var start: Double
-        var end: Double
-        var label: String
-        var isTotal: Bool
-        var id: String { title }
-    }
-
-    private let bars: [Bar]
-
-    init(prior: FinancialsYear, current: FinancialsYear, terms: ProfitTerms, format: @escaping (Double) -> String) {
-        let start = prior.businessProfit ?? 0
-        let end = current.businessProfit ?? 0
-        let factors: [(String, Double)] = [
-            (terms.salesFactor, current.salesChangeImpact ?? 0),
-            (terms.marginFactor, current.grossMarginChangeImpact ?? 0),
-            (terms.sgaFactor, current.sgaChangeImpact ?? 0),
-        ]
-        var bars = [Bar(title: "\(Format.fy(prior.fyEnd))期", start: 0, end: start, label: format(start), isTotal: true)]
-        var running = start
-        for (title, value) in factors {
-            bars.append(
-                Bar(
-                    title: title.replacingOccurrences(of: "要因", with: "\n要因"), start: running, end: running + value,
-                    label: (value > 0 ? "+" : "") + format(value), isTotal: false))
-            running += value
-        }
-        bars.append(Bar(title: "\(Format.fy(current.fyEnd))期", start: 0, end: end, label: format(end), isTotal: true))
-        self.bars = bars
-    }
-
-    private var domain: ClosedRange<Double> {
-        let values: [Double] = bars.flatMap { bar -> [Double] in [bar.start, bar.end] } + [0]
-        let lower = values.min() ?? 0
-        let upper = values.max() ?? 0
-        let pad = max(upper - lower, 1) * 0.15
-        return (lower < 0 ? lower - pad : 0)...(upper + pad)
-    }
-
-    var body: some View {
-        Chart {
-            ForEach(bars) { bar in
-                BarMark(
-                    x: .value("項目", bar.title), yStart: .value("金額", bar.start), yEnd: .value("金額", bar.end),
-                    width: .fixed(30)
-                )
-                .foregroundStyle(bar.isTotal ? ChartStyle.primaryBar : (bar.end >= bar.start ? Theme.positive : Theme.negative))
-                .cornerRadius(3)
-                .annotation(position: bar.end >= bar.start ? .top : .bottom, spacing: 2) {
-                    Text(bar.label)
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(bar.isTotal ? Theme.text : (bar.end >= bar.start ? Theme.positive : Theme.negative))
-                }
-            }
-            // 各段の終点から次の段へ点線でつなぐ。
-            ForEach(Array(bars.dropLast().enumerated()), id: \.element.id) { index, bar in
-                let next = bars[index + 1]
-                LineMark(x: .value("項目", bar.title), y: .value("金額", bar.end), series: .value("線", "e-\(index)"))
-                    .foregroundStyle(ChartStyle.gridColor)
-                    .lineStyle(ChartStyle.grid)
-                LineMark(x: .value("項目", next.title), y: .value("金額", bar.end), series: .value("線", "e-\(index)"))
-                    .foregroundStyle(ChartStyle.gridColor)
-                    .lineStyle(ChartStyle.grid)
-            }
-        }
-        .chartXScale(domain: bars.map(\.title))
-        .chartYScale(domain: domain)
-        .chartXAxis {
-            AxisMarks { value in
-                AxisValueLabel {
-                    if let title = value.as(String.self) {
-                        Text(title)
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.textMuted)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                    }
-                }
-            }
-        }
-        .chartYAxis(.hidden)
-        .chartLegend(.hidden)
-        .frame(height: 200)
-    }
-}
-
-
-/// 事業利益を作れない会社（売上原価・販管費を開示しない会社）用。営業利益の推移だけを棒で出す。
-/// ダブルタップすると、要因分解はできない旨を画面上部に出す（グラフには重ねない）。
-private struct OperatingProfitOnlyChart: View {
-    var years: [FinancialsYear]
-    var currency: String?
-    @Environment(\.showScreenToast) private var showScreenToast
-
-    var body: some View {
-        let scale = Format.commonScale(for: years.map(\.operatingProfit), currency: currency)
-        return Chart {
-            ForEach(years) { year in
-                if let profit = year.operatingProfit {
-                    let label = Format.fy(year.fyEnd)
-                    BarMark(x: .value("年度", label), y: .value("金額", profit), width: .fixed(16))
-                        .foregroundStyle(ChartStyle.primaryBar)
-                        .cornerRadius(3)
-                        .accessibilityLabel("\(label) 営業利益")
-                        .accessibilityValue(Format.autoYen(profit, currency: currency))
-                }
-            }
-            RuleMark(y: .value("zero", 0))
-                .foregroundStyle(ChartStyle.zeroLine)
-                .lineStyle(StrokeStyle(lineWidth: 0.5))
-        }
-        .chartXAxis {
-            AxisMarks { _ in
-                AxisValueLabel()
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textMuted)
-            }
-        }
-        // 縦軸は全年度で共通の単位（兆円・億円など）の数字にする。指数表記（1.0E12）にしない。
-        .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine(stroke: ChartStyle.grid)
-                    .foregroundStyle(ChartStyle.gridColor)
-                AxisValueLabel {
-                    if let number = value.as(Double.self) {
-                        Text(scale.map { Format.scaledYen(number, scale: $0) } ?? Format.autoYen(number))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-            }
-        }
-        .chartLegend(.hidden)
-        .frame(height: ChartStyle.height)
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            showScreenToast?(
-                WatchToast(
-                    message: "この会社は売上原価・販管費を開示していないため、要因分解できません",
-                    symbol: "info.circle"))
-        }
     }
 }
