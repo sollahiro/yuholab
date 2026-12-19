@@ -140,6 +140,8 @@ public let capexFlowMetricNoncurrentAssetAdditions = "noncurrent_asset_additions
 
 /// segment-v3 行の外部売上セル。セグメント member 上の計（NetSalesIFRS 等）は使わない。
 public let segmentCellExternalSales = "external_sales"
+/// segment-v3 行の前期の外部売上セル。この書類の前期列にある、この書類の区分での前期値（再編後の区分で読む）。
+public let segmentCellPriorYearExternalSales = "prior_year_external_sales"
 public let breakdownRowSegmentKeyKey = "segment_key"
 public let breakdownRowPrefixKey = "prefix"
 public let breakdownMetricCellBasisExplicitZero = "explicit_zero"
@@ -800,7 +802,7 @@ public struct BreakdownRowPayload: Codable, Sendable, Equatable {
     public var externalSales: BreakdownMetricCellPayload? = nil
     public var profitCell: BreakdownMetricCellPayload? = nil
     /// segment 軸の行。この書類の前期列に載る、この書類の区分での前期の外部売上。
-    /// 前期の書類が自分の区分で出した値（`externalSales`）とは別。年のつなぎの判定にだけ使う。
+    /// 前期の書類が自分の区分で出した値（`externalSales`）とは別。年のつなぎの判定と、公開応答の前年比（`prior_year_external_sales`）に使う。
     public var priorYearExternalSales: BreakdownMetricCellPayload? = nil
 
     private enum CodingKeys: String, CodingKey {
@@ -1274,6 +1276,9 @@ public extension BreakdownSnapshotPayload {
             if let key = source.segmentKey { row[breakdownRowSegmentKeyKey] = key }
             if let prefix = source.prefix { row[breakdownRowPrefixKey] = prefix }
             if let cell = source.externalSales { row[segmentCellExternalSales] = cell.jsonObject() }
+            if let cell = source.priorYearExternalSales {
+                row[segmentCellPriorYearExternalSales] = cell.jsonObject()
+            }
             if let cell = source.profitCell { row[segmentWaterfallMetricProfit] = cell.jsonObject() }
             rowObjects[index] = row
         }

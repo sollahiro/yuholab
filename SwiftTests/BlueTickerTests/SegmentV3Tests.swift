@@ -1289,4 +1289,27 @@ import Testing
         #expect(!encoded.contains("noncurrent_asset_additions"))
         #expect(segmentWaterfallMetrics == [segmentWaterfallMetricExternalSales, segmentWaterfallMetricProfit])
     }
+
+    @Test func publicBreakdownExposesPriorYearExternalSalesOnlyWhenPresent() throws {
+        func payload(priorYear: Double?) -> BreakdownSnapshotPayload {
+            var row = BreakdownRowPayload(
+                labelRaw: "AMember", label: "A", amount: 40, profit: nil, rowKind: "segment")
+            row.segmentKey = "E1:ext:AMember"
+            row.externalSales = BreakdownMetricCellPayload(
+                value: 40, basis: breakdownSourceXbrlFacts, source: "Sales", decimals: -6)
+            if let priorYear {
+                row.priorYearExternalSales = BreakdownMetricCellPayload(
+                    value: priorYear, basis: breakdownSourceXbrlFacts, source: "Sales", decimals: -6)
+            }
+            return BreakdownSnapshotPayload(
+                axis: breakdownAxisSegment, denominator: 40, denominatorTag: "Sales",
+                rows: [row], sourceKind: breakdownSourceXbrlFacts, needsReview: false, warnings: [])
+        }
+        let rows = try #require(payload(priorYear: 30).jsonObject()["rows"] as? [[String: Any]])
+        let prior = try #require(rows[0][segmentCellPriorYearExternalSales] as? [String: Any])
+        #expect((prior["value"] as? NSNumber)?.int64Value == 30)
+        // 前期列を読めなかった行にはキーを出さない（既存の応答と同じ形）。
+        let plain = try #require(payload(priorYear: nil).jsonObject()["rows"] as? [[String: Any]])
+        #expect(plain[0][segmentCellPriorYearExternalSales] == nil)
+    }
 }
