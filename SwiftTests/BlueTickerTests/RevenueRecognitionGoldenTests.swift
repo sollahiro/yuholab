@@ -2264,7 +2264,7 @@ import Testing
 
     @Test func replacingJevKeepsColumnJev() {
         let column = SegmentNoteJevAuditPayload(
-            code: "", docID: "S100YKKP", axis: breakdownAxisProductService, model: "typesafe/jev-1.13",
+            code: "", docID: "S100YKKP", axis: breakdownAxisProductService, model: "typesafe/jev-1.16",
             threshold: 0.5, applied: true, needsReview: false, sentences: [],
             calls: [
                 SegmentNoteJevCallPayload(
@@ -2272,7 +2272,7 @@ import Testing
                     probability: 0.97, sentences: [], applied: true)
             ])
         let note = SegmentNoteJevAuditPayload(
-            code: "", docID: "S100YKKP", axis: breakdownAxisProductService, model: "typesafe/jev-1.13",
+            code: "", docID: "S100YKKP", axis: breakdownAxisProductService, model: "typesafe/jev-1.16",
             threshold: 0.9, applied: false, needsReview: false, sentences: [],
             calls: [
                 SegmentNoteJevCallPayload(

@@ -30,7 +30,7 @@ actor FakeRevenueRecognitionColumnDecider: RevenueRecognitionColumnDeciding, Geo
     init(
         selected: String? = nil, containing: String? = nil, confidence: Double = 0.9,
         pNone: Double? = nil, probabilities: [String: Double] = [:],
-        model: String = "typesafe/jev-1.13",
+        model: String = "typesafe/jev-1.16",
         reviewSelected: String? = nil, reviewProbability: Double? = nil,
         columnPickQueue: [String?] = [],
         columnFailRemaining: Int = 0,

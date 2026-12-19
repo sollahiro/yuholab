@@ -90,10 +90,10 @@ import Testing
         let table = isolatedTable()
         let header = table.unresolvedNestedGeographyHeaders[0]
         let body = OpenRouterNestedGeographyHeaderDecider.requestJSON(
-            model: "typesafe/jev-1.13", table: table, header: header, docID: "S-iso")
+            model: "typesafe/jev-1.16", table: table, header: header, docID: "S-iso")
         #expect(body != nil)
         let object = try? JSONSerialization.jsonObject(with: body!) as? [String: Any]
-        #expect(object?["model"] as? String == "typesafe/jev-1.13")
+        #expect(object?["model"] as? String == "typesafe/jev-1.16")
     }
 
     @Test func emptyUnresolvedDoesNotCallDecider() async {

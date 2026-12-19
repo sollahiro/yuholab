@@ -145,7 +145,7 @@ import Foundation
         #expect(snapshot.axis == breakdownAxisProductService)
         #expect(snapshot.sourceKind == "segment_info")
         #expect(audit?.profitDisclosed == true)
-        #expect(audit?.columnJev?.model == "typesafe/jev-1.13")
+        #expect(audit?.columnJev?.model == "typesafe/jev-1.16")
         let printing = try #require(snapshot.rows.first { $0.labelRaw == "プリンティング" })
         #expect(printing.amount == 2_487_885 * Financial.millionYen)
         #expect(printing.profit == 255_759 * Financial.millionYen)

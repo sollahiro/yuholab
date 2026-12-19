@@ -233,7 +233,7 @@ extension BreakdownLoadResult {
                 question: "omission", options: ["single_segment", "none"],
                 selected: "single_segment", probability: 0.5, sentences: ["文"], applied: false)
             let jev = SegmentNoteJevAuditPayload(
-                code: "", docID: "S1", axis: breakdownAxisProductService, model: "typesafe/jev-1.13",
+                code: "", docID: "S1", axis: breakdownAxisProductService, model: "typesafe/jev-1.16",
                 threshold: 0.9, applied: false, needsReview: true, sentences: ["文"], calls: [call])
 
             _ = try await runBreakdownIngest(

@@ -18,7 +18,7 @@ actor FakeSgaLineDecider: SgaLineDeciding {
         pickValueYen: Double? = nil,
         fail: Bool = false,
         disagreement: Bool = false,
-        model: String = "typesafe/jev-1.13"
+        model: String = "typesafe/jev-1.16"
     ) {
         self.pickKey = pickKey
         self.pickLabelContains = pickLabelContains

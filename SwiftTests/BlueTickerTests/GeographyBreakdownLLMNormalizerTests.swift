@@ -691,7 +691,7 @@ struct GeographyBreakdownLLMNormalizerTests {
 
     @Test func reviewRequestJSONAsksCorrectOrWrong() throws {
         let data = try #require(OpenRouterGeographyColumnDecider.reviewRequestJSON(
-            model: "typesafe/jev-1.13",
+            model: "typesafe/jev-1.16",
             rows: [
                 GeographyExtractionReviewRow(
                     label: "日本", amountMillionYen: 162_636, rowKind: "segment"),
@@ -763,7 +763,7 @@ struct GeographyBreakdownLLMNormalizerTests {
 
     @Test func reviewRequestJSONMarksTruncatedTable() throws {
         let data = try #require(OpenRouterGeographyColumnDecider.reviewRequestJSON(
-            model: "typesafe/jev-1.13",
+            model: "typesafe/jev-1.16",
             rows: [
                 GeographyExtractionReviewRow(
                     label: "日本", amountMillionYen: 600, rowKind: "segment"),
