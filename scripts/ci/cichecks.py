@@ -62,7 +62,9 @@ def is_golden_data(path: str) -> bool:
 
 # ---------------------------------------------------------------- git helpers
 def git(*args: str, check: bool = True) -> str:
-    r = subprocess.run(["git", *args], cwd=ROOT, text=True, capture_output=True)
+    r = subprocess.run(
+        ["git", *args], cwd=ROOT, text=True, encoding="utf-8", errors="replace", capture_output=True
+    )
     if check and r.returncode != 0:
         sys.exit(f"git {' '.join(args)} failed: {r.stderr.strip()}")
     return r.stdout
