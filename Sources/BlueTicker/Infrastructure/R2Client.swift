@@ -65,7 +65,9 @@ public struct R2PublicURLConfig: Sendable {
 }
 
 private func buildR2PublicURL(baseURL: String, key: String) -> String {
-    "\(baseURL)/\(key)"
+    let base = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
+    let path = key.hasPrefix("/") ? String(key.dropFirst()) : key
+    return "\(base)/\(path)"
 }
 
 private func nonEmpty(_ value: String?) -> String? {

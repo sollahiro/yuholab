@@ -27,3 +27,10 @@ import Testing
         #expect(redactSecrets("ingest summary failed=0") == "ingest summary failed=0")
     }
 }
+
+@Suite struct RedactSecretsOpenRouterTests {
+    @Test func masksOpenRouterKey() {
+        let redacted = redactSecrets("401 for key sk-or-v1-abcdef0123456789 end")
+        #expect(!redacted.contains("abcdef0123456789"))
+    }
+}

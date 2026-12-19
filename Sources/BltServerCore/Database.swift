@@ -24,10 +24,26 @@ func configureServerDatabase(_ app: Application) throws {
             "DATABASE_URL に sslmode の指定がありません。本番接続は `?sslmode=require` を明示してください。")
     }
 
+    if let reason = insecureSSLModeRefusal(urlString: urlString) {
+        throw Abort(.internalServerError, reason: reason)
+    }
+
     app.databases.use(try bltPostgresConfiguration(urlString: urlString), as: .psql)
     app.logger.notice(
         "Postgres (Neon) を登録しました（読み取りのみ。maxConnectionsPerEventLoop=\(Api.dbMaxConnectionsPerEventLoop) connectionPoolTimeout=\(Api.dbConnectionPoolTimeoutSeconds)s）。"
     )
+}
+
+/// `sslmode=disable` を非ローカルホストへ向けた接続文字列は起動拒否の理由を返す（問題なければ nil）。
+/// ローカル Postgres（開発・テスト）は TLS なしが普通なので loopback は許可する。
+func insecureSSLModeRefusal(urlString: String) -> String? {
+    guard let components = URLComponents(string: urlString),
+        let item = components.queryItems?.first(where: { $0.name == "sslmode" }),
+        item.value?.lowercased() == "disable"
+    else { return nil }
+    let host = components.host?.lowercased() ?? ""
+    if ["localhost", "127.0.0.1", "::1", ""].contains(host) { return nil }
+    return "DATABASE_URL の sslmode=disable は非ローカルホスト（\(host)）では許可しません。`sslmode=require` にしてください。"
 }
 
 /// Vapor の `--log` / `LOG_LEVEL` 検出で JSON 1 行ログを有効化する。
