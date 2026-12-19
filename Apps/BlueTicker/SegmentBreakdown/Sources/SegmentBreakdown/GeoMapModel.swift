@@ -1,0 +1,91 @@
+import Foundation
+
+/// 世界地図の塗り分け。地域別の各行の地理タグ（`breakdown?axis=geography` の行の `geo`）と、
+/// 展開表（`GET /v1/geo/regions`）から、国ごとにどの行で塗るかを決める。
+/// 画面に出す名前は開示どおりの項目名で、タグは塗る範囲を決めるためだけに使う。
+
+/// 地域別の 1 行（`geo` つき）。`kind` は KEYS / DIFFERENCE / OTHERS / RELATIVE / NON_GEO / UNRESOLVED。
+struct GeoRowInput: Equatable {
+    var label: String
+    var value: Double
+    var kind: String
+    var keys: [String] = []
+    var parent: String? = nil
+    var base: String? = nil
+    var except: [String] = []
+}
+
+/// `GET /v1/geo/regions` の応答。
+struct GeoExpansion: Equatable {
+    var countries: [String]
+    var regions: [String: [String]]
+
+    /// キー（国・地域・グループ）に含まれる国。国のキーはそのまま、知らないキーは空。
+    func expand(_ key: String) -> Set<String> {
+        if let list = regions[key] { return Set(list) }
+        return countries.contains(key) ? [key] : []
+    }
+}
+
+enum GeoMapUnavailable: Error, Equatable {
+    /// 塗れない行（解けない・地理でない・国内/海外だけ）がある。グラフだけにする。
+    case unpaintableRows
+    /// 塗れる行が無い。
+    case nothingToPaint
+}
+
+struct GeoMapModel: Equatable {
+    /// 国（ISO alpha-2）→ 塗る行の添字（入力の並び）。
+    var fills: [String: Int]
+    /// 行ごとの国の集合（点で出す小国の判定などに使う）。
+    var rowCountries: [Int: Set<String>]
+
+    /// 地図を出せるか。出せない理由つきで返す。
+    static func build(rows: [GeoRowInput], expansion: GeoExpansion) -> Result<GeoMapModel, GeoMapUnavailable> {
+        let positive = rows.enumerated().filter { $0.element.value > 0 }
+        guard !positive.isEmpty else { return .failure(.nothingToPaint) }
+
+        var scopes: [Int: Set<String>] = [:]
+        var othersRows: [Int] = []
+        for (index, row) in positive {
+            switch row.kind {
+            case "KEYS":
+                let set = row.keys.reduce(into: Set<String>()) { $0.formUnion(expansion.expand($1)) }
+                guard !set.isEmpty else { return .failure(.unpaintableRows) }
+                scopes[index] = set
+            case "DIFFERENCE":
+                guard let base = row.base else { return .failure(.unpaintableRows) }
+                let removed = row.except.reduce(into: Set<String>()) { $0.formUnion(expansion.expand($1)) }
+                let set = expansion.expand(base).subtracting(removed)
+                guard !set.isEmpty else { return .failure(.unpaintableRows) }
+                scopes[index] = set
+            case "OTHERS":
+                othersRows.append(index)
+            default:
+                // RELATIVE（国内・海外）/ NON_GEO / UNRESOLVED は地図に塗れない。
+                return .failure(.unpaintableRows)
+            }
+        }
+        guard !scopes.isEmpty || !othersRows.isEmpty else { return .failure(.nothingToPaint) }
+
+        // 国が複数の行に重なるときは、範囲の狭い行（具体的な行）を優先する。
+        var fills: [String: Int] = [:]
+        for (index, set) in scopes.sorted(by: { ($0.value.count, $0.key) < ($1.value.count, $1.key) }) {
+            for country in set where fills[country] == nil { fills[country] = index }
+        }
+
+        var rowCountries = scopes
+        // 「その他」は、塗られていない領域全体（親があれば親の中の塗られていない部分）。
+        for index in othersRows {
+            let row = rows[index]
+            let universe: Set<String> =
+                row.parent.map { expansion.expand($0) } ?? Set(expansion.countries)
+            var set: Set<String> = []
+            for country in universe where fills[country] == nil { set.insert(country) }
+            guard !set.isEmpty else { continue }
+            for country in set { fills[country] = index }
+            rowCountries[index] = set
+        }
+        return .success(GeoMapModel(fills: fills, rowCountries: rowCountries))
+    }
+}
