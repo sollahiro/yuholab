@@ -49,3 +49,7 @@
 - Swift: `GeoTags.resolve`（`Sources/BlueTicker/Analysis/GeoTag.swift`）が辞書→マスタ名→構造規則（括弧・スラッシュ・並記・「その他」）の順に解く。seed は `GeoTagSeed.generated.swift` に埋め込む（`python3 -I scripts/geo/generate_swift_seed.py`。JSON が正本で、同期は `GeoTagTests` が検査する）。
 - `GeographyRegion`（地域別売上の推移）は `GeoTags` で解いてから既存の粗い区分コードへ寄せる。区分コードに寄せられないとき（解けない・国だけ）は従来の語の辞書へ落とす。API の形と区分コードは変えない。
 - 書類・行単位の結果テーブルと公開 API へのキー出力は未着手。
+
+## 地図データの配信
+- 形状はアプリ同梱。`python3 -I scripts/geo/build_map_asset.py <Natural Earth 110m geojson> <out.json>` で作る（辞書の国キーに合わせ、110m に無い小国・地域は点にする）。
+- 展開表（地域・グループのキー → 国）は `GET /v1/geo/regions`（`docs/api-compatibility.md`）。辞書と同じ版で配信するので、辞書の更新はアプリのリリースなしで地図に反映される。`OTHERS` は展開せず、アプリが塗られていない領域全体として扱う。
