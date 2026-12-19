@@ -382,6 +382,6 @@ actor FakeCashFlowFinancingRowDecider: CashFlowFinancingRowDeciding {
             selected: answer, probability: probability,
             probabilities: [answer: probability],
             options: CashFlowFinancingRole.allCases.map(\.rawValue),
-            model: "typesafe/jev-1.13")
+            model: "typesafe/jev-1.16")
     }
 }

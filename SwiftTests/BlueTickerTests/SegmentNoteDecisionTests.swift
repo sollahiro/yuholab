@@ -30,7 +30,7 @@ import Testing
         #expect(resolveOpenRouterDecisionsEndpoint(["OPENROUTER_OVERVIEW_API_KEY": "overview-key"]) == nil)
         let endpoint = resolveOpenRouterDecisionsEndpoint([openRouterDecisionsAPIKeyEnv: "decisions-key"])
         #expect(endpoint?.apiKey == "decisions-key")
-        #expect(endpoint?.model == "typesafe/jev-1.13")
+        #expect(endpoint?.model == "typesafe/jev-1.16")
         #expect(endpoint?.url == "https://openrouter.ai/api/alpha/decisions")
     }
 
@@ -52,7 +52,7 @@ import Testing
               "probabilities": { "0": 0, "1": 0.01, "2": 0.99 }
             }
           },
-          "model": "typesafe/jev-1.13",
+          "model": "typesafe/jev-1.16",
           "usage": { "input_tokens": 12, "output_tokens": 4 }
         }
         """.data(using: .utf8)!
@@ -253,7 +253,7 @@ import Testing
 
         let requests = await script.recordedRequests()
         let tableRequest = try #require(jsonObject(requests[0]))
-        #expect(tableRequest["model"] as? String == "typesafe/jev-1.13")
+        #expect(tableRequest["model"] as? String == "typesafe/jev-1.16")
         let questions = try #require(tableRequest["questions"] as? [String: Any])
         let tableQuestion = try #require(questions["breakdown_table"] as? [String: Any])
         #expect(tableQuestion["type"] as? String == "choice")
@@ -338,7 +338,7 @@ import Testing
         #expect(audit.code == "2321")
         #expect(audit.docID == "S100LS0U")
         #expect(audit.axis == breakdownAxisProductService)
-        #expect(audit.model == "typesafe/jev-1.13")
+        #expect(audit.model == "typesafe/jev-1.16")
         #expect(audit.threshold == SegmentNoteDecision.applyProbabilityThreshold)
         #expect(audit.sentences == [productNinety])
         #expect(audit.applied == true)
@@ -375,7 +375,7 @@ import Testing
         let json = stored.jsonObject()
         let jev = try #require(json["jev"] as? [String: Any])
         #expect(jev["doc_id"] as? String == "S100LS0U")
-        #expect(jev["model"] as? String == "typesafe/jev-1.13")
+        #expect(jev["model"] as? String == "typesafe/jev-1.16")
         #expect(jev["applied"] as? Bool == true)
         let bare = LLMBreakdownAuditPayload(
             sourceTableIndex: 0, periodColumn: "当期", unit: "million_yen",
@@ -628,7 +628,7 @@ import Testing
 
     private func choiceBody(question: String, selected: String) -> Data {
         let json = """
-        {"answers":{"\(question)":{"type":"choice","choice":"\(selected)","confidence":0.9,"probabilities":{"\(selected)":0.9}}},"model":"typesafe/jev-1.13","usage":{"input_tokens":1,"output_tokens":1}}
+        {"answers":{"\(question)":{"type":"choice","choice":"\(selected)","confidence":0.9,"probabilities":{"\(selected)":0.9}}},"model":"typesafe/jev-1.16","usage":{"input_tokens":1,"output_tokens":1}}
         """
         return Data(json.utf8)
     }

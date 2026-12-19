@@ -22,7 +22,7 @@ struct JevDecisionTests {
 
     private func sample(_ selected: String?, _ probability: Double?) -> JevChoiceAggregate.Sample {
         JevChoiceAggregate.Sample(
-            selected: selected, probability: probability, options: options, model: "typesafe/jev-1.13")
+            selected: selected, probability: probability, options: options, model: "typesafe/jev-1.16")
     }
 
     @Test("unanimous selected is accepted and uses the median")
@@ -126,7 +126,7 @@ struct JevDecisionTests {
             policy: policy, options: options
         ) {
             JevChoiceAggregate.Sample(
-                selected: "r1", probability: 0.95, options: options, model: "typesafe/jev-1.13")
+                selected: "r1", probability: 0.95, options: options, model: "typesafe/jev-1.16")
         }
         #expect(result.status == .accepted("r1"))
         #expect(result.calls.count == JevChoiceAggregate.sampleCount)
