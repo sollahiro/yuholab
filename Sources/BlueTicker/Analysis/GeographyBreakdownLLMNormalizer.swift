@@ -146,7 +146,9 @@ enum GeographyBreakdownLLMNormalizer {
         }
         let tablesForChoice = scopedTables.isEmpty ? parsed : scopedTables
         let columnsForChoice = scopedColumns.isEmpty ? columns : scopedColumns
-        let offered = offeredColumns(columnsForChoice, tables: tablesForChoice)
+        let offered = dropColumnsContradictingConsolidatedSales(
+            offeredColumns(columnsForChoice, tables: tablesForChoice),
+            tables: tablesForChoice, consolidatedSales: consolidatedSales)
         let offeredTables = tablesForChoice.filter { table in
             offered.contains { $0.tableIndex == table.tableIndex }
         }
@@ -764,6 +766,45 @@ enum GeographyBreakdownLLMNormalizer {
             }
         }
         return preferred.isEmpty ? (usable.isEmpty ? columns : usable) : preferred
+    }
+
+    /// 全社列の表合計が連結売上と食い違う列を、Jev に聞く前に外す。
+    /// 本田技研の IFRS（S100OBEJ / S100R1U9 / S100LLW5）は「地域ごとの情報」に、外部顧客の売上表（日本・米国・その他）と、
+    /// セグメント間を含む所在地別の表（計 / 消去又は全社 / 連結）が並ぶ。後者の「計」「消去又は全社」列は合計が
+    /// 連結売上と一致せず、Jev がそれと正しい表の間で割れて `jev_column_sample_disagreement` になっていた。
+    /// 表合計が連結売上と一致する列（円 / 千円 / 百万円のどれかで ±10%）が候補に1つでもあるときだけ、
+    /// 合計がどの単位でも合わない列を外す。合計が読めない列は触らない。一致する列が無ければ何も外さない
+    /// （候補が空になる・正しい表が合計の定義違いで落ちる害を避ける）。
+    static func dropColumnsContradictingConsolidatedSales(
+        _ offered: [RevenueRecognitionCandidates.AmountColumn],
+        tables: [RevenueRecognitionCandidates.ParsedTable],
+        consolidatedSales: Double
+    ) -> [RevenueRecognitionCandidates.AmountColumn] {
+        guard offered.count > 1, consolidatedSales != 0 else { return offered }
+        enum Fit { case matches, contradicts, unknown }
+        func fit(_ column: RevenueRecognitionCandidates.AmountColumn) -> Fit {
+            guard let table = tables.first(where: { $0.tableIndex == column.tableIndex }),
+                let total = RevenueRecognitionCandidates.tableTotal(table: table, column: column.column)?.amount,
+                total != 0
+            else { return .unknown }
+            let inBand = ["yen", "thousand_yen", "million_yen"].contains { unit in
+                unitScaleTolerance.contains(
+                    abs(total * (AmountUnit.llmDeclaredYenMultipliers[unit] ?? 1) / consolidatedSales))
+            }
+            return inBand ? .matches : .contradicts
+        }
+        let fits = offered.map(fit)
+        guard fits.contains(.matches) else { return offered }
+        let kept = zip(offered, fits).filter { $0.1 != .contradicts }.map(\.0)
+        guard kept.count < offered.count else { return offered }
+        // 合計の食い違いで外した列がある書類に限り、セグメント間の行を持つ表（所在地別セグメント表。
+        // 「連結」列は合計が合っても行は内部取引込みの「計」から作る）の列も、外部顧客の売上表が残るなら外す。
+        func hasInterSegmentRow(_ column: RevenueRecognitionCandidates.AmountColumn) -> Bool {
+            tables.first(where: { $0.tableIndex == column.tableIndex })?
+                .items.contains { $0.label.contains("セグメント間") } ?? false
+        }
+        let withoutInterSegment = kept.filter { !hasInterSegmentRow($0) }
+        return withoutInterSegment.isEmpty ? kept : withoutInterSegment
     }
 
     static func regionColumnCount(
