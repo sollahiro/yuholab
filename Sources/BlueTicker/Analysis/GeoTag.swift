@@ -65,6 +65,19 @@ public enum GeoTags {
         return text.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "\u{3000}", with: "")
     }
 
+    // MARK: - 版
+
+    /// 埋め込み seed（マスタ＋別名辞書）の内容から決まる 8 桁の指紋（FNV-1a）。辞書を更新すると変わり、
+    /// 保存済みの結果（`geo_version`）が古いと判定される。
+    public static let seedFingerprint: String = {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in Array(GeoTagSeed.masterJSON.utf8) + Array(GeoTagSeed.aliasesJSON.utf8) {
+            hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
+        }
+        let hex = String(hash, radix: 16)
+        return String(repeating: "0", count: max(0, 16 - hex.count)) + hex.prefix(8)
+    }()
+
     // MARK: - マスタ
 
     public static func entityType(of key: String) -> String? { seed.entityTypes[key] }

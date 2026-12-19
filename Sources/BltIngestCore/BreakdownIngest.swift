@@ -304,6 +304,10 @@ func storeBreakdown(
         row.cacheVersion = cacheVersion
         row.llmAudit = llmAudit?.stamped(code: code)
         row.notApplicableReason = notApplicableReason
+        // 行ごとの地理タグ。内訳を保存するときに一緒に作り直す（古いタグを残さない）。
+        let geo = GeoRowTagging.tags(for: payload)
+        row.geoTags = geo
+        row.geoVersion = geo == nil ? nil : GeoRowTagging.version
     }
     if let row = existing {
         applyFields(row)

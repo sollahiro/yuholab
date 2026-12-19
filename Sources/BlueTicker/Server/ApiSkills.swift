@@ -331,6 +331,8 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 interest_bearing_debt に対応。旧 axis=goodwill は廃止（404）。旧 axis=product_service は廃止（404）。axis=fixed_assets も廃止（404）。
                 segment はセグメント情報の報告セグメント表（segment-v3）。行に segment_key・prefix・
                 segment_basis（business / geographic）が付きます。
+                axis=geography と、segment_basis=geographic の行には、地理タグ geo（kind / keys / parent / base / except /
+                reason）が付くことがあります。ラベルは開示どおりで、geo は地図や年度間の比較のための裏側の情報です。無い行はキーごと省きます。
                 行のセルは開示があるキーだけ出します: external_sales / profit / prior_year_external_sales。
                 prior_year_external_sales は、この書類の前期列にある、この書類の区分での前期の外部売上です
                 （再編後の区分で読むので、前期の書類が出した値とは違うことがあります）。前期列を読めた書類の行だけに付きます。

@@ -29,6 +29,7 @@ private func withMigratedApp(_ body: (Application) async throws -> Void) async t
         app.migrations.add(CreateCompanySegmentBreakdowns())
         app.migrations.add(RenameCompanySegmentBreakdownsToCompanyBreakdowns())
         app.migrations.add(AddNotApplicableReasonToCompanyBreakdowns())
+        app.migrations.add(AddGeoTagsToCompanyBreakdowns())
         app.migrations.add(CreateCompanyFinancials())
         app.migrations.add(CreateCompanyHalfFinancials())
         app.migrations.add(AddHighWaterToCompanyFinancials())

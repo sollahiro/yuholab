@@ -94,7 +94,7 @@ package func loadStoredBreakdown(
         "axis": row.axis,
         "currency": currency,
         "unit": unit.rawValue,
-        "breakdown": row.payload.jsonObject(),
+        "breakdown": breakdownJSONObject(row),
     ]
     // LLM 経由の行のみ（xbrl_facts 経由は llmAudit が無い）。denominator_tag が
     // "income_statement.sales" 以外（例: "llm_table_subtotal"）のとき、実際の指標名を
@@ -103,4 +103,19 @@ package func loadStoredBreakdown(
         result["llm_audit"] = llmAudit.jsonObject()
     }
     return .found(result)
+}
+
+/// 応答用の内訳 JSON。行の地理タグ（`geo_tags`）があれば、対象の行に `geo` を足す（互換追加）。
+/// 結果が無い行・`label_raw` が一致しない行にはキーを出さない。
+private func breakdownJSONObject(_ row: CompanyBreakdown) -> [String: Any] {
+    var object = row.payload.jsonObject()
+    guard let tags = row.geoTags, !tags.isEmpty,
+        var rowObjects = object["rows"] as? [[String: Any]],
+        rowObjects.count == row.payload.rows.count
+    else { return object }
+    let geo = GeoRowTagging.geoObjects(
+        rowCount: rowObjects.count, rows: row.payload.rows, tags: tags)
+    for (index, value) in geo { rowObjects[index]["geo"] = value }
+    object["rows"] = rowObjects
+    return object
 }

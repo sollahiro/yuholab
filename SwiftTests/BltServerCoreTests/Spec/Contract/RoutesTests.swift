@@ -48,6 +48,7 @@ private func withApp(
             app.migrations.add(CreateCompanySegmentBreakdowns())
             app.migrations.add(RenameCompanySegmentBreakdownsToCompanyBreakdowns())
             app.migrations.add(AddNotApplicableReasonToCompanyBreakdowns())
+            app.migrations.add(AddGeoTagsToCompanyBreakdowns())
             app.migrations.add(CreateCompanySegmentTransitions())
             app.migrations.add(CreateCompanyIcons())
             app.migrations.add(CreateCompanyOverviews())
