@@ -13,10 +13,10 @@
 ### 列
 | 列 | 型 | 内容 |
 |---|---|---|
-| `geo_tags` | JSONB（NULL 可） | 行ごとの結果の配列（下記）。対象外の軸・行が無い書類は NULL |
+| `geo_tags` | JSONB（NULL 可） | `{"tags": [行ごとの結果（下記）]}`。配列そのものは Fluent が `jsonb[]` として書いて失敗するので、オブジェクトで包む。対象外の軸・行が無い書類は NULL |
 | `geo_version` | string（NULL 可） | `master_version` と `parser_version` を合わせた版（例 `m3.p2`） |
 
-`geo_tags[]` の要素（`payload.rows` の添字 `row_index` で対応）:
+`geo_tags.tags[]` の要素（`payload.rows` の添字 `row_index` で対応）:
 ```json
 { "row_index": 0, "label_raw": "米国",
   "kind": "KEYS", "keys": ["US"], "parent": "R:NORTH_AMERICA" }

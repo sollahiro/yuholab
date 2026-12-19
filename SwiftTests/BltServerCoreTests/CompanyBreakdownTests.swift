@@ -248,6 +248,43 @@ private func fakeSnapshot(
         }
     }
 
+    /// SQLite では `[GeoRowTag]` の直載せでも通るが、Postgres では `jsonb[]` として書かれて失敗する。
+    /// 実 Postgres で往復を確かめる。`BLT_TEST_POSTGRES_URL`（使い捨てのローカル DB）が無いときは実行しない。
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["BLT_TEST_POSTGRES_URL"] != nil))
+    func geoTagsRoundTripOnPostgresAsJsonbValue() async throws {
+        let url = try #require(ProcessInfo.processInfo.environment["BLT_TEST_POSTGRES_URL"])
+        let app = try await Application.make(.testing)
+        do {
+            app.databases.use(try bltPostgresConfiguration(urlString: url), as: .psql)
+            app.migrations.add(CreateCompanySegmentBreakdowns())
+            app.migrations.add(RenameCompanySegmentBreakdownsToCompanyBreakdowns())
+            app.migrations.add(AddNotApplicableReasonToCompanyBreakdowns())
+            app.migrations.add(AddGeoTagsToCompanyBreakdowns())
+            try await app.autoMigrate()
+            let docID = "PGTEST\(UUID().uuidString.prefix(8))"
+            let row = CompanyBreakdown(docID: docID, axis: "geography")
+            row.code = "1111"; row.submitDateTime = "2026-03-25 00:00"
+            row.payload = fakeSnapshot(axis: "geography"); row.needsReview = false
+            row.source = breakdownSourceSegmentInfoLLM; row.contentHash = "h"
+            row.cacheVersion = geographyBreakdownCacheVersion
+            row.geoTags = [GeoRowTag(rowIndex: 0, labelRaw: "日本", kind: "KEYS", keys: ["JP"])]
+            row.geoVersion = GeoRowTagging.version
+            try await row.create(on: app.db)
+            let found = try #require(try await CompanyBreakdown.find("\(docID)#geography", on: app.db))
+            #expect(found.geoTags?.first?.keys == ["JP"])
+            // 定期処理（埋め戻し）と同じ更新経路。
+            found.geoTags = [GeoRowTag(rowIndex: 0, labelRaw: "日本", kind: "KEYS", keys: ["JP", "XX"])]
+            try await found.update(on: app.db)
+            let again = try #require(try await CompanyBreakdown.find("\(docID)#geography", on: app.db))
+            #expect(again.geoTags?.first?.keys == ["JP", "XX"])
+            try await found.delete(on: app.db)
+        } catch {
+            try? await app.asyncShutdown()
+            throw error
+        }
+        try await app.asyncShutdown()
+    }
+
     @Test func storeBreakdownWritesGeoTagsForGeographyAndClearsThemWhenNotTaggable() async throws {
         try await withMigratedApp { app in
             var snap = fakeSnapshot(axis: "geography")
