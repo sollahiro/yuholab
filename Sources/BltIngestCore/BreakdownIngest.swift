@@ -258,6 +258,16 @@ func runBreakdownIngest(
         }
     }
 
+    // 行ごとの地理タグの埋め戻し（geo_version が NULL か現行と違う行だけ。内訳の再抽出はしない）。
+    do {
+        let tagged = try await backfillGeoTags(
+            db: db, axis: axis, docIDs: classifyDocIDs, logger: logger)
+        if tagged > 0 { logger?.notice("内訳取り込み(\(axis)) 地理タグ埋め戻し: \(tagged) 行") }
+    } catch {
+        // 埋め戻しの失敗で内訳の取り込み結果を落とさない（次回の定期処理で続きを行う）。
+        logger?.warning("内訳取り込み(\(axis)) 地理タグ埋め戻し失敗: \(error)")
+    }
+
     return BreakdownIngestSummary(
         attempted: attempted, stored: stored, notApplicable: notApplicable,
         notApplicableGeographyOnly: notApplicableGeographyOnly,
@@ -307,7 +317,8 @@ func storeBreakdown(
         // 行ごとの地理タグ。内訳を保存するときに一緒に作り直す（古いタグを残さない）。
         let geo = GeoRowTagging.tags(for: payload)
         row.geoTags = geo
-        row.geoVersion = geo == nil ? nil : GeoRowTagging.version
+        // 対象外の軸・行なしでも版を付ける（NULL は「未計算」。埋め戻しが毎回拾い直さないため）。
+        row.geoVersion = GeoRowTagging.version
     }
     if let row = existing {
         applyFields(row)
@@ -406,3 +417,41 @@ private func jevRetryableBreakdownIDs(
     })
 }
 
+
+/// `geo_version` が NULL か現行（`GeoRowTagging.version`）と違う行へ、`geo_tags` / `geo_version` だけを書く。
+/// 内訳の `payload` は読むだけで、再抽出も書き換えもしない（`cache_version` に触れない）。冪等。
+/// 対象外の軸・行なしの書類にも版を付ける（NULL は「未計算」）。戻り値は更新した行数。
+func backfillGeoTags(
+    db: Database, axis: String, docIDs: Set<String>, batchSize: Int = 200, logger: Logger? = nil
+) async throws -> Int {
+    guard axis == breakdownAxisGeography || axis == breakdownAxisSegment, !docIDs.isEmpty else {
+        return 0
+    }
+    let current = GeoRowTagging.version
+    var updated = 0
+    while true {
+        let batch = try await withDbRetry(logger: logger, context: "内訳 地理タグ埋め戻し(\(axis)) 取得") {
+            try await CompanyBreakdown.query(on: db)
+                .filter(\.$axis == axis)
+                .filter(\.$docID ~~ docIDs)
+                .group(.or) { group in
+                    group.filter(\.$geoVersion == nil)
+                    group.filter(\.$geoVersion != current)
+                }
+                .limit(batchSize)
+                .all()
+        }
+        if batch.isEmpty { break }
+        for row in batch {
+            let tags = GeoRowTagging.tags(for: row.payload)
+            row.geoTags = tags
+            row.geoVersion = current
+            try await withDbRetry(logger: logger, context: "内訳 地理タグ埋め戻し(\(axis)) 更新") {
+                try await row.update(on: db)
+            }
+            updated += 1
+        }
+        if batch.count < batchSize { break }
+    }
+    return updated
+}
