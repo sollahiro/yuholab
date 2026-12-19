@@ -3,7 +3,7 @@
 // existing candidate (row / column / sentence / table) or CLASSIFIES an existing
 // row / sentence. It never generates a value and never derives one as
 // "disclosed total minus extracted sum".
-// Shared: candidate presentation, OpenRouter Decisions (`typesafe/jev-1.13`),
+// Shared: candidate presentation, OpenRouter Decisions (`typesafe/jev-1.16`),
 // N-sample consensus (`JevChoiceAggregate`), fail-closed result, audit calls,
 // transport-failure retry.
 // Per-axis policy (hard-coded, passed in): prompt text, candidate builder,
