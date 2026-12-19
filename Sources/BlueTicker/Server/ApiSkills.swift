@@ -331,7 +331,9 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 interest_bearing_debt に対応。旧 axis=goodwill は廃止（404）。旧 axis=product_service は廃止（404）。axis=fixed_assets も廃止（404）。
                 segment はセグメント情報の報告セグメント表（segment-v3）。行に segment_key・prefix・
                 segment_basis（business / geographic）が付きます。
-                行のセルは開示があるキーだけ出します: external_sales / profit。
+                行のセルは開示があるキーだけ出します: external_sales / profit / prior_year_external_sales。
+                prior_year_external_sales は、この書類の前期列にある、この書類の区分での前期の外部売上です
+                （再編後の区分で読むので、前期の書類が出した値とは違うことがあります）。前期列を読めた書類の行だけに付きます。
                 セグメント別の設備投資・固定資産増加額、セグメント資産、持分法投資残高は持ちません。
                 各セルは {value, basis, source, decimals?}。value は XBRL の tagged 円そのもので丸めません。
                 行の amount / profit / flow は出しません。旧 axis=capex と flow / flow_metric は廃止（404）。
