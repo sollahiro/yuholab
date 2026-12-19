@@ -120,6 +120,33 @@ private func send(
         }
     }
 
+    // MARK: - geo/regions（地図用の展開表）
+
+    @Test func geoRegionsReturnsExpansionWithEtagAndNotModified() async throws {
+        try await withApp { app in
+            let (status, json) = try await send(app, "/v1/geo/regions")
+            #expect(status == .ok)
+            let version = json?["version"] as? String
+            #expect(version == GeoTags.seedFingerprint)
+            let regions = json?["regions"] as? [String: [String]]
+            #expect(regions?["R:ASIA"]?.contains("JP") == true)
+            #expect(regions?["R:ASIA"]?.contains("US") == false)
+            #expect(regions?["DOMESTIC"] == nil && regions?["OTHERS"] == nil)
+            let countries = json?["countries"] as? [String]
+            #expect(countries?.contains("US") == true)
+            #expect(countries == countries?.sorted())
+
+            let request = Request(
+                application: app, method: .GET, url: URI(string: "/v1/geo/regions"),
+                headersNoUpdate: ["If-None-Match": "\"\(version ?? "")\""],
+                collectedBody: nil, remoteAddress: nil, logger: app.logger,
+                on: app.eventLoopGroup.next())
+            let response = try await app.responder.respond(to: request).get()
+            #expect(response.status == .notModified)
+            #expect(response.headers.first(name: .eTag) == "\"\(version ?? "")\"")
+        }
+    }
+
     // MARK: - エラー封筒
 
     @Test func unknownPathReturnsContractErrorEnvelope() async throws {

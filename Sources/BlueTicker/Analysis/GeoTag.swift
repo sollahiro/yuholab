@@ -94,6 +94,22 @@ public enum GeoTags {
         return expand(key, stack: [])
     }
 
+    /// 地図用の展開表。地域（`R:`）・グループ（`G:`）のキーごとに、含まれる国（ISO alpha-2）を昇順で並べる。
+    /// 国が空になるキーと疑似キー（DOMESTIC / OVERSEAS / OTHERS）は含めない。
+    public static func regionExpansion() -> [String: [String]] {
+        var table: [String: [String]] = [:]
+        for (key, type) in seed.entityTypes where type == "REGION" || type == "GROUP" {
+            let countries = expand(key, stack: [])
+            if !countries.isEmpty { table[key] = countries.sorted() }
+        }
+        return table
+    }
+
+    /// 辞書にある国（ISO alpha-2）の一覧（昇順）。
+    public static func allCountryKeys() -> [String] {
+        seed.entityTypes.filter { $0.value == "COUNTRY" }.map(\.key).sorted()
+    }
+
     private static func expand(_ key: String, stack: Set<String>) -> Set<String> {
         if seed.entityTypes[key] == "COUNTRY" { return [key] }
         guard !stack.contains(key) else { return [] }

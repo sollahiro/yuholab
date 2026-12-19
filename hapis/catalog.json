@@ -327,6 +327,15 @@
           "schema": { "type": "string" }
         }
       ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/geo/regions",
+      "operation_id": "get-geo-regions",
+      "visibility": "private",
+      "summary": "Region-to-country expansion for the world map",
+      "description": "iOS only. Static table that expands region and group keys (R:ASIA, G:ASEAN, ...) in the row geo tags into ISO alpha-2 country codes, plus the list of known countries. version is the dictionary fingerprint, the same as the part of geo_version after the first dot. Supports ETag / If-None-Match.",
+      "parameters": []
     }
   ]
 }
