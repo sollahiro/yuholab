@@ -75,7 +75,7 @@ public struct GeoRowTag: Codable, Sendable, Equatable {
 
 public enum GeoRowTagging {
     /// 解釈ロジックの版。規則を変えたら上げる。
-    public static let parserVersion = "p1"
+    public static let parserVersion = "p2"
 
     /// 保存する版。解釈ロジックの版と、辞書・マスタの内容（seed）から決まる。辞書を更新すると変わり、
     /// 次の定期処理で再計算される。
@@ -97,17 +97,27 @@ public enum GeoRowTagging {
     public static func tags(for payload: BreakdownSnapshotPayload) -> [GeoRowTag]? {
         guard isTaggable(payload) else { return nil }
         let onlyGeographic = payload.axis == breakdownAxisSegment
+        let targets = payload.rows.enumerated().filter { _, row in
+            row.rowKind == "segment" && (!onlyGeographic || row.segmentBasis == "geographic")
+        }
+        // 1 回目は文脈なしで解き、各行のキーを集める。2 回目は他の行のキーを文脈にして解く
+        // （「アジア・中国他」は、中国が別の行にあればアジアから中国を除いた範囲）。
+        let firstPass = targets.map { index, row in (index, row, GeoTags.resolve(row.category ?? row.labelRaw)) }
         var out: [GeoRowTag] = []
-        for (index, row) in payload.rows.enumerated() {
-            guard row.rowKind == "segment" else { continue }
-            if onlyGeographic, row.segmentBasis != "geographic" { continue }
-            out.append(tag(for: row, index: index))
+        for (position, entry) in firstPass.enumerated() {
+            let (index, row, _) = entry
+            var siblings: Set<String> = []
+            for (other, item) in firstPass.enumerated() where other != position {
+                if item.2.kind == .keys { siblings.formUnion(item.2.keys) }
+            }
+            let contextual = GeoTags.resolve(row.category ?? row.labelRaw, siblings: siblings)
+            out.append(tag(for: row, index: index, resolution: contextual))
         }
         return out.isEmpty ? nil : out
     }
 
-    private static func tag(for row: BreakdownRowPayload, index: Int) -> GeoRowTag {
-        var resolution = GeoTags.resolve(row.category ?? row.labelRaw)
+    private static func tag(for row: BreakdownRowPayload, index: Int, resolution initial: GeoResolution) -> GeoRowTag {
+        var resolution = initial
         // 入れ子（親見出し＋子）は、子を解いて親見出しを文脈（parent）にする。
         if row.category != nil, let group = row.categoryGroup, resolution.kind == .keys,
             resolution.parent == nil

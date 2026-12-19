@@ -79,7 +79,50 @@ import Testing
         let text = String(decoding: data, as: UTF8.self)
         #expect(!text.contains("except") && !text.contains("base") && !text.contains("reason"))
         #expect(try JSONDecoder().decode(GeoRowTag.self, from: data) == tag)
-        #expect(GeoRowTagging.version == "p1." + GeoTags.seedFingerprint)
+        #expect(GeoRowTagging.version == GeoRowTagging.parserVersion + "." + GeoTags.seedFingerprint)
         #expect(GeoTags.seedFingerprint.count == 8)
+    }
+
+    // MARK: - 包含関係の並記・「他」・極東（2026-12 決定）
+
+    @Test func containedItemsInAListAreDroppedAndOnlyTheParentRemains() throws {
+        let tags = try #require(GeoRowTagging.tags(for: payload(breakdownAxisGeography, [
+            row("中国・アジア"), row("中国・東アジア"), row("中国・アジア・大洋州"),
+        ])))
+        #expect(tags[0].kind == "KEYS" && tags[0].keys == ["R:ASIA"])
+        #expect(tags[1].keys == ["R:EAST_ASIA"])
+        // アジア・大洋州の並記は、アジアとオセアニアの 2 キーのまま（中国だけが落ちる）。
+        #expect(Set(tags[2].keys) == ["R:ASIA", "R:OCEANIA"])
+    }
+
+    @Test func parentWithOthersDependsOnWhetherTheChildIsListedSeparately() throws {
+        // 中国の行が別にある → アジアから中国を除く。
+        let withChina = try #require(GeoRowTagging.tags(for: payload(breakdownAxisGeography, [
+            row("日本"), row("中国"), row("アジア・中国他"),
+        ])))
+        #expect(withChina[2].kind == "DIFFERENCE")
+        #expect(withChina[2].base == ["R:ASIA"] && withChina[2].except == ["CN"])
+        // 中国の行が無い → アジア（中国を含む）。
+        let without = try #require(GeoRowTagging.tags(for: payload(breakdownAxisGeography, [
+            row("日本"), row("アジア・中国他"),
+        ])))
+        #expect(without[1].kind == "KEYS" && without[1].keys == ["R:ASIA"])
+        // 同じ並記は「中国・アジア」でも同じ（中国が別にあれば除く）。
+        let plain = try #require(GeoRowTagging.tags(for: payload(breakdownAxisGeography, [
+            row("中国"), row("中国・アジア"),
+        ])))
+        #expect(plain[1].kind == "DIFFERENCE" && plain[1].except == ["CN"])
+    }
+
+    @Test func farEastIsEastAsiaAndStillResolvesInsideAList() throws {
+        #expect(GeoTags.resolve("極東").keys == ["R:EAST_ASIA"])
+        let r = GeoTags.resolve("東南アジア・極東")
+        #expect(r.kind == .keys && Set(r.keys) == ["R:SOUTHEAST_ASIA", "R:EAST_ASIA"])
+    }
+
+    @Test func listWithoutContainmentKeepsAllItemsAndOthersIsAdded() {
+        #expect(Set(GeoTags.resolve("中国・韓国").keys) == ["CN", "KR"])
+        let r = GeoTags.resolve("中国・韓国他")
+        #expect(r.kind == .keys && Set(r.keys) == ["CN", "KR", "OTHERS"])
     }
 }

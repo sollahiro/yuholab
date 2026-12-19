@@ -126,7 +126,7 @@
  {"key": "ET", "type": "COUNTRY", "name": "エチオピア", "names": [], "status": "ACTIVE"},
  {"key": "TZ", "type": "COUNTRY", "name": "タンザニア", "names": [], "status": "ACTIVE"},
  {"key": "R:WORLD", "type": "REGION", "name": "世界", "names": ["世界", "全世界"], "status": "ACTIVE"},
- {"key": "R:EAST_ASIA", "type": "REGION", "name": "東アジア", "names": ["東アジア", "北東アジア", "北東アジア地域"], "status": "ACTIVE"},
+ {"key": "R:EAST_ASIA", "type": "REGION", "name": "東アジア", "names": ["東アジア", "北東アジア", "北東アジア地域", "極東"], "status": "ACTIVE"},
  {"key": "R:SOUTHEAST_ASIA", "type": "REGION", "name": "東南アジア", "names": ["東南アジア", "東南アジア地域"], "status": "ACTIVE"},
  {"key": "R:SOUTH_ASIA", "type": "REGION", "name": "南アジア", "names": ["南アジア"], "status": "ACTIVE"},
  {"key": "R:CENTRAL_ASIA", "type": "REGION", "name": "中央アジア", "names": ["中央アジア"], "status": "ACTIVE"},
