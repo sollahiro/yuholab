@@ -111,7 +111,7 @@ actor ChatCompletionClient: ChatCompleting {
             endpoint.provider == .openai
             ? max(endpoint.timeoutSeconds, 180)
             : endpoint.timeoutSeconds
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw ChatCompletionError.invalidResponse }
