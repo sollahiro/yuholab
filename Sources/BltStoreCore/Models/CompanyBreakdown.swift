@@ -74,8 +74,16 @@ package final class CompanyBreakdown: Model, @unchecked Sendable {
 
     /// 行ごとの地理タグ（`GeoRowTagging`。docs/decisions/geo-tag-storage.md）。対象外の軸・書類は NULL。
     /// payload には入れない（`cache_version` を上げずに再計算できるように別列にする）。
+    ///
+    /// 列は JSONB。`[GeoRowTag]` を `@OptionalField` に直接載せると Fluent が Postgres の配列（`jsonb[]`）
+    /// として書いて失敗する（SQLite では通るので気づきにくい）。`GeoRowTagList` のオブジェクトで包んで書く。
     @OptionalField(key: "geo_tags")
-    package var geoTags: [GeoRowTag]?
+    package var geoTagList: GeoRowTagList?
+
+    package var geoTags: [GeoRowTag]? {
+        get { geoTagList?.tags }
+        set { geoTagList = newValue.map(GeoRowTagList.init(tags:)) }
+    }
 
     /// `geo_tags` を作ったときの版（`GeoRowTagging.version`）。NULL は未計算。
     @OptionalField(key: "geo_version")
@@ -101,4 +109,13 @@ package final class CompanyBreakdown: Model, @unchecked Sendable {
     package static func compositeID(docID: String, axis: String) -> String {
         "\(docID)#\(axis)"
     }
+}
+
+/// `geo_tags` 列の値。JSON 上は `{"tags": [GeoRowTag, ...]}`。
+/// 配列をそのまま（または単一値コンテナで）渡すと、Fluent は Postgres の配列（`jsonb[]`）として書くので、
+/// キー付きのオブジェクトで包んで JSONB の 1 つの値として書く。
+package struct GeoRowTagList: Codable, Sendable, Equatable {
+    package var tags: [GeoRowTag]
+
+    package init(tags: [GeoRowTag]) { self.tags = tags }
 }
