@@ -207,6 +207,8 @@ struct BreakdownResponse: Codable {
         /// `segment` 軸のセル。
         var externalSales: Cell?
         var profit: Cell?
+        /// この書類の前期列にある、この書類の区分での前期の外部売上。前期列を読めた行だけに付く（古い行には無い）。
+        var priorYearExternalSales: Cell?
 
         enum CodingKeys: String, CodingKey {
             case label
@@ -216,6 +218,7 @@ struct BreakdownResponse: Codable {
             case amount
             case externalSales = "external_sales"
             case profit
+            case priorYearExternalSales = "prior_year_external_sales"
         }
     }
 
