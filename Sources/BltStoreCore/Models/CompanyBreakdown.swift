@@ -72,6 +72,15 @@ package final class CompanyBreakdown: Model, @unchecked Sendable {
     @OptionalField(key: "not_applicable_reason")
     package var notApplicableReason: String?
 
+    /// 行ごとの地理タグ（`GeoRowTagging`。docs/decisions/geo-tag-storage.md）。対象外の軸・書類は NULL。
+    /// payload には入れない（`cache_version` を上げずに再計算できるように別列にする）。
+    @OptionalField(key: "geo_tags")
+    package var geoTags: [GeoRowTag]?
+
+    /// `geo_tags` を作ったときの版（`GeoRowTagging.version`）。NULL は未計算。
+    @OptionalField(key: "geo_version")
+    package var geoVersion: String?
+
     /// 最終更新時刻（正規化・upsert したタイミング）。
     @Timestamp(key: "updated_at", on: .update)
     package var updatedAt: Date?

@@ -50,10 +50,16 @@ public enum GeoTags {
 
     /// ラベルを解釈する。脚注・空白を除いて正規化してから、辞書→マスタ→構造規則の順に当てる。
     public static func resolve(_ label: String) -> GeoResolution {
+        resolve(label, siblings: nil)
+    }
+
+    /// 同じ書類の他の行のキー（`siblings`）を文脈にして解釈する。包含関係にある並記（「中国・アジア」「アジア・中国他」）は、
+    /// 含まれる側（子）が他の行に別立てであれば「親から子を除いた範囲」、なければ親だけにする。
+    public static func resolve(_ label: String, siblings: Set<String>?) -> GeoResolution {
         let text = normalize(label)
         guard !text.isEmpty else { return .unresolved("空のラベル") }
         if let hit = seed.aliases[text] { return hit }
-        return structural(text, depth: 0)
+        return structural(text, depth: 0, siblings: siblings)
     }
 
     /// NFKC・空白除去・脚注（「（注）2」「※1」）除去。辞書のキーと同じ形にする。
@@ -64,6 +70,19 @@ public enum GeoTags {
         }
         return text.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "\u{3000}", with: "")
     }
+
+    // MARK: - 版
+
+    /// 埋め込み seed（マスタ＋別名辞書）の内容から決まる 8 桁の指紋（FNV-1a）。辞書を更新すると変わり、
+    /// 保存済みの結果（`geo_version`）が古いと判定される。
+    public static let seedFingerprint: String = {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in Array(GeoTagSeed.masterJSON.utf8) + Array(GeoTagSeed.aliasesJSON.utf8) {
+            hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
+        }
+        let hex = String(hash, radix: 16)
+        return String(repeating: "0", count: max(0, 16 - hex.count)) + hex.prefix(8)
+    }()
 
     // MARK: - マスタ
 
@@ -89,7 +108,7 @@ public enum GeoTags {
     private static let includeWords = ["を含む", "含む", "含め"]
     private static let separators = ["・", "、", ",", "/", "及び", "および", "と"]
 
-    private static func structural(_ text: String, depth: Int) -> GeoResolution {
+    private static func structural(_ text: String, depth: Int, siblings: Set<String>? = nil) -> GeoResolution {
         guard depth < 4 else { return .unresolved("入れ子が深い") }
         if let key = seed.nameToKey[text] { return keyResolution(key) }
 
@@ -114,7 +133,7 @@ public enum GeoTags {
                 if let parent = seed.nameToKey[inner] { return GeoResolution(kind: .others, parent: parent) }
                 return .unresolved("残余の親を解けない")
             }
-            let child = structural(head, depth: depth + 1)
+            let child = structural(head, depth: depth + 1, siblings: siblings)
             if child.kind == .keys, let parent = seed.nameToKey[inner] {
                 return .keys(child.keys, parent: child.keys == [parent] ? nil : parent)
             }
@@ -136,7 +155,7 @@ public enum GeoTags {
         }
 
         // 並記: 「中国・韓国」。すべての要素が解けるときだけ。
-        if let keys = keyList(text), keys.count > 1 { return .keys(unique(keys)) }
+        if let keys = keyList(text), keys.count > 1 { return collapsed(unique(keys), siblings: siblings) }
 
         // 「その他X」「Xその他」
         if text.hasPrefix("その他") {
@@ -152,7 +171,37 @@ public enum GeoTags {
         if text.hasSuffix("他"), text.count > 1, let head = seed.nameToKey[String(text.dropLast())] {
             return .keys([head, others])
         }
+        // 「アジア・中国他」: 並記（2 要素以上）に「他」が付く。包含関係があれば親（と文脈で除く子）、なければ成分 + その他。
+        for suffix in ["その他", "他"] where text.hasSuffix(suffix) && text.count > suffix.count {
+            let head = String(text.dropLast(suffix.count))
+            if let keys = keyList(head), keys.count > 1 {
+                let result = collapsed(unique(keys), siblings: siblings)
+                if result.kind == .keys, result.keys == unique(keys) { return .keys(unique(keys) + [others]) }
+                return result
+            }
+        }
         return .unresolved("辞書にない表記")
+    }
+
+    /// 並記のうち、他の要素の国集合に含まれる要素（子）を落とす。残りが親ひとつで、落とした子が同じ書類の他の行に
+    /// 別立てであるとき（`siblings`）は、親から子を除いた範囲（DIFFERENCE）にする。包含関係がなければそのまま。
+    private static func collapsed(_ keys: [String], siblings: Set<String>?) -> GeoResolution {
+        let sets = keys.map { countries(of: $0) }
+        var kept: [String] = []
+        var removed: [String] = []
+        for index in keys.indices {
+            let own = sets[index]
+            let contained = !own.isEmpty && keys.indices.contains { other in
+                other != index && sets[other].isSuperset(of: own) && (sets[other] != own || other < index)
+            }
+            if contained { removed.append(keys[index]) } else { kept.append(keys[index]) }
+        }
+        if removed.isEmpty { return .keys(keys) }
+        if let siblings, kept.count == 1 {
+            let separate = removed.filter { siblings.contains($0) }
+            if !separate.isEmpty { return GeoResolution(kind: .difference, base: kept, except: separate) }
+        }
+        return .keys(kept)
     }
 
     private static func keyResolution(_ key: String) -> GeoResolution {

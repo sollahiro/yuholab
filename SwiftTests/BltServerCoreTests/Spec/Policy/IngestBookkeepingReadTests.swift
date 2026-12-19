@@ -21,6 +21,7 @@ private func withMigratedApp(_ body: (Application) async throws -> Void) async t
         app.migrations.add(CreateCompanySegmentBreakdowns())
         app.migrations.add(RenameCompanySegmentBreakdownsToCompanyBreakdowns())
         app.migrations.add(AddNotApplicableReasonToCompanyBreakdowns())
+        app.migrations.add(AddGeoTagsToCompanyBreakdowns())
         try await app.autoMigrate()
         try await body(app)
     } catch {

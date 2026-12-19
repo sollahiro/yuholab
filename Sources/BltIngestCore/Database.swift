@@ -74,6 +74,8 @@ package func registerBltMigrations(_ migrations: Migrations) {
     migrations.add(RenameCompanySegmentBreakdownsToCompanyBreakdowns())
     // product_service 軸が解決できなかった理由（E/F/unknown）の永続化列（issue #132）。
     migrations.add(AddNotApplicableReasonToCompanyBreakdowns())
+    // 行ごとの地理タグ（geo_tags / geo_version。docs/decisions/geo-tag-storage.md）。
+    migrations.add(AddGeoTagsToCompanyBreakdowns())
     // Statement 取り込み: BS/PL/CF/SS 完全正規化（company_statements、書類単位 JSONB）。対象は上場全体。
     migrations.add(CreateCompanyStatements())
     // 財務諸表注記取り込み: company_statement_notes（書類×note_type単位 JSONB）。対象は上場全体。

@@ -21,6 +21,7 @@ private func withMigratedApp(_ body: (Application) async throws -> Void) async t
         app.migrations.add(CreateCompanySegmentBreakdowns())
         app.migrations.add(RenameCompanySegmentBreakdownsToCompanyBreakdowns())
         app.migrations.add(AddNotApplicableReasonToCompanyBreakdowns())
+        app.migrations.add(AddGeoTagsToCompanyBreakdowns())
         try await app.autoMigrate()
         try await body(app)
     } catch {
@@ -224,6 +225,91 @@ private func fakeSnapshot(
                 .filter(\.$needsReview == true)
                 .all()
             #expect(needingReview.map(\.docID) == ["S2"])
+        }
+    }
+
+    @Test func geoTagsColumnsRoundTripAndAreNullByDefault() async throws {
+        try await withMigratedApp { app in
+            let plain = CompanyBreakdown(docID: "D1", axis: "geography")
+            plain.code = "1111"; plain.submitDateTime = "2026-03-25 00:00"
+            plain.payload = fakeSnapshot(axis: "geography"); plain.needsReview = false
+            plain.source = breakdownSourceSegmentInfoLLM; plain.contentHash = "h"
+            plain.cacheVersion = geographyBreakdownCacheVersion
+            try await plain.create(on: app.db)
+            let found = try #require(try await CompanyBreakdown.find("D1#geography", on: app.db))
+            #expect(found.geoTags == nil && found.geoVersion == nil)  // 既存行は未計算（NULL）
+
+            found.geoTags = [GeoRowTag(rowIndex: 0, labelRaw: "日本", kind: "KEYS", keys: ["JP"])]
+            found.geoVersion = GeoRowTagging.version
+            try await found.update(on: app.db)
+            let again = try #require(try await CompanyBreakdown.find("D1#geography", on: app.db))
+            #expect(again.geoTags?.first?.keys == ["JP"])
+            #expect(again.geoVersion == GeoRowTagging.version)
+        }
+    }
+
+    @Test func storeBreakdownWritesGeoTagsForGeographyAndClearsThemWhenNotTaggable() async throws {
+        try await withMigratedApp { app in
+            var snap = fakeSnapshot(axis: "geography")
+            snap.rows = [
+                BreakdownRowPayload(labelRaw: "日本", label: "日本", amount: 60, profit: nil, rowKind: "segment"),
+                BreakdownRowPayload(labelRaw: "米国", label: "米国", amount: 40, profit: nil, rowKind: "segment"),
+            ]
+            try await storeBreakdown(
+                existing: nil, docID: "D2", axis: "geography", code: "2222",
+                submitDateTime: "2026-03-25 00:00", payload: snap, source: breakdownSourceSegmentInfoLLM,
+                contentHash: "h1", cacheVersion: geographyBreakdownCacheVersion, llmAudit: nil, db: app.db)
+            let stored = try #require(try await CompanyBreakdown.find("D2#geography", on: app.db))
+            #expect(stored.geoTags?.map(\.keys) == [["JP"], ["US"]])
+            #expect(stored.geoVersion == GeoRowTagging.version)
+
+            // 内訳を保存し直すと、タグも作り直す（対象外の軸なら NULL に戻る）。
+            var other = fakeSnapshot(axis: breakdownAxisProductService)
+            other.rows = snap.rows
+            try await storeBreakdown(
+                existing: stored, docID: "D2", axis: "geography", code: "2222",
+                submitDateTime: "2026-03-25 00:00", payload: other, source: breakdownSourceSegmentInfoLLM,
+                contentHash: "h2", cacheVersion: geographyBreakdownCacheVersion, llmAudit: nil, db: app.db)
+            let after = try #require(try await CompanyBreakdown.find("D2#geography", on: app.db))
+            #expect(after.geoTags == nil)
+            #expect(after.geoVersion == GeoRowTagging.version)  // 計算済み（対象外）の印
+        }
+    }
+
+    @Test func backfillWritesOnlyGeoColumnsAndIsIdempotent() async throws {
+        try await withMigratedApp { app in
+            func make(_ doc: String, axis: String, rows: [BreakdownRowPayload]) async throws {
+                var snap = fakeSnapshot(axis: axis)
+                snap.rows = rows
+                let row = CompanyBreakdown(docID: doc, axis: axis)
+                row.code = "3333"; row.submitDateTime = "2026-03-25 00:00"
+                row.payload = snap; row.needsReview = false
+                row.source = breakdownSourceSegmentInfoLLM; row.contentHash = "keep"
+                row.cacheVersion = geographyBreakdownCacheVersion
+                try await row.create(on: app.db)
+            }
+            let r = { (l: String) in
+                BreakdownRowPayload(labelRaw: l, label: l, amount: 1, profit: nil, rowKind: "segment")
+            }
+            try await make("A1", axis: "geography", rows: [r("日本"), r("北米")])
+            try await make("A2", axis: "geography", rows: [r("米国")])
+            try await make("A3", axis: "employees", rows: [r("日本")])
+
+            let n = try await backfillGeoTags(db: app.db, axis: "geography", docIDs: ["A1", "A2", "A3"], batchSize: 1)
+            #expect(n == 2)
+            let a1 = try #require(try await CompanyBreakdown.find("A1#geography", on: app.db))
+            #expect(a1.geoTags?.map(\.keys) == [["JP"], ["R:NORTH_AMERICA"]])
+            #expect(a1.geoVersion == GeoRowTagging.version)
+            #expect(a1.contentHash == "keep" && a1.payload.rows.count == 2)  // 内訳は触らない
+            // 別の軸の行は対象外のまま。
+            let a3 = try #require(try await CompanyBreakdown.find("A3#employees", on: app.db))
+            #expect(a3.geoVersion == nil)
+            // 2 回目は何も更新しない。
+            #expect(try await backfillGeoTags(db: app.db, axis: "geography", docIDs: ["A1", "A2"]) == 0)
+            // 版が変わった行（辞書の更新）は再計算する。
+            a1.geoVersion = "p0.old"; a1.geoTags = nil
+            try await a1.update(on: app.db)
+            #expect(try await backfillGeoTags(db: app.db, axis: "geography", docIDs: ["A1", "A2"]) == 1)
         }
     }
 }

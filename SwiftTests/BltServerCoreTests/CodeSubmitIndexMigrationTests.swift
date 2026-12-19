@@ -24,6 +24,7 @@ private func withMigratedApp(
         app.migrations.add(CreateCompanySegmentBreakdowns())
         app.migrations.add(RenameCompanySegmentBreakdownsToCompanyBreakdowns())
         app.migrations.add(AddNotApplicableReasonToCompanyBreakdowns())
+        app.migrations.add(AddGeoTagsToCompanyBreakdowns())
         if includeIndexMigration {
             app.migrations.add(AddCodeSubmitDateTimeIndexes())
         }
