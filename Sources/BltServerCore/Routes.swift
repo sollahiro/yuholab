@@ -23,6 +23,7 @@ func registerRoutes(
     // 公開契約のエラー封筒（`{"error":"...","status":N}`）に置き換える。
     // 未知パスの 404・メソッド不一致の 405 もこの形式で返る。
     app.middleware = .init()
+    app.middleware.use(SecurityHeadersMiddleware())
     app.middleware.use(AccessLogMiddleware())
     app.middleware.use(BltErrorMiddleware())
     // DATABASE_URL 未設定（DB なし）のときは何もしない。
@@ -588,6 +589,18 @@ private struct AccessLogMiddleware: AsyncMiddleware {
                 "status": .stringConvertible(response.status.code),
                 "duration_ms": .stringConvertible(durationMs),
             ])
+        return response
+    }
+}
+
+// MARK: - セキュリティヘッダー
+
+/// JSON API なので影響は小さいが、コストゼロで MIME スニッフィングを止める。
+/// HSTS / CSP は TLS 終端・HTML 配信を担うエッジ（Cloudflare）側の責務のためここでは付けない。
+struct SecurityHeadersMiddleware: AsyncMiddleware {
+    func respond(to request: Request, chainingTo next: AsyncResponder) async throws -> Response {
+        let response = try await next.respond(to: request)
+        response.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
         return response
     }
 }
