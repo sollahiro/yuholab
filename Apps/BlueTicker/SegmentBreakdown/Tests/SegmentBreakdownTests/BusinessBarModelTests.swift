@@ -63,3 +63,20 @@ import Testing
         #expect(BusinessBar.build(rows: []) == nil)
     }
 }
+
+struct SegmentRowsColumnTests {
+    @Test func geographicSegmentsBecomeOneColumnOfExternalSales() throws {
+        let json = """
+            {"doc_id":"D1","breakdown":{"sales_basis":"bank","rows":[
+              {"label":"日本","row_kind":"segment","segment_key":"jp","segment_basis":"geographic","external_sales":{"value":700}},
+              {"label":"米国","row_kind":"segment","segment_basis":"geographic","external_sales":{"value":300}},
+              {"label":"欧州","row_kind":"segment","segment_basis":"geographic"}]}}
+            """
+        let response = try JSONDecoder().decode(BreakdownResponse.self, from: Data(json.utf8))
+        #expect(response.breakdown?.salesBasis == "bank")
+        let column = BreakdownBuilder.segmentRowsColumn(label: "FY2026", rows: response.breakdown?.rows ?? [])
+        #expect(column.label == "FY2026")
+        #expect(column.items.map(\.key) == ["jp", "米国"])
+        #expect(column.items.map(\.value) == [700, 300])
+    }
+}

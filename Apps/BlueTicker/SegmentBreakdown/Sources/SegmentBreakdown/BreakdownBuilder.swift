@@ -359,6 +359,15 @@ enum BreakdownBuilder {
         return BreakdownColumnInput(label: label, items: items, flows: connectedFlows(items))
     }
 
+    /// 報告セグメントが地域の会社の、最新年度 1 列。行の外部売上を地域別売上として積む。
+    static func segmentRowsColumn(label: String, rows: [BreakdownResponse.Row]) -> BreakdownColumnInput {
+        let items = rows.compactMap { row -> BreakdownItemInput? in
+            guard let value = row.externalSales?.value else { return nil }
+            return BreakdownItemInput(key: row.segmentKey ?? row.label, label: row.label, value: value, link: .none)
+        }
+        return BreakdownColumnInput(label: label, items: items)
+    }
+
     /// 前年とつないだ地域（同じ塊キー・同じ名前）に帯を引く。地域のつなぎは `link` が決めている。
     /// 前の列に相手の棒が無ければ、描画側が引かない。
     private static func connectedFlows(_ items: [BreakdownItemInput]) -> [BreakdownFlow] {

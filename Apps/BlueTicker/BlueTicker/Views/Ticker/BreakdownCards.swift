@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// 銘柄ページの「セグメント」「地域」カード。利益率の次に並べる。
-/// セグメントは `/waterfall/segment`（外部売上の年次推移）と `/breakdown?axis=segment`（各年の利益）、
-/// 地域は `/breakdown?axis=geography` を年ごとに取る。取れない会社は、単一セグメント・地域の開示省略（理由つき）
+/// 事業別は最新年度の `/breakdown?axis=segment` だけ（年次推移は取らない）、
+/// 地域は `/waterfall/geography`、取れなければ `/breakdown?axis=geography` を年ごとに取る。取れない会社は、単一セグメント・地域の開示省略（理由つき）
 /// ではその旨のカードを出し、未算出・地域がセグメントそのものの会社ではカードを出さない。
 struct BreakdownSections: View {
     /// 読み込み前・取得失敗は nil。読み込みは親が持つ（中身が空の View に付けた `.task` は動かないため）。
@@ -106,50 +106,46 @@ struct BreakdownModel {
     private static func loadCards(
         code: String, update: @MainActor (BreakdownModel) -> Void
     ) async -> String? {
-        // 利益（最新期）は積み上げの取得を待たずに始める。
+        // 事業別は最新年度の内訳（`breakdown?axis=segment`）だけで組む。年次推移（`waterfall/segment`）は取らない。
         async let detail = try? APIClient.shared.breakdown(code: code, axis: "segment")
-        // 地域の年次推移も同時に始める（セグメントの積み上げの完了を待たない）。
-        // 年次推移の API は地域名を正規化済み。取れなければ、年ごとの内訳から組む。
+        // 年度の見出しと、地域の年ごとの取得に使う決算期（最新が先頭）。
+        async let financials = try? APIClient.shared.financials(code: code)
+        // 地域の年次推移も同時に始める。年次推移の API は地域名を正規化済み。取れなければ、年ごとの内訳から組む。
         // 応答は直近の有報の地域別が省略・未取得かも伝える（その場合、古い年の地域カードは出さず、
         // `load` が理由のカードを出す）。
         async let regionResult = APIClient.shared.geographyWaterfallResult(code: code, years: years)
-        guard let waterfall = try? await APIClient.shared.segmentWaterfall(code: code, years: years) else {
-            // 内訳が「単一セグメントのため省略」と返る会社は、その旨のカードを出す。
-            _ = await detail
-            if await APIClient.shared.segmentNotFoundReason(code: code) == singleSegmentReason {
-                await loadSingleSegment(
-                    code: code,
-                    latestGeographyMissing: (await regionResult).missingReason,
-                    regionWaterfall: (await regionResult).response, update: update)
+        let detailResponse = await detail
+        let detailRows = detailResponse?.breakdown?.rows ?? []
+        let segmentRows = detailRows.filter { $0.rowKind == "segment" }
+        // 区分が 2 つ未満では構成が見えない。内訳が「単一セグメントのため省略」と返る会社は、その旨のカードを出す。
+        guard segmentRows.count >= 2 else {
+            if segmentRows.isEmpty,
+                await APIClient.shared.segmentNotFoundReason(code: code) != singleSegmentReason
+            {
+                return (await regionResult).missingReason
             }
-            return (await regionResult).missingReason
-        }
-        // 再編で統合された旧区分は、過去の年も 1 本にまとめる（流れを追う必要はない）。
-        let columns = BreakdownBuilder.collapsingReorgs(
-            BreakdownBuilder.segmentColumns(waterfall) { Format.fy($0.fyEnd) })
-        // 区分が 1 つだけでは構成も推移も見えない。
-        guard let latest = columns.last else { return (await regionResult).missingReason }
-        guard latest.items.count >= 2 else {
             await loadSingleSegment(
                 code: code,
                 latestGeographyMissing: (await regionResult).missingReason,
                 regionWaterfall: (await regionResult).response, update: update)
             return (await regionResult).missingReason
         }
-        let segment = SegmentCardModel(salesBasis: waterfall.years.first?.salesBasis)
+        let segment = SegmentCardModel(salesBasis: detailResponse?.breakdown?.salesBasis)
 
-        // 最新年度の事業別（横棒 1 本）は、最新の有報の内訳の行から組む。最初の表示から出すため、ここで待つ。
-        let detailResponse = await detail
-        let detailRows = detailResponse?.breakdown?.rows ?? []
+        // 最新年度の事業別（横棒 1 本）。最初の表示から出すため、ここで待つ。
         let bar = BusinessBar.build(rows: detailRows)
-        let barYear = waterfall.years.compactMap(\.fyEnd).max().map { Format.fyJapanese($0) }
+        // 決算期の新しい順（直近 `years` 年）。
+        let fyYears = Array(
+            ((await financials)?.years ?? []).filter { $0.fyEnd != nil }
+                .sorted { ($0.fyEnd ?? "") > ($1.fyEnd ?? "") }.prefix(years))
+        let barYear = (fyYears.first { $0.docId != nil && $0.docId == detailResponse?.docId } ?? fyYears.first)?
+            .fyEnd.map { Format.fyJapanese($0) }
 
         // 1 段目: 事業別の棒。地域は続けて取る。
         await update(BreakdownModel(segment: segment, businessBar: bar, businessBarYear: barYear, region: nil))
 
         // 2 段目: 地域。
         // 事業名の区分が 1 つも無いときだけ（地域カードが同じ内容の繰り返しになる）。事業と地域が混ざる会社（日本ペイント）は出す。
-        let segmentRows = detailRows.filter { $0.rowKind == "segment" }
         let geographic = !segmentRows.isEmpty
             && segmentRows.allSatisfy {
                 $0.segmentBasis == "geographic" || BreakdownBuilder.isRegionalLabel($0.label)
@@ -157,7 +153,12 @@ struct BreakdownModel {
         var region: RegionCardModel?
         if geographic {
             // 報告セグメントが地域の会社は、報告セグメントの値で地域別を出す（事業別の欄は理由だけ残す）。
-            region = regionModel(columns: columns)
+            // 最新年度の 1 列だけ（過去年度の報告セグメントは取らない）。
+            region = regionModel(
+                columns: [
+                    BreakdownBuilder.segmentRowsColumn(
+                        label: Format.fy(fyYears.first?.fyEnd), rows: segmentRows)
+                ])
         } else if (await regionResult).missingReason != nil {
             // 直近の有報が省略・未取得: 古い年の実データを最新のように見せない。
         } else {
@@ -167,8 +168,8 @@ struct BreakdownModel {
             {
                 region = model
             } else {
-                let responses = await loadRegionResponses(code: code, waterfall: waterfall)
-                region = regionModel(waterfall: waterfall, responses: responses)
+                let responses = await loadRegionResponses(code: code, years: fyYears)
+                region = regionModel(years: fyYears, responses: responses)
             }
         }
         // 最新年度の世界地図（地理タグ込み）。取れない・塗れないときは地図なし（グラフだけ）。
@@ -219,28 +220,28 @@ struct BreakdownModel {
         }
     }
 
-    /// 年ごとの地域別売上を並列に取る。取れなかった年は nil。結果は `waterfall.years` と同じ並び（新しい年が先頭）。
+    /// 年ごとの地域別売上を並列に取る。取れなかった年は nil。結果は `years` と同じ並び（新しい年が先頭）。
     private static func loadRegionResponses(
-        code: String, waterfall: SegmentWaterfallResponse
+        code: String, years: [FinancialsYear]
     ) async -> [BreakdownResponse?] {
         await withTaskGroup(of: (Int, BreakdownResponse?).self) { group in
-            for (index, year) in waterfall.years.enumerated() {
+            for (index, year) in years.enumerated() {
                 guard let docId = year.docId else { continue }
                 group.addTask {
                     (index, try? await APIClient.shared.breakdown(code: code, axis: "geography", docId: docId))
                 }
             }
-            var results = [BreakdownResponse?](repeating: nil, count: waterfall.years.count)
+            var results = [BreakdownResponse?](repeating: nil, count: years.count)
             for await (index, response) in group { results[index] = response }
             return results
         }
     }
 
     private static func regionModel(
-        waterfall: SegmentWaterfallResponse, responses: [BreakdownResponse?]
+        years: [FinancialsYear], responses: [BreakdownResponse?]
     ) -> RegionCardModel? {
         var columns: [BreakdownColumnInput] = []
-        for (year, response) in zip(waterfall.years, responses).reversed() {
+        for (year, response) in zip(years, responses).reversed() {
             guard let response else { continue }
             let previous = columns.last.map { Set($0.items.map(\.label)) }
             let column = BreakdownBuilder.geographyColumn(

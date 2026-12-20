@@ -189,10 +189,13 @@ struct BreakdownResponse: Codable {
     struct Body: Codable {
         var rows: [Row]
         var segmentStructure: String?
+        /// `bank` は、売上高に代えて業務粗利益を載せた銀行（`segment` 軸）。
+        var salesBasis: String?
 
         enum CodingKeys: String, CodingKey {
             case rows
             case segmentStructure = "segment_structure"
+            case salesBasis = "sales_basis"
         }
     }
 
