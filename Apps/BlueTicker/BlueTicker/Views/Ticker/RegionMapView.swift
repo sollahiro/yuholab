@@ -13,6 +13,13 @@ struct RegionMapPanel: View {
     @State private var pinchStart: CGFloat?
 
     private static let zoomedScale: CGFloat = 3
+
+    /// 地図を固定して出す範囲（国の ISO コード）。日本だけを塗る会社は日本、塗った国がひとまとまりの地域（日本と中国のあたりなど）に
+    /// 収まるときはその範囲。世界じゅうに散らばるときは空（世界全体で、拡大・ドラッグができる）。
+    private var fitCountries: [String] {
+        if let fit = model.fit { return [fit] }
+        return RegionMapFit.compactCountries(painted: Array(model.fills.keys))
+    }
     private static let maxScale: CGFloat = 8
 
     /// 地図が枠から外へ動かないよう、動かす量を端で止める。
@@ -31,10 +38,10 @@ struct RegionMapPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             GeometryReader { proxy in
                 let size = proxy.size
-                RegionMapCanvas(fills: model.fills, items: model.items, fit: model.fit, zoom: zoom, focus: focus, pan: pan)
+                RegionMapCanvas(fills: model.fills, items: model.items, fit: fitCountries, zoom: zoom, focus: focus, pan: pan)
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { location in
-                        guard model.fit == nil else { return }
+                        guard fitCountries.isEmpty else { return }
                         // 全体表示ならタップした位置を中心に拡大、拡大中なら全体に戻す。
                         if zoom == 1 {
                             focus = location
@@ -58,11 +65,11 @@ struct RegionMapPanel: View {
                                     zoom: zoom, size: size)
                             }
                             .onEnded { _ in dragStart = nil },
-                        including: zoom > 1 && model.fit == nil ? .all : .none)
+                        including: zoom > 1 && fitCountries.isEmpty ? .all : .none)
                     .simultaneousGesture(
                         MagnifyGesture()
                             .onChanged { value in
-                                guard model.fit == nil else { return }
+                                guard fitCountries.isEmpty else { return }
                                 if pinchStart == nil {
                                     pinchStart = zoom
                                     if zoom == 1 {
@@ -85,7 +92,7 @@ struct RegionMapPanel: View {
             .frame(height: ChartStyle.height)
             .clipped()
             // 拡大中は、地図のドラッグでストーリーのカードが動かないようにする（親に伝える）。
-            .preference(key: StoryMapZoomedKey.self, value: zoom > 1 && model.fit == nil)
+            .preference(key: StoryMapZoomedKey.self, value: zoom > 1 && fitCountries.isEmpty)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
                 "地域別売上の世界地図。"
@@ -107,7 +114,7 @@ struct RegionMapPanel: View {
                     }
                 }
             }
-            if model.fit == nil {
+            if fitCountries.isEmpty {
                 AnalysisNote(text: "最新年度の地域別売上の構成比です。地図は開示された区分の範囲を塗っています（「その他」は塗りません）。ダブルタップかピンチで拡大し、拡大中はドラッグで動かせます（ダブルタップで戻ります）。")
             }
         }
@@ -118,7 +125,7 @@ private struct RegionMapCanvas: View {
     var fills: [String: Int]
     var items: [RegionMapModel.Item]
     /// 指定した国が枠いっぱいに入る大きさに固定する（ISO コード）。nil は世界全体（拡大・移動は呼び出し側の状態）。
-    var fit: String?
+    var fit: [String]
     var zoom: CGFloat
     var focus: CGPoint
     var pan: CGSize
@@ -178,15 +185,17 @@ private struct RegionMapCanvas: View {
             func base(_ lonLat: [Double]) -> CGPoint {
                 CGPoint(x: originX + (lonLat[0] + 180) * scale, y: originY + (Self.latTop - lonLat[1]) * scale)
             }
-            // 指定した国は、その国の外周が枠の中央に大きく収まる倍率にする。
-            if let fit, let rings = shapes.countries[fit] {
-                let points = rings.flatMap { $0 }.filter { $0.count == 2 }.map(base)
-                if let minX = points.map(\.x).min(), let maxX = points.map(\.x).max(),
-                    let minY = points.map(\.y).min(), let maxY = points.map(\.y).max(),
-                    maxX > minX, maxY > minY
-                {
-                    // 日本だけで枠を埋めず、隣の大陸（中国の半分ほど）が見える程度まで引く。
-                    ez = min(size.width * 0.7 / (maxX - minX), size.height * 0.75 / (maxY - minY)) * 0.5
+            // 指定した国々の外周が枠の中央に収まる倍率にする（日本だけのときは、隣の大陸が見える程度まで引く）。
+            if !fit.isEmpty, let box = RegionMapFit.bounds(of: fit) {
+                let corners = [[box.minLon, box.maxLat], [box.maxLon, box.minLat]].map(base)
+                let (minX, maxX) = (corners[0].x, corners[1].x)
+                let (minY, maxY) = (corners[0].y, corners[1].y)
+                if maxX > minX, maxY > minY {
+                    if fit == ["JP"] {
+                        ez = min(size.width * 0.7 / (maxX - minX), size.height * 0.75 / (maxY - minY)) * 0.5
+                    } else {
+                        ez = min(size.width * 0.85 / (maxX - minX), size.height * 0.8 / (maxY - minY), 8)
+                    }
                     ef = CGPoint(x: (minX + maxX) / 2, y: (minY + maxY) / 2)
                     ep = CGSize(width: size.width / 2 - ef.x, height: size.height / 2 - ef.y)
                 }
@@ -216,7 +225,7 @@ private struct RegionMapCanvas: View {
             var placed: [CGRect] = []
             for label in labelPositions().sorted(by: { $0.item.share > $1.item.share }) {
                 let text = Text(label.item.shareText ?? Format.percent(label.item.share * 100))
-                    .font(fit == nil ? .caption.bold() : .title2.bold())
+                    .font(fit == ["JP"] ? .title2.bold() : .caption.bold())
                 let white = context.resolve(text.foregroundStyle(Color.white))
                 let black = context.resolve(text.foregroundStyle(Color.black))
                 var base = point([label.lon, label.lat])
@@ -279,5 +288,33 @@ struct RegionViewToggle: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .fixedSize()
+    }
+}
+
+/// 地図の固定表示の範囲。塗った国の外周（形状が無い小国は点）を囲む長方形から決める。
+enum RegionMapFit {
+    struct Bounds { var minLon: Double, maxLon: Double, minLat: Double, maxLat: Double }
+
+    static func bounds(of isos: [String]) -> Bounds? {
+        let shapes = WorldMapShapes.shapes
+        var points: [[Double]] = []
+        for iso in isos {
+            if let rings = shapes.countries[iso] {
+                points += rings.flatMap { $0 }.filter { $0.count == 2 }
+            } else if let marker = shapes.markers[iso], marker.count == 2 {
+                points.append(marker)
+            }
+        }
+        guard let minLon = points.map({ $0[0] }).min(), let maxLon = points.map({ $0[0] }).max(),
+            let minLat = points.map({ $0[1] }).min(), let maxLat = points.map({ $0[1] }).max()
+        else { return nil }
+        return Bounds(minLon: minLon, maxLon: maxLon, minLat: minLat, maxLat: maxLat)
+    }
+
+    /// 塗った国が、世界の一部（経度 130° 以内・緯度 80° 以内）に収まるときはその国々、散らばるときは空。
+    static func compactCountries(painted: [String]) -> [String] {
+        guard !painted.isEmpty, let box = bounds(of: painted) else { return [] }
+        let compact = box.maxLon - box.minLon <= 130 && box.maxLat - box.minLat <= 80
+        return compact ? painted : []
     }
 }
