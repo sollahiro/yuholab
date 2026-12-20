@@ -4,11 +4,27 @@ import SwiftUI
 /// 形状は `WorldMapShapes`（Natural Earth 110m）。投影は正距円筒で、枠に収まる大きさで中央に置く。
 struct RegionMapPanel: View {
     var model: RegionMapModel
+    /// ダブルタップで拡大した倍率（1 は全体）と、拡大の中心（タップした位置。地図の枠の座標）。
+    @State private var zoom: CGFloat = 1
+    @State private var focus: CGPoint = .zero
+
+    private static let zoomedScale: CGFloat = 3
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            RegionMapCanvas(fills: model.fills, items: model.items)
+            RegionMapCanvas(fills: model.fills, items: model.items, zoom: zoom, focus: focus)
                 .frame(height: ChartStyle.height)
+                .clipped()
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { location in
+                    // 全体表示ならタップした位置を中心に拡大、拡大中なら全体に戻す。
+                    if zoom == 1 {
+                        focus = location
+                        zoom = Self.zoomedScale
+                    } else {
+                        zoom = 1
+                    }
+                }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(
                     "地域別売上の世界地図。"
@@ -30,7 +46,7 @@ struct RegionMapPanel: View {
                     }
                 }
             }
-            AnalysisNote(text: "最新年度の地域別売上の構成比です。地図は開示された区分の範囲を塗っています（「その他」は塗りません）。")
+            AnalysisNote(text: "最新年度の地域別売上の構成比です。地図は開示された区分の範囲を塗っています（「その他」は塗りません）。ダブルタップで拡大、もう一度で戻ります。")
         }
     }
 }
@@ -38,6 +54,8 @@ struct RegionMapPanel: View {
 private struct RegionMapCanvas: View {
     var fills: [String: Int]
     var items: [RegionMapModel.Item]
+    var zoom: CGFloat
+    var focus: CGPoint
 
     /// 構成比がこれ未満の行は、地図に数値を置かない（小さい塗りに文字が収まらない）。
     private static let labelMinShare = 0.03
@@ -88,10 +106,11 @@ private struct RegionMapCanvas: View {
             let scale = min(size.width / Self.lonSpan, size.height / latSpan)
             let originX = (size.width - Self.lonSpan * scale) / 2
             let originY = (size.height - latSpan * scale) / 2
+            // 拡大は、タップした位置が動かないように、その点を中心に広げる（枠からはみ出た分は切れる）。
             func point(_ lonLat: [Double]) -> CGPoint {
-                CGPoint(
-                    x: originX + (lonLat[0] + 180) * scale,
-                    y: originY + (Self.latTop - lonLat[1]) * scale)
+                let x = originX + (lonLat[0] + 180) * scale
+                let y = originY + (Self.latTop - lonLat[1]) * scale
+                return CGPoint(x: focus.x + (x - focus.x) * zoom, y: focus.y + (y - focus.y) * zoom)
             }
             let shapes = WorldMapShapes.shapes
             let base = Theme.textMuted.opacity(0.18)
