@@ -185,16 +185,45 @@ private struct RegionMapCanvas: View {
                 context.fill(path, with: .color(color), style: FillStyle(eoFill: true))
                 context.stroke(path, with: .color(Color.black.opacity(0.25)), lineWidth: 0.4)
             }
-            // 構成比の数値を、塗った範囲の上に置く（黒の縁取り＋白）。
-            for label in labelPositions() {
+            // 構成比の数値を、塗った範囲の上に置く（黒の縁取り＋白）。数値どうしが重ならないよう、
+            // 構成比の大きい行から順に置き、先に置いた数値と重なるときは近くの空いた場所へずらす。
+            let bounds = CGRect(origin: .zero, size: size)
+            var placed: [CGRect] = []
+            for label in labelPositions().sorted(by: { $0.item.share > $1.item.share }) {
                 let text = Text(Format.percent(label.item.share * 100))
                     .font(.caption.bold())
-                let center = point([label.lon, label.lat])
+                let white = context.resolve(text.foregroundStyle(Color.white))
                 let black = context.resolve(text.foregroundStyle(Color.black))
+                let base = point([label.lon, label.lat])
+                let textSize = white.measure(in: size)
+                func frame(_ center: CGPoint) -> CGRect {
+                    CGRect(
+                        x: center.x - textSize.width / 2 - 1, y: center.y - textSize.height / 2 - 1,
+                        width: textSize.width + 2, height: textSize.height + 2)
+                }
+                var center = base
+                // 画面の外（拡大中に外へ出た行）は、ずらさずそのまま。
+                if bounds.contains(base) {
+                    search: for ring in 0...6 {
+                        let distance = CGFloat(ring) * textSize.height * 0.8
+                        let angles = ring == 0 ? [0.0] : stride(from: 0.0, to: 2 * Double.pi, by: Double.pi / 4).map { $0 }
+                        for angle in angles {
+                            let candidate = CGPoint(
+                                x: base.x + distance * CGFloat(cos(angle)) * 1.6,
+                                y: base.y + distance * CGFloat(sin(angle)))
+                            let rect = frame(candidate)
+                            if bounds.contains(rect), !placed.contains(where: { $0.intersects(rect) }) {
+                                center = candidate
+                                break search
+                            }
+                        }
+                    }
+                }
+                placed.append(frame(center))
                 for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
                     context.draw(black, at: CGPoint(x: center.x + dx, y: center.y + dy))
                 }
-                context.draw(context.resolve(text.foregroundStyle(Color.white)), at: center)
+                context.draw(white, at: center)
             }
             // 110m に形状が無い小さな国・地域は点で出す（塗る国だけ）。
             for (iso, lonLat) in shapes.markers where lonLat.count == 2 {
