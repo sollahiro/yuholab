@@ -123,6 +123,7 @@ struct BreakdownModel {
             _ = await detail
             if await APIClient.shared.segmentNotFoundReason(code: code) == singleSegmentReason {
                 await loadSingleSegment(
+                    code: code,
                     latestGeographyMissing: (await regionResult).missingReason,
                     regionWaterfall: (await regionResult).response, update: update)
             }
@@ -135,6 +136,7 @@ struct BreakdownModel {
         guard let latest = columns.last else { return (await regionResult).missingReason }
         guard latest.items.count >= 2 else {
             await loadSingleSegment(
+                code: code,
                 latestGeographyMissing: (await regionResult).missingReason,
                 regionWaterfall: (await regionResult).response, update: update)
             return (await regionResult).missingReason
@@ -221,7 +223,7 @@ struct BreakdownModel {
 
     /// 単一セグメントの会社: 「単一セグメント」のカードを出し、地域は取れれば続けて出す。
     private static func loadSingleSegment(
-        latestGeographyMissing: String?, regionWaterfall: GeographyWaterfallResponse?,
+        code: String, latestGeographyMissing: String?, regionWaterfall: GeographyWaterfallResponse?,
         update: @MainActor (BreakdownModel) -> Void
     ) async {
         await update(BreakdownModel(segment: nil, region: nil, singleSegment: true))
@@ -231,6 +233,16 @@ struct BreakdownModel {
             let region = regionModel(columns: BreakdownBuilder.geographyColumns(response) { Format.fy($0.fyEnd) })
         {
             await update(BreakdownModel(segment: nil, region: region, singleSegment: true))
+            // 最新年度の世界地図。取れない・塗れないときは地図なし（グラフだけ）。
+            async let geoRegions = try? APIClient.shared.geoRegions()
+            let latest = try? await APIClient.shared.breakdown(code: code, axis: "geography")
+            var mapped = region
+            if let latest, let regions = await geoRegions {
+                mapped.map = RegionMapModel.make(response: latest, regions: regions)
+            }
+            if mapped.map != nil {
+                await update(BreakdownModel(segment: nil, region: mapped, singleSegment: true))
+            }
         }
     }
 
