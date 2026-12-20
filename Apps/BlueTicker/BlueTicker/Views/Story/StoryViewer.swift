@@ -759,6 +759,8 @@ private struct StoryCardContent: View {
             CapexFreeCashFlowSection(years: context.years, currency: context.currency)
         case .health:
             FinancialHealthSection(years: context.years, currency: context.currency, kind: context.healthKind)
+        case .productivity:
+            ProductivitySection(years: context.years, currency: context.currency)
         case .segment, .region:
             EmptyView()
         }
@@ -830,6 +832,8 @@ private struct StoryNumberTableCard: View {
             YearValueTable(years: context.years, rows: rows.capexFreeCashFlow)
         case .health:
             YearValueTable(years: context.years, rows: rows.financialHealth(kind: context.healthKind))
+        case .productivity:
+            YearValueTable(years: context.years, rows: rows.productivity)
         case .segment, .region:
             EmptyView()
         }
