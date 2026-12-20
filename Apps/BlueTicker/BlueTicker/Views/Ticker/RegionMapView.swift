@@ -7,7 +7,7 @@ struct RegionMapPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            RegionMapCanvas(fills: model.fills)
+            RegionMapCanvas(fills: model.fills, items: model.items)
                 .frame(height: ChartStyle.height)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(
@@ -37,6 +37,46 @@ struct RegionMapPanel: View {
 
 private struct RegionMapCanvas: View {
     var fills: [String: Int]
+    var items: [RegionMapModel.Item]
+
+    /// 構成比がこれ未満の行は、地図に数値を置かない（小さい塗りに文字が収まらない）。
+    private static let labelMinShare = 0.03
+
+    /// 国ごとの「最も大きい外周」の面積と重心（経度・緯度）。数値の置き場所に使う。形状は変わらないので 1 回だけ計算する。
+    private static let anchors: [String: (area: Double, lon: Double, lat: Double)] = {
+        var result: [String: (area: Double, lon: Double, lat: Double)] = [:]
+        for (iso, rings) in WorldMapShapes.shapes.countries {
+            var best: (area: Double, lon: Double, lat: Double)?
+            for ring in rings where ring.count > 2 {
+                var twiceArea = 0.0, cx = 0.0, cy = 0.0
+                for index in ring.indices {
+                    let a = ring[index], b = ring[(index + 1) % ring.count]
+                    let cross = a[0] * b[1] - b[0] * a[1]
+                    twiceArea += cross
+                    cx += (a[0] + b[0]) * cross
+                    cy += (a[1] + b[1]) * cross
+                }
+                let area = abs(twiceArea) / 2
+                guard area > 0 else { continue }
+                if best == nil || area > best!.area {
+                    best = (area, cx / (3 * twiceArea), cy / (3 * twiceArea))
+                }
+            }
+            if let best { result[iso] = best }
+        }
+        return result
+    }()
+
+    /// 行ごとの数値の置き場所（その行で塗る国のうち、最も大きい外周の重心）。
+    private func labelPositions() -> [(item: RegionMapModel.Item, lon: Double, lat: Double)] {
+        items.compactMap { item in
+            guard !item.isOthers, item.share >= Self.labelMinShare else { return nil }
+            let anchor = fills.filter { $0.value == item.id }.compactMap { Self.anchors[$0.key] }
+                .max { $0.area < $1.area }
+            guard let anchor else { return nil }
+            return (item, anchor.lon, anchor.lat)
+        }
+    }
 
     private static let lonSpan = 360.0
     private static let latTop = 84.0
@@ -66,6 +106,17 @@ private struct RegionMapCanvas: View {
                 let color = fills[iso].map { BreakdownPalette.color($0) } ?? base
                 context.fill(path, with: .color(color), style: FillStyle(eoFill: true))
                 context.stroke(path, with: .color(Color.black.opacity(0.25)), lineWidth: 0.4)
+            }
+            // 構成比の数値を、塗った範囲の上に置く（黒の縁取り＋白）。
+            for label in labelPositions() {
+                let text = Text(Format.percent(label.item.share * 100))
+                    .font(.caption.bold())
+                let center = point([label.lon, label.lat])
+                let black = context.resolve(text.foregroundColor(.black))
+                for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+                    context.draw(black, at: CGPoint(x: center.x + dx, y: center.y + dy))
+                }
+                context.draw(context.resolve(text.foregroundColor(.white)), at: center)
             }
             // 110m に形状が無い小さな国・地域は点で出す（塗る国だけ）。
             for (iso, lonLat) in shapes.markers where lonLat.count == 2 {
