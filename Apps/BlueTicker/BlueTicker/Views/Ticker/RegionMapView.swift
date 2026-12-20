@@ -112,11 +112,11 @@ private struct RegionMapCanvas: View {
                 let text = Text(Format.percent(label.item.share * 100))
                     .font(.caption.bold())
                 let center = point([label.lon, label.lat])
-                let black = context.resolve(text.foregroundColor(.black))
+                let black = context.resolve(text.foregroundStyle(Color.black))
                 for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
                     context.draw(black, at: CGPoint(x: center.x + dx, y: center.y + dy))
                 }
-                context.draw(context.resolve(text.foregroundColor(.white)), at: center)
+                context.draw(context.resolve(text.foregroundStyle(Color.white)), at: center)
             }
             // 110m に形状が無い小さな国・地域は点で出す（塗る国だけ）。
             for (iso, lonLat) in shapes.markers where lonLat.count == 2 {
