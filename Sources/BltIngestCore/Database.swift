@@ -106,6 +106,7 @@ package func registerBltMigrations(_ migrations: Migrations) {
     // 閉じた数値 fact 投影テーブル edinet_xbrl_facts を削除（不可逆。IF EXISTS）。
     migrations.add(DropEdinetXbrlFacts())
     migrations.add(CreateCompanySegmentTransitions())
+    migrations.add(DropCompanySegmentTransitions())
     // 業種 KPI テーブル industry_kpi_facts を削除（不可逆。IF EXISTS）。
     migrations.add(DropIndustryKpiFacts())
     // 関係（大株主）テーブル company_relations を削除（不可逆。IF EXISTS）。
