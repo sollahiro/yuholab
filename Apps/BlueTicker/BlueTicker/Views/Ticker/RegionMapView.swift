@@ -117,9 +117,6 @@ private struct RegionMapCanvas: View {
     var focus: CGPoint
     var pan: CGSize
 
-    /// 構成比がこれ未満の行は、地図に数値を置かない（小さい塗りに文字が収まらない）。
-    private static let labelMinShare = 0.03
-
     /// 国ごとの「最も大きい外周」の面積と重心（経度・緯度）。数値の置き場所に使う。形状は変わらないので 1 回だけ計算する。
     private static let anchors: [String: (area: Double, lon: Double, lat: Double)] = {
         var result: [String: (area: Double, lon: Double, lat: Double)] = [:]
@@ -148,7 +145,7 @@ private struct RegionMapCanvas: View {
     /// 行ごとの数値の置き場所（その行で塗る国のうち、最も大きい外周の重心）。
     private func labelPositions() -> [(item: RegionMapModel.Item, lon: Double, lat: Double)] {
         items.compactMap { item in
-            guard !item.isOthers, item.share >= Self.labelMinShare else { return nil }
+            guard !item.isOthers else { return nil }
             let anchor = fills.filter { $0.value == item.id }.compactMap { Self.anchors[$0.key] }
                 .max { $0.area < $1.area }
             guard let anchor else { return nil }
