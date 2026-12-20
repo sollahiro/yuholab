@@ -255,6 +255,12 @@ enum BreakdownBuilder {
         _ response: GeographyWaterfallResponse,
         columnLabel: (GeographyWaterfallResponse.Year) -> String
     ) -> [BreakdownColumnInput] {
+        // 全年が報告セグメントを読み替えた年なら、地理タグのつなぎ（`geo_links`）で組む。
+        if !response.years.isEmpty,
+            response.years.allSatisfy({ $0.source == "segment" && !($0.segmentRows ?? []).isEmpty })
+        {
+            return geoLinkColumns(response, columnLabel: columnLabel)
+        }
         var columns: [BreakdownColumnInput] = []
         var previousGroup: Int?
         var previousMembers: [String: [String]?] = [:]
@@ -311,6 +317,61 @@ enum BreakdownBuilder {
             previousMembers = members
         }
         appendMissing(before: nil)
+        return columns
+    }
+
+    /// 報告セグメントが地域別の会社。各年の元の行を積み、帯は地理タグのつなぎ（`geo_links`）で引く。
+    /// 1 対 1 の組は実線、枝分かれ・まとまり（1 対 n・n 対 1）は枝の帯（太さは金額を表さない）にする。
+    /// 前の年とつなぐ組が無い年は、つなぎなし（帯なし）。名前の一致では結ばない。
+    static func geoLinkColumns(
+        _ response: GeographyWaterfallResponse,
+        columnLabel: (GeographyWaterfallResponse.Year) -> String
+    ) -> [BreakdownColumnInput] {
+        var columns: [BreakdownColumnInput] = []
+        var previousYear: GeographyWaterfallResponse.Year?
+        for year in response.years.reversed() {
+            defer { previousYear = year }
+            let rows = (year.segmentRows ?? []).filter { ($0.value ?? 0) > 0 }
+            guard !rows.isEmpty else { continue }
+            let hasPrevious = !columns.isEmpty
+            var links = hasPrevious ? (year.geoLinks ?? []) : []
+            // 既存の帯データ（地域コードで正規化した `regions` と、同じ塊 `comparable_group`）も使う。
+            // 地理タグでつながらなかった組のうち、同じ塊で同じ地域コードの行どうしを足す。
+            if hasPrevious, let previousYear, year.comparableGroup != nil,
+                year.comparableGroup == previousYear.comparableGroup
+            {
+                let newCodes = Dictionary(
+                    (year.regions ?? []).compactMap { r in r.region.map { (r.label, $0) } },
+                    uniquingKeysWith: { first, _ in first })
+                let oldCodes = Dictionary(
+                    (previousYear.regions ?? []).compactMap { r in r.region.map { (r.label, $0) } },
+                    uniquingKeysWith: { first, _ in first })
+                let linkedNew = Set(links.map(\.to))
+                for (newLabel, code) in newCodes where !linkedNew.contains(newLabel) {
+                    for (oldLabel, oldCode) in oldCodes where oldCode == code {
+                        links.append(.init(from: oldLabel, to: newLabel, kind: "same"))
+                    }
+                }
+            }
+            let previousLabels = Set(columns.last?.items.map(\.key) ?? [])
+            let currentLabels = Set(rows.map(\.label))
+            let valid = links.filter { previousLabels.contains($0.from) && currentLabels.contains($0.to) }
+            func outgoing(_ from: String) -> Int { valid.filter { $0.from == from }.count }
+            func incoming(_ to: String) -> Int { valid.filter { $0.to == to }.count }
+            let items = rows.map { row -> BreakdownItemInput in
+                // 実線でつなぐのは 1 対 1 の組。最も近い（同じ集合を優先）元の行を 1 つ選ぶ。
+                let sources = valid.filter { $0.to == row.label }
+                let main = sources.first { $0.kind == "same" } ?? sources.first
+                let link: BreakdownLink = main.map { .connect($0.from) } ?? .none
+                return BreakdownItemInput(key: row.label, label: row.label, value: row.value ?? 0, link: link)
+            }
+            let flows = valid.map { link in
+                BreakdownFlow(
+                    fromKey: link.from, toKey: link.to,
+                    style: outgoing(link.from) == 1 && incoming(link.to) == 1 ? .solid : .split)
+            }
+            columns.append(BreakdownColumnInput(label: columnLabel(year), items: items, flows: flows))
+        }
         return columns
     }
 

@@ -80,3 +80,49 @@ struct SegmentRowsColumnTests {
         #expect(column.items.map(\.value) == [700, 300])
     }
 }
+
+struct GeoLinkColumnsTests {
+    private let json = """
+        {"years":[
+          {"fy_end":"2026-03-31","fiscal_year":2026,"source":"segment",
+           "segment_rows":[{"label":"日本","value":500},{"label":"米国","value":300},{"label":"カナダ","value":100}],
+           "geo_links":[{"from":"日本","to":"日本","kind":"same"},
+                        {"from":"北米","to":"米国","kind":"overlap"},
+                        {"from":"北米","to":"カナダ","kind":"overlap"}]},
+          {"fy_end":"2025-03-31","fiscal_year":2025,"source":"segment",
+           "segment_rows":[{"label":"日本","value":450},{"label":"北米","value":400}]}]}
+        """
+
+    @Test func columnsFollowGeoLinksAndBranchesAreSplitBands() throws {
+        let response = try JSONDecoder().decode(GeographyWaterfallResponse.self, from: Data(json.utf8))
+        let columns = BreakdownBuilder.geographyColumns(response) { $0.fyEnd ?? "" }
+        #expect(columns.map(\.label) == ["2025-03-31", "2026-03-31"])
+        #expect(columns[0].flows.isEmpty)
+        let latest = columns[1]
+        #expect(latest.items.map(\.key) == ["日本", "米国", "カナダ"])
+        // 日本は 1 対 1 の実線。北米は米国・カナダに枝分かれ（枝の帯）。
+        #expect(latest.flows.contains(BreakdownFlow(fromKey: "日本", toKey: "日本", style: .solid)))
+        #expect(latest.flows.contains(BreakdownFlow(fromKey: "北米", toKey: "米国", style: .split)))
+        #expect(latest.flows.contains(BreakdownFlow(fromKey: "北米", toKey: "カナダ", style: .split)))
+        #expect(latest.items[1].link == .connect("北米"))
+    }
+}
+
+struct GeoLinkSupplementTests {
+    @Test func sameRegionCodeInTheSameGroupFillsMissingGeoLinks() throws {
+        let json = """
+            {"years":[
+              {"fy_end":"2026-03-31","comparable_group":0,"source":"segment",
+               "regions":[{"label":"日本","region":"japan","value":500},{"label":"欧州","region":"europe","value":100}],
+               "segment_rows":[{"label":"日本","value":500},{"label":"欧州","value":100}],
+               "geo_links":[{"from":"日本","to":"日本","kind":"same"}]},
+              {"fy_end":"2025-03-31","comparable_group":0,"source":"segment",
+               "regions":[{"label":"日本","region":"japan","value":450},{"label":"欧州","region":"europe","value":120}],
+               "segment_rows":[{"label":"日本","value":450},{"label":"欧州","value":120}]}]}
+            """
+        let response = try JSONDecoder().decode(GeographyWaterfallResponse.self, from: Data(json.utf8))
+        let latest = try #require(BreakdownBuilder.geographyColumns(response) { $0.fyEnd ?? "" }.last)
+        #expect(latest.flows.contains(BreakdownFlow(fromKey: "欧州", toKey: "欧州", style: .solid)))
+        #expect(latest.items[1].link == .connect("欧州"))
+    }
+}
