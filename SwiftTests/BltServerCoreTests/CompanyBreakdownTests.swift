@@ -347,6 +347,12 @@ private func fakeSnapshot(
             a1.geoVersion = "p0.old"; a1.geoTags = nil
             try await a1.update(on: app.db)
             #expect(try await backfillGeoTags(db: app.db, axis: "geography", docIDs: ["A1", "A2"]) == 1)
+            // docIDs が nil なら、指定の外にある古い書類にも届く。済んだ行は拾い直さない。
+            try await make("A4", axis: "geography", rows: [r("英国")])
+            #expect(try await backfillGeoTags(db: app.db, axis: "geography", docIDs: nil) == 1)
+            #expect(try await backfillGeoTags(db: app.db, axis: "geography", docIDs: nil) == 0)
+            let a4 = try #require(try await CompanyBreakdown.find("A4#geography", on: app.db))
+            #expect(a4.geoVersion == GeoRowTagging.version)
         }
     }
 }

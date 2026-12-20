@@ -259,9 +259,10 @@ func runBreakdownIngest(
     }
 
     // 行ごとの地理タグの埋め戻し（geo_version が NULL か現行と違う行だけ。内訳の再抽出はしない）。
+    // 今回の取り込み対象に限らず全書類を見る（古い書類の NULL も、次の定期処理で 1 回で埋まる。済んだ行は拾い直さない）。
     do {
         let tagged = try await backfillGeoTags(
-            db: db, axis: axis, docIDs: classifyDocIDs, logger: logger)
+            db: db, axis: axis, docIDs: nil, logger: logger)
         if tagged > 0 { logger?.notice("内訳取り込み(\(axis)) 地理タグ埋め戻し: \(tagged) 行") }
     } catch {
         // 埋め戻しの失敗で内訳の取り込み結果を落とさない（次回の定期処理で続きを行う）。
@@ -421,19 +422,20 @@ private func jevRetryableBreakdownIDs(
 /// `geo_version` が NULL か現行（`GeoRowTagging.version`）と違う行へ、`geo_tags` / `geo_version` だけを書く。
 /// 内訳の `payload` は読むだけで、再抽出も書き換えもしない（`cache_version` に触れない）。冪等。
 /// 対象外の軸・行なしの書類にも版を付ける（NULL は「未計算」）。戻り値は更新した行数。
+/// `docIDs` が nil なら全書類が対象（今回の取り込み対象に入らない古い書類にも届く）。
 func backfillGeoTags(
-    db: Database, axis: String, docIDs: Set<String>, batchSize: Int = 200, logger: Logger? = nil
+    db: Database, axis: String, docIDs: Set<String>?, batchSize: Int = 200, logger: Logger? = nil
 ) async throws -> Int {
-    guard axis == breakdownAxisGeography || axis == breakdownAxisSegment, !docIDs.isEmpty else {
+    guard axis == breakdownAxisGeography || axis == breakdownAxisSegment, docIDs?.isEmpty != true else {
         return 0
     }
     let current = GeoRowTagging.version
     var updated = 0
     while true {
         let batch = try await withDbRetry(logger: logger, context: "内訳 地理タグ埋め戻し(\(axis)) 取得") {
-            try await CompanyBreakdown.query(on: db)
-                .filter(\.$axis == axis)
-                .filter(\.$docID ~~ docIDs)
+            let query = CompanyBreakdown.query(on: db).filter(\.$axis == axis)
+            if let docIDs { query.filter(\.$docID ~~ docIDs) }
+            return try await query
                 .group(.or) { group in
                     group.filter(\.$geoVersion == nil)
                     group.filter(\.$geoVersion != current)
