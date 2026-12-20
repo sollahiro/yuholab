@@ -7,6 +7,24 @@
 import Foundation
 
 public enum GeographyWaterfall {
+    public static func matchesFiscalYear(_ fyEnd: String, query: String) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        if trimmed.count >= 10 { return fyEnd.hasPrefix(String(trimmed.prefix(10))) }
+        if let year = Int(trimmed) { return fiscalYear(fyEnd: fyEnd) == year }
+        return fyEnd == trimmed
+    }
+
+    public static func fiscalYear(fyEnd: String) -> Int? {
+        Int(fyEnd.prefix(4))
+    }
+
+    public static func isAdjacentYear(newer: String, older: String) -> Bool {
+        guard let n = fiscalYear(fyEnd: newer), let o = fiscalYear(fyEnd: older) else {
+            return false
+        }
+        return n - o == 1
+    }
+
     /// これ以上は粗くしない（`GeographyRegion.liftTables` の最大の段）。
     static let maxLiftLevel = 2
 
@@ -35,15 +53,15 @@ public enum GeographyWaterfall {
         var selected = usable
         if let fiscalYear {
             selected = selected.filter {
-                SegmentWaterfall.matchesFiscalYear($0.fyEnd, query: fiscalYear)
+                GeographyWaterfall.matchesFiscalYear($0.fyEnd, query: fiscalYear)
             }
         } else {
             // `limit` は「取れた年のうち新しい N 個」ではなく、最新の年から数えて N 会計年度の範囲。
             // 途中の年が取れていない会社（酉島: 23・24 が無い）で、範囲の外の古い年を飛び飛びに足さない。
             let count = max(1, limit)
-            if let newest = selected.first.flatMap({ SegmentWaterfall.fiscalYear(fyEnd: $0.fyEnd) }) {
+            if let newest = selected.first.flatMap({ GeographyWaterfall.fiscalYear(fyEnd: $0.fyEnd) }) {
                 selected = selected.filter {
-                    SegmentWaterfall.fiscalYear(fyEnd: $0.fyEnd).map { newest - $0 < count } ?? false
+                    GeographyWaterfall.fiscalYear(fyEnd: $0.fyEnd).map { newest - $0 < count } ?? false
                 }
             }
             selected = Array(selected.prefix(count))
@@ -67,7 +85,7 @@ public enum GeographyWaterfall {
                     "comparable_regions": blocks(of: list, components: groupComponents, level: run.level).map(blockJSON),
                     "comparable_level": run.level,
                 ]
-                if let fy = SegmentWaterfall.fiscalYear(fyEnd: year.fyEnd) {
+                if let fy = GeographyWaterfall.fiscalYear(fyEnd: year.fyEnd) {
                     object["fiscal_year"] = fy
                 }
                 objects.append(object)
@@ -84,7 +102,7 @@ public enum GeographyWaterfall {
         guard let newest = covered.max() else { return [] }
         var seen = covered
         return sales.sorted { $0.fyEnd > $1.fyEnd }.compactMap { year -> [String: Any]? in
-            guard let fy = SegmentWaterfall.fiscalYear(fyEnd: year.fyEnd),
+            guard let fy = GeographyWaterfall.fiscalYear(fyEnd: year.fyEnd),
                 fy < newest, newest - fy < limit, seen.insert(fy).inserted
             else { return nil }
             var object: [String: Any] = [
@@ -151,7 +169,7 @@ public enum GeographyWaterfall {
             var level = unifiableLevel([years[index].regions]) ?? 0
             var next = index + 1
             while next < years.count,
-                SegmentWaterfall.isAdjacentYear(
+                GeographyWaterfall.isAdjacentYear(
                     newer: years[indices.last!].fyEnd, older: years[next].fyEnd),
                 let found = unifiableLevel(indices.map { years[$0].regions } + [years[next].regions])
             {

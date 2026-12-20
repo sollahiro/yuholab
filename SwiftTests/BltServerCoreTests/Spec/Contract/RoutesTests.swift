@@ -166,7 +166,6 @@ private func send(
             for path in [
                 "/v1/companies/7203/financials",
                 "/v1/companies/7203/waterfall",
-                "/v1/companies/7203/waterfall/segment",
                 "/v1/companies/7203/waterfall/geography",
             ] {
                 let (status, json) = try await send(app, path)
@@ -326,14 +325,6 @@ private func send(
         }
     }
 
-    @Test func segmentWaterfallReturns404WhenNotStored() async throws {
-        try await withApp(databases: true) { app in
-            let (status, json) = try await send(app, "/v1/companies/7203/waterfall/segment")
-            #expect(status == .notFound)
-            #expect(json?["error"] as? String == "報告セグメントの年次推移は未算出です")
-        }
-    }
-
     @Test func geographyWaterfallReturns404WhenNotStored() async throws {
         try await withApp(databases: true) { app in
             let (status, json) = try await send(app, "/v1/companies/7203/waterfall/geography")
@@ -389,12 +380,10 @@ private func send(
         }
     }
 
-    @Test func segmentWaterfallRejectsUnknownMetric() async throws {
+    @Test func segmentWaterfallRouteIsRemoved() async throws {
         try await withApp(databases: true) { app in
-            let (status, json) = try await send(
-                app, "/v1/companies/7203/waterfall/segment?metric=nope")
-            #expect(status == .badRequest)
-            #expect(json?["status"] as? Int == 400)
+            let (status, _) = try await send(app, "/v1/companies/7203/waterfall/segment")
+            #expect(status == .notFound)
         }
     }
 

@@ -57,8 +57,6 @@ public struct BltServerContext: Sendable {
     let revenueRecognitionRowRoleDecider: (any RevenueRecognitionRowRoleDeciding)?
     /// 合計だけタグの従業員表がセグメント別かの判定。同じキーが無いときは nil（not_found のまま）。
     let employeesTableDecider: (any EmployeesTableDeciding)?
-    /// 関係会社表の区分（目印の無い表だけ）。同じキーが無いときは nil（区分は unclassified のまま）。
-    let segmentReorgDecider: (any SegmentReorgDeciding)?
     /// employees / rd / 報告セグメント指標軸が同一 doc を軸ループで再パースしないためのメモ。
     let businessSegmentDimensionCache: BusinessSegmentDimensionCache
 
@@ -76,8 +74,7 @@ public struct BltServerContext: Sendable {
         segmentMemberRoleDecider: (any SegmentMemberRoleDeciding)? = nil,
         segmentProfitDecider: (any SegmentProfitDeciding)? = nil,
         revenueRecognitionRowRoleDecider: (any RevenueRecognitionRowRoleDeciding)? = nil,
-        employeesTableDecider: (any EmployeesTableDeciding)? = nil,
-        segmentReorgDecider: (any SegmentReorgDeciding)? = nil
+        employeesTableDecider: (any EmployeesTableDeciding)? = nil
     ) {
         self.cacheDir = cacheDir
         let store = EdinetCacheStore(cacheDir: edinetCacheDir(cacheDir))
@@ -99,7 +96,6 @@ public struct BltServerContext: Sendable {
         self.segmentProfitDecider = segmentProfitDecider
         self.revenueRecognitionRowRoleDecider = revenueRecognitionRowRoleDecider
         self.employeesTableDecider = employeesTableDecider
-        self.segmentReorgDecider = segmentReorgDecider
         self.businessSegmentDimensionCache = BusinessSegmentDimensionCache()
     }
 }
@@ -227,9 +223,6 @@ public func makeBltServerContext() async -> BltServerContext? {
     let employeesTableDecider: (any EmployeesTableDeciding)? = decisionsClient.map {
         OpenRouterEmployeesTableDecider(client: $0)
     }
-    let segmentReorgDecider: (any SegmentReorgDeciding)? = decisionsClient.map {
-        OpenRouterSegmentReorgDecider(client: $0)
-    }
     return BltServerContext(
         apiKey: key, cacheDir: cacheDir, overviewChatClient: overviewChatClient,
         overviewModel: overviewEndpoint?.model ?? companyOverviewDefaultModel,
@@ -243,8 +236,7 @@ public func makeBltServerContext() async -> BltServerContext? {
         segmentMemberRoleDecider: segmentMemberRoleDecider,
         segmentProfitDecider: segmentProfitDecider,
         revenueRecognitionRowRoleDecider: revenueRecognitionRowRoleDecider,
-        employeesTableDecider: employeesTableDecider,
-        segmentReorgDecider: segmentReorgDecider)
+        employeesTableDecider: employeesTableDecider)
 }
 
 // MARK: - REST Facade
@@ -811,25 +803,6 @@ public extension BltServerContext {
 }
 
 public extension BltServerContext {
-    /// 再編の移り先を Jev で判定できるか（Decisions キーがあるか）。
-    var judgesSegmentReorg: Bool { segmentReorgDecider != nil }
-
-    /// 前年と当年の有報のセグメント注記を根拠に、旧区分ごとの主な移り先（決められなければ理由）と区分の切り方の
-    /// 変更を判定する。書類か注記が取れなければ空。
-    func judgeSegmentReorg(
-        _ question: SegmentReorgQuestion, previousDocID: String, docID: String
-    ) async -> SegmentReorgJudgement {
-        guard let decider = segmentReorgDecider,
-            let previousDir = await downloadAnnualFilingXbrl(docID: previousDocID),
-            let currentDir = await downloadAnnualFilingXbrl(docID: docID),
-            let previousText = BreakdownExtractor.segmentNoteOverviewText(xbrlDir: previousDir),
-            let currentText = BreakdownExtractor.segmentNoteOverviewText(xbrlDir: currentDir)
-        else { return SegmentReorgJudgement(verdicts: []) }
-        return await SegmentReorgJev.judge(
-            question, previousFilingText: previousText, currentFilingText: currentText,
-            decider: decider)
-    }
-
     /// 内訳の1軸を、その書類の会社拡張 member の役割（Jev 判定、書類ごとに1回）を載せて解決する。
     func withSegmentMemberRoles(
         docID: String, correctionDocIDs: [String] = [],
