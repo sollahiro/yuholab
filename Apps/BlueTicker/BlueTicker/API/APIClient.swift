@@ -181,6 +181,11 @@ actor APIClient {
         }
     }
 
+    /// 世界地図用の展開表（地域・グループのキー → 国）。辞書の版（`version`）が変わるまで同じ内容。
+    func geoRegions() async throws -> GeoRegionsResponse {
+        try await get(path("v1/geo/regions"), cacheTTL: ResponseCache.analysisTTL)
+    }
+
     /// 内訳（`axis` は `segment` / `geography`）。`docId` を省くと最新の有報。
     func breakdown(code: String, axis: String, docId: String? = nil) async throws -> BreakdownResponse {
         var items = [("axis", axis)]

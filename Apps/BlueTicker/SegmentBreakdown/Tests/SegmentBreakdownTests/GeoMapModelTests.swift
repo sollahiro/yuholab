@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import SegmentBreakdown
@@ -74,5 +75,34 @@ import Testing
         let m = try model([row("日本", 50, keys: ["JP"]), row("海外", 0, "RELATIVE")])
         #expect(m.fills == ["JP": 0])
         #expect(GeoMapModel.build(rows: [], expansion: expansion) == .failure(.nothingToPaint))
+    }
+
+    @Test func rowsFromGeographyResponseUseGeoTagsAndIgnoreOtherRows() throws {
+        let json = """
+            {"doc_id":"X","breakdown":{"rows":[
+              {"label":"日本","row_kind":"segment","amount":50,"geo":{"kind":"KEYS","keys":["JP"]}},
+              {"label":"北米","row_kind":"segment","amount":30,"geo":{"kind":"KEYS","keys":["R:NORTH_AMERICA"]}},
+              {"label":"アジア（中国除く）","row_kind":"segment","amount":10,"geo":{"kind":"DIFFERENCE","base":"R:ASIA","except":["CN"]}},
+              {"label":"その他","row_kind":"segment","amount":5,"geo":{"kind":"OTHERS"}},
+              {"label":"タグなし","row_kind":"segment","amount":4},
+              {"label":"合計","row_kind":"total","amount":99},
+              {"label":"ゼロ","row_kind":"segment","amount":0}
+            ]}}
+            """
+        let response = try JSONDecoder().decode(BreakdownResponse.self, from: Data(json.utf8))
+        let rows = GeoRowInput.rows(from: response)
+        #expect(rows.map(\.label) == ["日本", "北米", "アジア（中国除く）", "その他", "タグなし"])
+        #expect(rows[0].kind == "KEYS" && rows[0].keys == ["JP"])
+        #expect(rows[2].base == "R:ASIA" && rows[2].except == ["CN"])
+        #expect(rows[4].kind == "UNRESOLVED")
+        // タグなしの行があると地図は出さない。
+        #expect(GeoMapModel.build(rows: rows, expansion: expansion) == .failure(.unpaintableRows))
+    }
+
+    @Test func geoRegionsResponseDecodes() throws {
+        let json = #"{"version":"2b9a1aa8","countries":["JP","US"],"regions":{"R:ASIA":["JP"]}}"#
+        let response = try JSONDecoder().decode(GeoRegionsResponse.self, from: Data(json.utf8))
+        let expansion = GeoExpansion(response)
+        #expect(expansion.expand("R:ASIA") == ["JP"] && expansion.expand("US") == ["US"])
     }
 }
