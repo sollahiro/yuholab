@@ -32,23 +32,14 @@ public enum GeographyWaterfall {
     public static func geographyPayload(fromGeographicSegments payload: BreakdownSnapshotPayload)
         -> BreakdownSnapshotPayload?
     {
-        guard payload.axis == breakdownAxisSegment else { return nil }
-        let segments = payload.rows.filter { $0.rowKind == "segment" }
-        guard segments.count >= 2,
-            segments.allSatisfy({ $0.segmentBasis == breakdownSegmentBasisGeographic })
-        else { return nil }
-        let rows = segments.compactMap { row -> BreakdownRowPayload? in
-            guard let value = row.externalSales?.value, value > 0 else { return nil }
-            var converted = BreakdownRowPayload(
-                labelRaw: row.labelRaw, label: row.label, amount: value, profit: nil,
-                rowKind: "segment")
-            converted.segmentKey = row.segmentKey
-            return converted
+        guard let rows = GeographicSegmentYears.rows(fromGeographicSegments: payload) else { return nil }
+        let converted = rows.map {
+            BreakdownRowPayload(
+                labelRaw: $0.label, label: $0.label, amount: $0.value, profit: nil, rowKind: "segment")
         }
-        guard rows.count >= 2 else { return nil }
         return BreakdownSnapshotPayload(
-            axis: breakdownAxisGeography, denominator: rows.reduce(0) { $0 + $1.amount },
-            denominatorTag: payload.denominatorTag, rows: rows, sourceKind: payload.sourceKind,
+            axis: breakdownAxisGeography, denominator: rows.reduce(0) { $0 + $1.value },
+            denominatorTag: payload.denominatorTag, rows: converted, sourceKind: payload.sourceKind,
             needsReview: false, warnings: [])
     }
 

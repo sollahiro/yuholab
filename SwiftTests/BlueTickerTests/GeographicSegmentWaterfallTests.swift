@@ -71,4 +71,26 @@ import Testing
         #expect(years.allSatisfy { $0["comparable_group"] as? Int == 0 })
         #expect(years[0][segmentWaterfallLineCutKey] as? Bool == false)
     }
+
+    @Test func adjacentYearsAreLinkedByGeoTagCountriesNotNames() throws {
+        let newer = try #require(
+            GeographicSegmentYears.rows(
+                fromGeographicSegments: payload([
+                    segmentRow("日本", sales: 500), segmentRow("米国", sales: 300), segmentRow("欧州", sales: 200),
+                ])))
+        let older = try #require(
+            GeographicSegmentYears.rows(
+                fromGeographicSegments: payload([
+                    segmentRow("日本", sales: 450), segmentRow("北米", sales: 350), segmentRow("欧州", sales: 200),
+                ])))
+        let links = GeographicSegmentYears.links(older: older, newer: newer)
+        func kind(_ from: String, _ to: String) -> String? {
+            links.first { $0["from"] as? String == from && $0["to"] as? String == to }?["kind"] as? String
+        }
+        #expect(kind("日本", "日本") == "same")
+        #expect(kind("欧州", "欧州") == "same")
+        // 北米（米国・カナダ・メキシコ）と米国は国の集合が重なるので、名前が違ってもつなぐ（枝分かれ）。
+        #expect(kind("北米", "米国") == "overlap")
+        #expect(kind("日本", "米国") == nil)
+    }
 }
