@@ -2,7 +2,7 @@ import Charts
 import SwiftUI
 
 /// 銘柄の分析結果。売上高・純利益、セグメント、地域、利益率、資本効率、EPSと純利益、設備投資とフリーCF、
-/// 財務の健全性（8 枚）を縦に並べ、スクロールで見る。
+/// 財務の健全性、従業員数（9 枚）を縦に並べ、スクロールで見る。
 /// 入力は Waterfall（`/waterfall`）。Summary の水準値に前年差を足した上位集合なので 1 本で足りる。
 /// 分析カードの並べ方。`.single` が現行（縦 1 列）。大画面だけ他を使う。
 enum AnalysisLayout {
@@ -79,6 +79,7 @@ struct AnalysisView: View {
                     EpsNetProfitSection(code: code, years: years, currency: currency)
                     CapexFreeCashFlowSection(years: years, currency: currency)
                     FinancialHealthSection(years: years, currency: currency, kind: healthKind)
+                    ProductivitySection(years: years, currency: currency)
                 }
                 .padding(Theme.cardContentInset)
             case .twoColumn:
@@ -87,6 +88,7 @@ struct AnalysisView: View {
                         PerformanceSection(years: performanceYears, currency: currency)
                         BreakdownSections(model: breakdown)
                         EpsNetProfitSection(code: code, years: years, currency: currency)
+                        ProductivitySection(years: years, currency: currency)
                     }
                     VStack(spacing: Theme.cardContentInset) {
                         BusinessProfitSection(years: years, currency: currency)
@@ -117,6 +119,7 @@ struct AnalysisView: View {
                     b.mergedCard(
                         FinancialHealthSection(years: years, currency: currency, kind: healthKind),
                         rows: rows.financialHealth(kind: healthKind))
+                    b.mergedCard(ProductivitySection(years: years, currency: currency), rows: rows.productivity)
                 }
                 .padding(Theme.cardContentInset)
             }
@@ -324,6 +327,19 @@ struct AnalysisTableRows {
             guard let scale else { return "—" }
             return Format.scaledYen(value(year), scale: scale)
         }
+    }
+
+    /// 従業員数。
+    var productivity: [AnalysisTableRow] {
+        [
+            .init("従業員数", unit: "人") { year in
+                year.employees.map { Format.groupedNumber(Double($0)) } ?? "—"
+            },
+            amount("1人あたり売上高") { year in
+                guard let sales = year.sales, let employees = year.employees, employees > 0 else { return nil }
+                return sales / Double(employees)
+            },
+        ]
     }
 
     /// 渡した金額すべて（全年度）に共通の単位。
@@ -1697,6 +1713,136 @@ struct ManagementEfficiencySection: View {
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
                         Text(Format.percent(number, digits: 0))
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                }
+            }
+        }
+        .chartLegend(.hidden)
+        .frame(height: ChartStyle.height)
+    }
+}
+
+// MARK: - 従業員数
+
+/// 従業員数の推移（棒・左軸）と、従業員 1 人あたり売上高の推移（折れ線・右軸）を 1 枚に重ねる。
+struct ProductivitySection: View {
+    var years: [FinancialsYear]
+    var currency: String?
+
+    private var hasEmployees: Bool { years.contains { $0.employees != nil } }
+    private var hasSalesPerEmployee: Bool { years.contains { Self.salesPerEmployee($0) != nil } }
+
+    var body: some View {
+        AnalysisCard(title: "従業員数") {
+            if hasEmployees || hasSalesPerEmployee {
+                chart
+                ChartLegend(items: [
+                    LegendItem(title: "従業員数（左軸）", color: ChartStyle.primaryBar, shape: .bar),
+                    LegendItem(
+                        title: PerformanceSection.axisTitle("1人あたり売上高", side: "右軸", unit: scale?.unit),
+                        color: ChartStyle.line, shape: .line),
+                ])
+            }
+        }
+    }
+
+    private var labels: [String] { years.map { Format.fy($0.fyEnd) } }
+
+    private var scale: Format.YenScale? {
+        Format.commonScale(for: years.map(Self.salesPerEmployee), currency: currency)
+    }
+
+    static func salesPerEmployee(_ year: FinancialsYear) -> Double? {
+        guard let sales = year.sales, let employees = year.employees, employees > 0 else { return nil }
+        return sales / Double(employees)
+    }
+
+    private var employeeTicks: [Double] {
+        let values = years.compactMap { $0.employees.map(Double.init) }
+        return ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
+    }
+
+    private var salesTicks: [Double] {
+        let values = years.compactMap(Self.salesPerEmployee)
+        return ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
+    }
+
+    /// 1 人あたり売上高を左軸（従業員数）の目盛りに重ねる倍率。0 は共通。
+    private var lineFactor: Double {
+        let leftTop = employeeTicks.max() ?? 0
+        let rightTop = salesTicks.max() ?? 0
+        guard leftTop > 0, rightTop > 0 else { return 1 }
+        return leftTop / rightTop
+    }
+
+    private var domain: ClosedRange<Double> {
+        let factor = lineFactor
+        let lower = min(employeeTicks.min() ?? 0, (salesTicks.min() ?? 0) * factor)
+        let upper = max(employeeTicks.max() ?? 0, (salesTicks.max() ?? 0) * factor)
+        let pad = (upper - lower) * 0.05
+        return (lower - (lower < 0 ? pad : 0))...(upper + pad)
+    }
+
+    private var chart: some View {
+        let factor = lineFactor
+        let points = ChartMath.linePoints(years, value: Self.salesPerEmployee)
+        return Chart {
+            ForEach(years) { year in
+                if let employees = year.employees {
+                    let label = Format.fy(year.fyEnd)
+                    BarMark(x: .value("年度", label), y: .value("従業員数", Double(employees)), width: .fixed(16))
+                        .foregroundStyle(ChartStyle.primaryBar)
+                        .cornerRadius(3)
+                        .accessibilityLabel("\(label) 従業員数")
+                        .accessibilityValue("\(Format.groupedNumber(Double(employees)))人")
+                }
+            }
+            ForEach(points) { point in
+                LineMark(
+                    x: .value("年度", point.label),
+                    y: .value("1人あたり売上高", point.value * factor),
+                    series: .value("線", "sales-\(point.run)")
+                )
+                .foregroundStyle(ChartStyle.line)
+                .lineStyle(StrokeStyle(lineWidth: 2.5))
+                PointMark(x: .value("年度", point.label), y: .value("1人あたり売上高", point.value * factor))
+                    .foregroundStyle(ChartStyle.line)
+                    .symbolSize(40)
+                    .accessibilityLabel("\(point.label) 従業員あたりの売上高")
+                    .accessibilityValue(Format.autoYen(point.value, currency: currency))
+            }
+            RuleMark(y: .value("zero", 0))
+                .foregroundStyle(ChartStyle.zeroLine)
+                .lineStyle(StrokeStyle(lineWidth: 0.5))
+        }
+        .chartXScale(domain: labels)
+        .chartYScale(domain: domain)
+        .chartXAxis {
+            AxisMarks { _ in
+                AxisValueLabel()
+                    .font(.caption2)
+                    .foregroundStyle(Theme.textMuted)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: employeeTicks) { value in
+                AxisGridLine(stroke: ChartStyle.grid)
+                    .foregroundStyle(ChartStyle.gridColor)
+                AxisValueLabel {
+                    if let number = value.as(Double.self) {
+                        Text("\(Format.groupedNumber(number))人")
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                }
+            }
+            AxisMarks(position: .trailing, values: salesTicks.map { $0 * factor }) { value in
+                AxisValueLabel {
+                    if let number = value.as(Double.self) {
+                        let amount = number / factor
+                        Text(scale.map { Format.scaledYen(amount, scale: $0) } ?? Format.autoYen(amount))
                             .font(.caption2)
                             .foregroundStyle(Theme.textMuted)
                     }
