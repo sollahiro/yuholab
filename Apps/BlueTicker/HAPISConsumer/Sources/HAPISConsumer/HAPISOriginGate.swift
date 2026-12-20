@@ -14,7 +14,7 @@ public actor HAPISOriginGate {
     }
 
     /// interactive の同時本数。銘柄面は財務 3 本（financials / overview / waterfall）に、
-    /// 内訳（segment 内訳 / 地域内訳 / waterfall/segment / waterfall/geography）の 4 本が加わる。
+    /// 内訳（segment 内訳 / 地域内訳 / waterfall/geography）の 3 本が加わる。
     public static let interactiveConcurrency = 6
     /// origin は HAPIS の 60/分より短い。先読みを約 15/分に抑える。
     public static let prefetchSpacing: TimeInterval = 4

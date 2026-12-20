@@ -100,19 +100,8 @@ actor APIClient {
         try await get(path("v1/companies/\(code)/overview"), cacheTTL: ttl(for: code))
     }
 
-    /// 報告セグメントの外部売上の年次推移（新しい年が先頭）。単一セグメントや未算出は 404。
-    func segmentWaterfall(code: String, years: Int = APIClient.breakdownYears) async throws -> SegmentWaterfallResponse {
-        try await get(try segmentWaterfallURL(code: code, years: years), cacheTTL: ttl(for: code))
-    }
-
     /// 内訳カード（セグメント・地域）の年数。先読みとカードの取得で URL（＝キャッシュのキー）をそろえる。
     static let breakdownYears = 5
-
-    private func segmentWaterfallURL(code: String, years: Int) throws -> URL {
-        try queryURL(
-            "v1/companies/\(code)/waterfall/segment",
-            [("metric", "external_sales"), ("years", String(years))])
-    }
 
     private func geographyWaterfallURL(code: String, years: Int) throws -> URL {
         try queryURL("v1/companies/\(code)/waterfall/geography", [("years", String(years))])
@@ -225,12 +214,6 @@ actor APIClient {
             }) { return }
             // 内訳カード（セグメント・地域）。開いたときに取得待ちで遅れて出ないよう、ここで温めておく。
             // 404（単一セグメント・省略など）は取り直しを避けるためキャッシュされないが、先読みは続ける。
-            if await prefetchFailedRateLimit({
-                let _: SegmentWaterfallResponse = try await get(
-                    try segmentWaterfallURL(code: code, years: Self.breakdownYears),
-                    cacheTTL: ttl(for: code),
-                    hapisClass: .prefetch)
-            }) { return }
             if await prefetchFailedRateLimit({
                 let _: GeographyWaterfallResponse = try await get(
                     try geographyWaterfallURL(code: code, years: Self.breakdownYears),
