@@ -1,6 +1,5 @@
-// company_segment_transitions: 隣接年の報告セグメントつなぎ（判断の訂正に再 ingest は不要）。
+// company_segment_transitions: 隣接年の報告セグメントつなぎ。閉じた（Create は履歴維持、テーブルは DropCompanySegmentTransitions で削除）。
 
-import BltStoreCore
 import FluentKit
 import SQLKit
 
@@ -8,7 +7,7 @@ struct CreateCompanySegmentTransitions: AsyncMigration {
     var name: String { "BltServerCore.CreateCompanySegmentTransitions" }
 
     func prepare(on database: Database) async throws {
-        try await database.schema(CompanySegmentTransition.schema)
+        try await database.schema("company_segment_transitions")
             .field("id", .string, .identifier(auto: false))
             .field("code", .string, .required)
             .field("fy_end", .string, .required)
@@ -31,6 +30,6 @@ struct CreateCompanySegmentTransitions: AsyncMigration {
     }
 
     func revert(on database: Database) async throws {
-        try await database.schema(CompanySegmentTransition.schema).delete()
+        try await database.schema("company_segment_transitions").delete()
     }
 }
