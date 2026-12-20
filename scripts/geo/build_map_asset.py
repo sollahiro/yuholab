@@ -3,7 +3,7 @@
 
 入力: Natural Earth の ne_110m_admin_0_countries.geojson（パブリックドメイン）。
 出力: {"countries": {ISO2: [ring, ...]}, "markers": {ISO2: [lon, lat]}}。
-  - ring は [lon, lat] を小数1桁に丸めた点列（外周と穴を区別せず、塗りは even-odd）。
+  - ring は [lon, lat] を小数1桁に丸めた点列（外周と穴を区別せず、塗りは even-odd）。国は辞書に無いものも全部入れる（下地用）。
   - 110m に無い小さな国・地域は markers に点で入れる（辞書の国キーのうち形状の無いもの）。
 使い方: python3 -I scripts/geo/build_map_asset.py <geojson> <out.json> [<out.swift>]
   out.swift を渡すと、アプリ同梱用の Swift ソース（`WorldMapShapes`）も書く。
@@ -62,8 +62,10 @@ def main(src, dst, swift_dst=None):
     for f in data["features"]:
         p = f["properties"]
         iso = p.get("ISO_A2_EH") or p.get("ISO_A2")
-        if iso in keys:
-            countries[iso] = list(rings(f["geometry"]))
+        # 辞書に無い国も下地として全部描く。ISO が付かない地域（コソボなど）は 3 文字コードで持つ。
+        if not iso or iso == "-99":
+            iso = p["ADM0_A3"]
+        countries[iso] = list(rings(f["geometry"]))
     missing = sorted(keys - set(countries))
     unknown = [k for k in missing if k not in MARKERS]
     if unknown:

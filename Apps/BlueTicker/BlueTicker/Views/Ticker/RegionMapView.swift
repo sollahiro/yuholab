@@ -17,7 +17,7 @@ struct RegionMapPanel: View {
                 ForEach(model.items) { item in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Circle()
-                            .fill(BreakdownPalette.color(item.id))
+                            .fill(item.isOthers ? Theme.textMuted.opacity(0.35) : BreakdownPalette.color(item.id))
                             .frame(width: 10, height: 10)
                         Text(item.label)
                             .font(.subheadline)
@@ -30,7 +30,7 @@ struct RegionMapPanel: View {
                     }
                 }
             }
-            AnalysisNote(text: "最新年度の地域別売上の構成比です。地図は開示された区分の範囲を塗っています。")
+            AnalysisNote(text: "最新年度の地域別売上の構成比です。地図は開示された区分の範囲を塗っています（「その他」は塗りません）。")
         }
     }
 }
