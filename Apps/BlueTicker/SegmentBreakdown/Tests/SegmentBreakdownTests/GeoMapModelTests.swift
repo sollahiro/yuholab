@@ -145,6 +145,22 @@ import Testing
         #expect(map.items.map(\.isOthers) == [false, false, true])
     }
 
+    @Test func reportingSegmentsThatAreRegionsPaintFromExternalSales() throws {
+        let json = """
+            {"breakdown":{"rows":[
+              {"label":"日本","row_kind":"segment","segment_basis":"geographic","external_sales":{"value":60},"geo":{"kind":"KEYS","keys":["JP"]}},
+              {"label":"北米","row_kind":"segment","segment_basis":"geographic","external_sales":{"value":40},"geo":{"kind":"KEYS","keys":["R:NORTH_AMERICA"]}},
+              {"label":"調整額","row_kind":"reconciling","external_sales":{"value":-5}}
+            ]}}
+            """
+        let response = try JSONDecoder().decode(BreakdownResponse.self, from: Data(json.utf8))
+        let regions = GeoRegionsResponse(
+            version: "v", countries: expansion.countries, regions: expansion.regions)
+        let map = try #require(RegionMapModel.make(response: response, regions: regions))
+        #expect(map.items.map(\.label) == ["日本", "北米"])
+        #expect(map.fills["JP"] == 0 && map.fills["US"] == 1)
+    }
+
     @Test func regionMapModelIsNilWhenARowCannotBePainted() throws {
         let json = #"{"breakdown":{"rows":[{"label":"海外","row_kind":"segment","amount":5,"geo":{"kind":"RELATIVE"}}]}}"#
         let response = try JSONDecoder().decode(BreakdownResponse.self, from: Data(json.utf8))
