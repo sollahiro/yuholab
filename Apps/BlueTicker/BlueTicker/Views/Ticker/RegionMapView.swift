@@ -148,14 +148,17 @@ private struct RegionMapCanvas: View {
         return result
     }()
 
-    /// 行ごとの数値の置き場所（その行で塗る国のうち、最も大きい外周の重心）。
-    private func labelPositions() -> [(item: RegionMapModel.Item, lon: Double, lat: Double)] {
+    /// 行ごとの数値の置き場所（その行で塗る国のうち、最も大きい外周の重心）。110m に形状が無い小さな国は、点の位置（少し上）に置く。
+    private func labelPositions() -> [(item: RegionMapModel.Item, lon: Double, lat: Double, isMarker: Bool)] {
         items.compactMap { item in
             guard !item.isOthers else { return nil }
-            let anchor = fills.filter { $0.value == item.id }.compactMap { Self.anchors[$0.key] }
-                .max { $0.area < $1.area }
-            guard let anchor else { return nil }
-            return (item, anchor.lon, anchor.lat)
+            let isos = fills.filter { $0.value == item.id }.map(\.key)
+            let shaped = isos.compactMap { Self.anchors[$0] }.max { $0.area < $1.area }
+            if let shaped { return (item, shaped.lon, shaped.lat, false) }
+            let markers = WorldMapShapes.shapes.markers
+            guard let iso = isos.first(where: { markers[$0]?.count == 2 }), let lonLat = markers[iso]
+            else { return nil }
+            return (item, lonLat[0], lonLat[1], true)
         }
     }
 
@@ -182,7 +185,8 @@ private struct RegionMapCanvas: View {
                     let minY = points.map(\.y).min(), let maxY = points.map(\.y).max(),
                     maxX > minX, maxY > minY
                 {
-                    ez = min(size.width * 0.7 / (maxX - minX), size.height * 0.75 / (maxY - minY))
+                    // 日本だけで枠を埋めず、隣の大陸（中国の半分ほど）が見える程度まで引く。
+                    ez = min(size.width * 0.7 / (maxX - minX), size.height * 0.75 / (maxY - minY)) * 0.5
                     ef = CGPoint(x: (minX + maxX) / 2, y: (minY + maxY) / 2)
                     ep = CGSize(width: size.width / 2 - ef.x, height: size.height / 2 - ef.y)
                 }
@@ -215,7 +219,8 @@ private struct RegionMapCanvas: View {
                     .font(fit == nil ? .caption.bold() : .title2.bold())
                 let white = context.resolve(text.foregroundStyle(Color.white))
                 let black = context.resolve(text.foregroundStyle(Color.black))
-                let base = point([label.lon, label.lat])
+                var base = point([label.lon, label.lat])
+                if label.isMarker { base.y -= 12 }
                 let textSize = white.measure(in: size)
                 func frame(_ center: CGPoint) -> CGRect {
                     CGRect(
