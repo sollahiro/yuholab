@@ -191,6 +191,20 @@ import Testing
         #expect(map.items.map(\.label) == ["日本", "海外"] && map.items.map(\.isOthers) == [false, true])
     }
 
+    @Test func japanAndOthersOnlyAlsoFitsToJapan() throws {
+        let json = """
+            {"breakdown":{"rows":[
+              {"label":"日本","row_kind":"segment","amount":87,"geo":{"kind":"KEYS","keys":["JP"]}},
+              {"label":"その他","row_kind":"segment","amount":13,"geo":{"kind":"OTHERS","parent":"R:WORLD"}}
+            ]}}
+            """
+        let response = try JSONDecoder().decode(BreakdownResponse.self, from: Data(json.utf8))
+        let regions = GeoRegionsResponse(
+            version: "v", countries: expansion.countries, regions: expansion.regions)
+        let map = try #require(RegionMapModel.make(response: response, regions: regions))
+        #expect(map.fit == "JP" && map.fills == ["JP": 0])
+    }
+
     @Test func domesticOnlyIsNilWhenOtherRowsExist() {
         let rows = [
             row("日本", 50, keys: ["JP"]), row("海外", 30, "RELATIVE", keys: ["OVERSEAS"]),

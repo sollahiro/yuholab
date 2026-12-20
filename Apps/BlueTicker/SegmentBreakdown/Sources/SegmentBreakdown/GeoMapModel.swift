@@ -133,7 +133,7 @@ struct RegionMapModel: Equatable {
     var fit: String? = nil
 
     /// 範囲の無い「その他」（塗られていない領域全体）。親が世界全体でない（限られた地域の）「その他」は含まない。
-    private static func isUnpaintedOthers(_ row: GeoRowInput) -> Bool {
+    fileprivate static func isUnpaintedOthers(_ row: GeoRowInput) -> Bool {
         // 親が世界全体（R:WORLD）の「その他」も、範囲が無いのと同じ（塗られていない領域全体）。
         row.kind == "OTHERS" && (row.parent == nil || row.parent == "R:WORLD")
     }
@@ -142,9 +142,10 @@ struct RegionMapModel: Equatable {
 
     static func make(response: BreakdownResponse, regions: GeoRegionsResponse) -> RegionMapModel? {
         let rows = GeoRowInput.rows(from: response)
+        // 日本と海外（国内・海外だけの開示、日本とその他だけ）は、日本だけを大きく塗る。
+        if let domestic = domesticOnly(rows: rows) { return domestic }
         guard case .success(let geo) = GeoMapModel.build(rows: rows, expansion: GeoExpansion(regions)) else {
-            // 日本と海外（国内・海外だけの開示）は、日本だけを大きく塗る。
-            return domesticOnly(rows: rows)
+            return nil
         }
         let order = rows.indices.sorted { rows[$0].value > rows[$1].value }
         let total = rows.reduce(0) { $0 + $1.value }
@@ -164,14 +165,15 @@ struct RegionMapModel: Equatable {
         return RegionMapModel(items: items, fills: fills)
     }
 
-    /// 日本と海外だけの開示（「日本」「海外」・「国内」「海外」）。日本だけを塗り、地図は日本が枠いっぱいに入る大きさにする。
+    /// 日本と海外だけの開示（「日本」「海外」・「国内」「海外」・「日本」「その他」）。日本だけを塗り、地図は日本が枠いっぱいに入る大きさにする。
     /// 日本・海外以外の行があるときは nil。
     static func domesticOnly(rows: [GeoRowInput]) -> RegionMapModel? {
         func isDomestic(_ row: GeoRowInput) -> Bool {
             (row.kind == "KEYS" && row.keys == ["JP"]) || (row.kind == "RELATIVE" && row.keys.contains("DOMESTIC"))
         }
+        // 海外（RELATIVE）のほか、日本以外の全体を指す範囲の無い「その他」も、日本だけを塗る表示の対象。
         func isOverseas(_ row: GeoRowInput) -> Bool {
-            row.kind == "RELATIVE" && row.keys.contains("OVERSEAS")
+            (row.kind == "RELATIVE" && row.keys.contains("OVERSEAS")) || RegionMapModel.isUnpaintedOthers(row)
         }
         guard rows.contains(where: isDomestic), rows.allSatisfy({ isDomestic($0) || isOverseas($0) }) else {
             return nil
