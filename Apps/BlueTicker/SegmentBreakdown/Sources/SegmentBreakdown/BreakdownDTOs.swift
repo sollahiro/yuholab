@@ -209,6 +209,8 @@ struct BreakdownResponse: Codable {
         var profit: Cell?
         /// この書類の前期列にある、この書類の区分での前期の外部売上。前期列を読めた行だけに付く（古い行には無い）。
         var priorYearExternalSales: Cell?
+        /// 地理タグ（地域別の行のうちタグが付いたもの）。古い行・対象外の行には無い。
+        var geo: Geo?
 
         enum CodingKeys: String, CodingKey {
             case label
@@ -219,10 +221,28 @@ struct BreakdownResponse: Codable {
             case externalSales = "external_sales"
             case profit
             case priorYearExternalSales = "prior_year_external_sales"
+            case geo
         }
     }
 
     struct Cell: Codable {
         var value: Double?
     }
+
+    /// 行の地理タグ（`GeoRowTag` の公開 JSON）。`kind` は KEYS / DIFFERENCE / OTHERS / RELATIVE / NON_GEO / UNRESOLVED。
+    struct Geo: Codable {
+        var kind: String
+        var keys: [String]?
+        var parent: String?
+        var base: String?
+        var except: [String]?
+        var reason: String?
+    }
+}
+
+/// `GET /v1/geo/regions` の公開 JSON。
+struct GeoRegionsResponse: Codable {
+    var version: String
+    var countries: [String]
+    var regions: [String: [String]]
 }
