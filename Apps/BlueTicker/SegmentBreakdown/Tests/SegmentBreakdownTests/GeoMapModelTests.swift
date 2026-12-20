@@ -126,6 +126,25 @@ import Testing
         #expect(map.items.map(\.isOthers) == [false, false, true])
     }
 
+    @Test func othersWithAParentRegionArePaintedInsideThatRegion() throws {
+        let json = """
+            {"breakdown":{"rows":[
+              {"label":"日本","row_kind":"segment","amount":50,"geo":{"kind":"KEYS","keys":["JP"]}},
+              {"label":"その他（アジア）","row_kind":"segment","amount":20,"geo":{"kind":"OTHERS","parent":"R:ASIA"}},
+              {"label":"その他","row_kind":"segment","amount":5,"geo":{"kind":"OTHERS"}}
+            ]}}
+            """
+        let response = try JSONDecoder().decode(BreakdownResponse.self, from: Data(json.utf8))
+        let regions = GeoRegionsResponse(
+            version: "v", countries: expansion.countries, regions: expansion.regions)
+        let map = try #require(RegionMapModel.make(response: response, regions: regions))
+        #expect(map.items.map(\.label) == ["日本", "その他（アジア）", "その他"])
+        // アジアの中の塗られていない国（中国・韓国）だけを塗る。範囲の無い「その他」は塗らない。
+        #expect(map.fills["JP"] == 0 && map.fills["CN"] == 1 && map.fills["KR"] == 1)
+        #expect(map.fills["US"] == nil && map.fills["DE"] == nil)
+        #expect(map.items.map(\.isOthers) == [false, false, true])
+    }
+
     @Test func regionMapModelIsNilWhenARowCannotBePainted() throws {
         let json = #"{"breakdown":{"rows":[{"label":"海外","row_kind":"segment","amount":5,"geo":{"kind":"RELATIVE"}}]}}"#
         let response = try JSONDecoder().decode(BreakdownResponse.self, from: Data(json.utf8))
