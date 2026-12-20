@@ -6,11 +6,11 @@ import Testing
 @Suite struct BusinessBarModelTests {
     private func row(
         _ label: String, _ sales: Double?, prior: Double? = nil, kind: String = "segment",
-        basis: String? = "business"
+        basis: String? = "business", profit: Double? = nil
     ) -> BreakdownResponse.Row {
         BreakdownResponse.Row(
             label: label, rowKind: kind, segmentKey: label, segmentBasis: basis, amount: nil,
-            externalSales: sales.map { .init(value: $0) }, profit: nil,
+            externalSales: sales.map { .init(value: $0) }, profit: profit.map { .init(value: $0) },
             priorYearExternalSales: prior.map { .init(value: $0) })
     }
 
@@ -49,6 +49,13 @@ import Testing
                 row("小計", 100, kind: "subtotal"), row("日本", 50, basis: "geographic"), row("空", nil),
             ]))
         #expect(model.slices.map(\.label) == ["A", "B"])
+    }
+
+    @Test func marginIsProfitOverExternalSalesAndNilWithoutProfit() throws {
+        let model = try #require(BusinessBar.build(rows: [row("A", 80, profit: 8), row("B", 20, profit: -2), row("C", 10)]))
+        #expect(model.slices[0].margin == 0.1)
+        #expect(model.slices[1].margin == -0.1)
+        #expect(model.slices[2].margin == nil)
     }
 
     @Test func fewerThanTwoSegmentsGivesNoBar() {
