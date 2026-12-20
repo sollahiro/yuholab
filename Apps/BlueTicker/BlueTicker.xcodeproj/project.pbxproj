@@ -38,6 +38,7 @@
 		AA0000000000000000000081 /* StackedLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000081 /* StackedLayout.swift */; };
 		AA0000000000000000000082 /* BreakdownBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000082 /* BreakdownBuilder.swift */; };
 		AA0000000000000000000199 /* GeoMapModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000199 /* GeoMapModel.swift */; };
+		AA000000000000000000019A /* BusinessBarModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000000000000000000019A /* BusinessBarModel.swift */; };
 		AA0000000000000000000083 /* BreakdownCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000083 /* BreakdownCards.swift */; };
 		AA0000000000000000000090 /* CapexHealthCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000090 /* CapexHealthCards.swift */; };
 		AA0000000000000000000040 /* FeedRSS.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000040 /* FeedRSS.swift */; };
@@ -92,6 +93,7 @@
 		BB0000000000000000000081 /* StackedLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StackedLayout.swift; sourceTree = "<group>"; };
 		BB0000000000000000000082 /* BreakdownBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BreakdownBuilder.swift; sourceTree = "<group>"; };
 		BB0000000000000000000199 /* GeoMapModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeoMapModel.swift; sourceTree = "<group>"; };
+		BB000000000000000000019A /* BusinessBarModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BusinessBarModel.swift; sourceTree = "<group>"; };
 		BB0000000000000000000083 /* BreakdownCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BreakdownCards.swift; sourceTree = "<group>"; };
 		BB0000000000000000000090 /* CapexHealthCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapexHealthCards.swift; sourceTree = "<group>"; };
 		BB0000000000000000000040 /* FeedRSS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedRSS.swift; sourceTree = "<group>"; };
@@ -248,6 +250,7 @@
 				BB0000000000000000000081 /* StackedLayout.swift */,
 				BB0000000000000000000082 /* BreakdownBuilder.swift */,
 				BB0000000000000000000199 /* GeoMapModel.swift */,
+				BB000000000000000000019A /* BusinessBarModel.swift */,
 			);
 			name = SegmentBreakdown;
 			path = SegmentBreakdown/Sources/SegmentBreakdown;
@@ -390,6 +393,7 @@
 				AA0000000000000000000081 /* StackedLayout.swift in Sources */,
 				AA0000000000000000000082 /* BreakdownBuilder.swift in Sources */,
 				AA0000000000000000000199 /* GeoMapModel.swift in Sources */,
+				AA000000000000000000019A /* BusinessBarModel.swift in Sources */,
 				AA0000000000000000000083 /* BreakdownCards.swift in Sources */,
 				AA0000000000000000000090 /* CapexHealthCards.swift in Sources */,
 				AA0000000000000000000040 /* FeedRSS.swift in Sources */,
