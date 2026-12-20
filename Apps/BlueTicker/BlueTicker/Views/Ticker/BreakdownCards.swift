@@ -58,11 +58,6 @@ struct RegionSection: View {
 // MARK: - 取得
 
 struct SegmentCardModel {
-    var columns: [BreakdownColumnInput]
-    var layout: BreakdownLayout
-    var rows: [SegmentSummaryRow]
-    /// 年（列のラベル）ごとのセグメント利益。キーは区分のキー。取れていない年は無い。
-    var profitsByColumn: [String: [String: Double]] = [:]
     /// 最新期の `sales_basis`。`bank` は、売上高に代えて業務粗利益を載せた銀行。
     var salesBasis: String? = nil
 }
@@ -141,20 +136,7 @@ struct BreakdownModel {
                 regionWaterfall: (await regionResult).response, update: update)
             return (await regionResult).missingReason
         }
-        let layout = StackedLayout.make(columns: columns)
-        // 過去の年の利益（棒をタップしたときの表）も、最新期と並べて取り始める。
-        async let pastProfits = loadPastSegmentProfits(code: code, waterfall: waterfall, latestLabel: latest.label)
-        func segmentModel(
-            _ profitByKey: [String: Double], past: [String: [String: Double]] = [:]
-        ) -> SegmentCardModel {
-            var profits = past
-            if !profitByKey.isEmpty { profits[latest.label] = profitByKey }
-            return SegmentCardModel(
-                columns: columns, layout: layout,
-                rows: BreakdownSummary.segmentRows(columns: columns, layout: layout, profitByKey: profitByKey),
-                profitsByColumn: profits,
-                salesBasis: waterfall.years.first?.salesBasis)
-        }
+        let segment = SegmentCardModel(salesBasis: waterfall.years.first?.salesBasis)
 
         // 最新年度の事業別（横棒 1 本）は、最新の有報の内訳の行から組む。最初の表示から出すため、ここで待つ。
         let detailResponse = await detail
@@ -162,19 +144,10 @@ struct BreakdownModel {
         let bar = BusinessBar.build(rows: detailRows)
         let barYear = waterfall.years.compactMap(\.fyEnd).max().map { Format.fyJapanese($0) }
 
-        // 1 段目: 棒と、利益なしの表。
-        await update(BreakdownModel(segment: segmentModel([:]), businessBar: bar, businessBarYear: barYear, region: nil))
-
-        // 2 段目: 利益。セグメントがすべて地域の会社は、地域カードを出さない。
-        var profitByKey: [String: Double] = [:]
-        for row in detailRows {
-            if let profit = row.profit?.value { profitByKey[row.segmentKey ?? row.label] = profit }
-        }
-        await update(BreakdownModel(segment: segmentModel(profitByKey), businessBar: bar, businessBarYear: barYear, region: nil))
-        let segment = segmentModel(profitByKey, past: await pastProfits)
+        // 1 段目: 事業別の棒。地域は続けて取る。
         await update(BreakdownModel(segment: segment, businessBar: bar, businessBarYear: barYear, region: nil))
 
-        // 3 段目: 地域。
+        // 2 段目: 地域。
         // 事業名の区分が 1 つも無いときだけ（地域カードが同じ内容の繰り返しになる）。事業と地域が混ざる会社（日本ペイント）は出す。
         let segmentRows = detailRows.filter { $0.rowKind == "segment" }
         let geographic = !segmentRows.isEmpty
@@ -243,30 +216,6 @@ struct BreakdownModel {
             if mapped.map != nil {
                 await update(BreakdownModel(segment: nil, region: mapped, singleSegment: true))
             }
-        }
-    }
-
-    /// 最新期より前の年のセグメント利益を並列に取る。戻り値は列のラベル → 区分のキー → 利益。取れなかった年は無い。
-    private static func loadPastSegmentProfits(
-        code: String, waterfall: SegmentWaterfallResponse, latestLabel: String
-    ) async -> [String: [String: Double]] {
-        await withTaskGroup(of: (String, [String: Double]).self) { group in
-            for year in waterfall.years {
-                let label = Format.fy(year.fyEnd)
-                guard label != latestLabel, let docId = year.docId else { continue }
-                group.addTask {
-                    let rows = (try? await APIClient.shared.breakdown(code: code, axis: "segment", docId: docId))?
-                        .breakdown?.rows ?? []
-                    var profits: [String: Double] = [:]
-                    for row in rows {
-                        if let profit = row.profit?.value { profits[row.segmentKey ?? row.label] = profit }
-                    }
-                    return (label, profits)
-                }
-            }
-            var results: [String: [String: Double]] = [:]
-            for await (label, profits) in group where !profits.isEmpty { results[label] = profits }
-            return results
         }
     }
 
@@ -552,46 +501,6 @@ private struct BarModePicker: View {
     }
 }
 
-private struct SegmentCard: View {
-    var model: SegmentCardModel
-    @State private var mode: BarMode = .amount
-    /// 棒をタップして選んだ年（列の番号）。nil は最新期。
-    @State private var selected: Int?
-
-    /// マイナスの区分がある会社は合計が定まらないので、100% 棒には切り替えない。
-    private var canNormalize: Bool { !model.layout.hasNegative }
-    private var layout: BreakdownLayout {
-        mode == .share && canNormalize
-            ? StackedLayout.make(columns: model.columns, normalized: true) : model.layout
-    }
-
-    private var selectedIndex: Int {
-        let last = model.columns.count - 1
-        guard let selected, model.columns.indices.contains(selected) else { return last }
-        return selected
-    }
-
-    var body: some View {
-        AnalysisCard(
-            title: "セグメント別売上高",
-            accessory: canNormalize ? AnyView(BarModePicker(mode: $mode)) : nil
-        ) {
-            StackedBarChart(
-                layout: layout, accessibilityText: "セグメント別の外部売上の年次推移",
-                selected: selectedIndex, onSelect: { selected = $0 })
-            YearTables(count: model.columns.count, selected: selectedIndex) { index in
-                SegmentYearTable(model: model, index: index)
-            }
-            if model.salesBasis == "bank" {
-                AnalysisNote(text: "銀行のため、一般企業の売上高に代えて業務粗利益を表示しています。")
-            }
-            if model.layout.hasNegative {
-                AnalysisNote(text: "マイナスの区分は0から下向きに積んでいます。")
-            }
-        }
-    }
-}
-
 /// 年ごとの表を重ねて置き、選んだ年だけを見せる。いちばん行の多い年の高さでそろうので、年を変えてもカードの高さが変わらない。
 private struct YearTables<Table: View>: View {
     var count: Int
@@ -635,92 +544,6 @@ private func shareText(_ ratio: Double?) -> String {
     guard let ratio else { return "—" }
     let percent = (ratio * 1000).rounded() / 10
     return Format.percent(percent == 0 ? 0 : ratio * 100)
-}
-
-/// セグメントの 1 年分の表（区分・売上高・構成比・利益と合計）。
-private struct SegmentYearTable: View {
-    var model: SegmentCardModel
-    var index: Int
-
-    private let salesWidth: CGFloat = 76
-    private let shareWidth: CGFloat = 50
-    private let profitWidth: CGFloat = 76
-
-    private var rows: [BreakdownColumnRow] {
-        BreakdownSummary.columnRows(columns: model.columns, layout: model.layout, index: index)
-    }
-
-    private var label: String {
-        model.columns.indices.contains(index) ? model.columns[index].label : ""
-    }
-
-    private var profits: [String: Double] { model.profitsByColumn[label] ?? [:] }
-
-    /// 銀行はセグメント別に業務粗利益を開示するので、表の見出しもそれに合わせる。
-    private var salesTitle: String { model.salesBasis == "bank" ? "業務粗利益" : "売上高" }
-
-    private var salesColumn: AmountColumn {
-        AmountColumn(values: model.columns.flatMap { $0.items.map(\.value) })
-    }
-
-    private var profitsColumn: AmountColumn {
-        AmountColumn(values: model.profitsByColumn.values.flatMap { $0.values })
-    }
-
-    var body: some View {
-        let sales = salesColumn
-        let profitColumn = profitsColumn
-        let total = rows.reduce(0) { $0 + $1.value }
-        let shown = rows.compactMap { profits[$0.key] }
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .bottom, spacing: 8) {
-                Text(label)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(tableHeader(salesTitle, unit: sales.unit))
-                    .frame(width: salesWidth, alignment: .trailing)
-                Text("構成比").frame(width: shareWidth, alignment: .trailing)
-                Text(tableHeader("利益", unit: profitColumn.unit))
-                    .frame(width: profitWidth, alignment: .trailing)
-            }
-            // 見出しは縮めず同じ大きさにそろえる。単位は名前の下の行に置く。
-            .font(.caption)
-            .foregroundStyle(Theme.textMuted)
-            .multilineTextAlignment(.trailing)
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
-            ForEach(rows) { row in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    SeriesLabel(label: row.label, colorIndex: row.colorIndex, mark: row.mark)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(row.mark == .noSales ? "売上なし" : sales.text(row.value))
-                        .foregroundStyle(row.mark == .noSales ? Theme.textMuted : BreakdownFormat.signColor(row.value, neutralPositive: true))
-                        .frame(width: salesWidth, alignment: .trailing)
-                    Text(shareText(row.share))
-                        .frame(width: shareWidth, alignment: .trailing)
-                    Text(profitColumn.text(profits[row.key]))
-                        .foregroundStyle(BreakdownFormat.signColor(profits[row.key], neutralPositive: true))
-                        .frame(width: profitWidth, alignment: .trailing)
-                }
-                .font(.footnote.monospacedDigit())
-            }
-            Divider().overlay(Color.white.opacity(0.12))
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("合計")
-                    .foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(sales.text(total))
-                    .frame(width: salesWidth, alignment: .trailing)
-                // 合計の構成比（100%）は出さない。列の幅だけ取って、ほかの列をそろえる。
-                Text("")
-                    .frame(width: shareWidth, alignment: .trailing)
-                Text(shown.isEmpty ? "—" : profitColumn.text(shown.reduce(0, +)))
-                    .foregroundStyle(BreakdownFormat.signColor(shown.isEmpty ? nil : shown.reduce(0, +), neutralPositive: true))
-                    .frame(width: profitWidth, alignment: .trailing)
-            }
-            .font(.footnote.monospacedDigit().bold())
-            .lineLimit(1)
-        }
-    }
 }
 
 private struct RegionCard: View {
