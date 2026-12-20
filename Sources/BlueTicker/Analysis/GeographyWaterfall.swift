@@ -25,6 +25,33 @@ public enum GeographyWaterfall {
         return n - o == 1
     }
 
+    /// 報告セグメントが地域別の書類の `segment` 軸を、地域別（geography 軸）の1年分に読み替える。
+    /// 地域別の開示が「セグメント情報に同じ」と省略された年を、年次推移に載せるために使う。
+    /// 対象は、区分の行がすべて `segment_basis=geographic`（2 行以上）の書類だけ。事業別のセグメントは使わない。
+    /// 金額は外部売上のセル。外部売上が無い行は落とす（地域の合計は行の和）。読み替えられなければ nil。
+    public static func geographyPayload(fromGeographicSegments payload: BreakdownSnapshotPayload)
+        -> BreakdownSnapshotPayload?
+    {
+        guard payload.axis == breakdownAxisSegment else { return nil }
+        let segments = payload.rows.filter { $0.rowKind == "segment" }
+        guard segments.count >= 2,
+            segments.allSatisfy({ $0.segmentBasis == breakdownSegmentBasisGeographic })
+        else { return nil }
+        let rows = segments.compactMap { row -> BreakdownRowPayload? in
+            guard let value = row.externalSales?.value, value > 0 else { return nil }
+            var converted = BreakdownRowPayload(
+                labelRaw: row.labelRaw, label: row.label, amount: value, profit: nil,
+                rowKind: "segment")
+            converted.segmentKey = row.segmentKey
+            return converted
+        }
+        guard rows.count >= 2 else { return nil }
+        return BreakdownSnapshotPayload(
+            axis: breakdownAxisGeography, denominator: rows.reduce(0) { $0 + $1.amount },
+            denominatorTag: payload.denominatorTag, rows: rows, sourceKind: payload.sourceKind,
+            needsReview: false, warnings: [])
+    }
+
     /// これ以上は粗くしない（`GeographyRegion.liftTables` の最大の段）。
     static let maxLiftLevel = 2
 
