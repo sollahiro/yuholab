@@ -1557,9 +1557,7 @@ private struct PerShareCharts: View {
                 }
             }
             AxisMarks(position: .trailing, values: netTicks.map { $0 * factor }) { value in
-                // 右軸の目盛りにも、左軸と同じ点線の罫線を引く。
-                AxisGridLine(stroke: ChartStyle.grid)
-                    .foregroundStyle(ChartStyle.gridColor)
+                // 右軸の目盛りには罫線を引かない（左軸の罫線と二重になって見づらいため）。
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
                         let amount = factor == 0 ? 0 : number / factor

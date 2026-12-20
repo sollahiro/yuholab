@@ -408,7 +408,7 @@ struct FinancialHealthSection: View {
 
     private var ticks: [Double] {
         let values = years.compactMap { kind.ratio($0) }
-        return NiceTicks.make(lower: 0, upper: values.max() ?? 0, count: 4)
+        return NiceTicks.make(lower: values.min() ?? 0, upper: values.max() ?? 0, count: 4)
     }
 
     private var chart: some View {
