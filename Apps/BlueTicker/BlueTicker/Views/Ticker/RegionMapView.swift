@@ -223,14 +223,23 @@ private struct RegionMapCanvas: View {
             // 構成比の大きい行から順に置き、先に置いた数値と重なるときは近くの空いた場所へずらす。
             let bounds = CGRect(origin: .zero, size: size)
             var placed: [CGRect] = []
+            // 110m に形状が無い小さな国・地域は点で出す（塗る国だけ）。数値より先に描き、数値が点に重ならないよう点の位置を空けておく。
+            for (iso, lonLat) in shapes.markers where lonLat.count == 2 {
+                guard let rank = fills[iso] else { continue }
+                let center = point(lonLat)
+                placed.append(CGRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10))
+                let dot = Path(ellipseIn: CGRect(x: center.x - 3.5, y: center.y - 3.5, width: 7, height: 7))
+                context.fill(dot, with: .color(BreakdownPalette.color(rank)))
+                context.stroke(dot, with: .color(Color.black.opacity(0.4)), lineWidth: 0.6)
+            }
             for label in labelPositions().sorted(by: { $0.item.share > $1.item.share }) {
                 let text = Text(label.item.shareText ?? Format.percent(label.item.share * 100))
                     .font(fit == ["JP"] ? .title2.bold() : .caption.bold())
                 let white = context.resolve(text.foregroundStyle(Color.white))
                 let black = context.resolve(text.foregroundStyle(Color.black))
                 var base = point([label.lon, label.lat])
-                if label.isMarker { base.y -= 12 }
                 let textSize = white.measure(in: size)
+                if label.isMarker { base.y -= textSize.height / 2 + 7 }
                 func frame(_ center: CGPoint) -> CGRect {
                     CGRect(
                         x: center.x - textSize.width / 2 - 1, y: center.y - textSize.height / 2 - 1,
@@ -259,14 +268,6 @@ private struct RegionMapCanvas: View {
                     context.draw(black, at: CGPoint(x: center.x + dx, y: center.y + dy))
                 }
                 context.draw(white, at: center)
-            }
-            // 110m に形状が無い小さな国・地域は点で出す（塗る国だけ）。
-            for (iso, lonLat) in shapes.markers where lonLat.count == 2 {
-                guard let rank = fills[iso] else { continue }
-                let center = point(lonLat)
-                let dot = Path(ellipseIn: CGRect(x: center.x - 3.5, y: center.y - 3.5, width: 7, height: 7))
-                context.fill(dot, with: .color(BreakdownPalette.color(rank)))
-                context.stroke(dot, with: .color(Color.black.opacity(0.4)), lineWidth: 0.6)
             }
         }
     }
