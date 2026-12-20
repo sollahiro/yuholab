@@ -61,6 +61,8 @@ struct StoryViewer: View {
     @State private var dismissCommitted = false
     /// 事業利益の増減要因が横にスライドしている間は、左右のスワイプで会社を送らない。
     @State private var chartScrolls = false
+    /// 世界地図を拡大している間（地図のドラッグでカードを動かさない）。
+    @State private var mapZoomed = false
     /// 会社を送るときに、次の画面が入ってくる向き。
     @State private var direction: Edge = .trailing
     @State private var watchToast: WatchToast?
@@ -285,7 +287,7 @@ struct StoryViewer: View {
     /// 自動送りを止める間。指で動かしている・グラフをスライドしている・説明を開いている・
     /// アプリが裏にある・VoiceOver を使っているとき。
     private var autoAdvancePaused: Bool {
-        chartScrolls || holdsAutoAdvance || dismissing || dragOffset != .zero || showsTable
+        chartScrolls || mapZoomed || holdsAutoAdvance || dismissing || dragOffset != .zero || showsTable
             || scenePhase != .active || voiceOverEnabled
     }
 
@@ -386,7 +388,7 @@ struct StoryViewer: View {
                 }
                 // 中身がホームインジケータの上に収まるときは、動かさない（上へ引き上げて数値の表を出すときに、
                 // 余白の分だけカードが一緒に上へ動いてカクつくため。2026-12-16）。
-                .scrollDisabled(fitsWithoutScroll)
+                .scrollDisabled(fitsWithoutScroll || mapZoomed)
                 .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
                     cardViewportHeight = height
                 }
@@ -449,6 +451,10 @@ struct StoryViewer: View {
         .backgroundPreferenceValue(ChartScrollsHorizontallyKey.self) { scrolls in
             Color.clear
                 .onChange(of: scrolls, initial: true) { _, value in chartScrolls = value }
+        }
+        .backgroundPreferenceValue(StoryMapZoomedKey.self) { zoomed in
+            Color.clear
+                .onChange(of: zoomed, initial: true) { _, value in mapZoomed = value }
         }
         .backgroundPreferenceValue(StoryHoldsAutoAdvanceKey.self) { holds in
             Color.clear
@@ -552,6 +558,7 @@ struct StoryViewer: View {
         // 下へのスワイプ中はストーリー自体が指に付いて動き縮むので、画面の座標で測る。
         DragGesture(minimumDistance: 15, coordinateSpace: .global)
             .onChanged { value in
+                guard !mapZoomed else { return }
                 guard !dismissCommitted, !tableToggledInDrag else { return }
                 let dx = value.translation.width
                 let dy = value.translation.height
@@ -583,6 +590,7 @@ struct StoryViewer: View {
                 }
             }
             .onEnded { value in
+                guard !mapZoomed else { return }
                 if dismissCommitted {
                     dismissCommitted = false
                     return

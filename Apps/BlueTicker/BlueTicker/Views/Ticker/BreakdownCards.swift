@@ -123,6 +123,7 @@ struct BreakdownModel {
             _ = await detail
             if await APIClient.shared.segmentNotFoundReason(code: code) == singleSegmentReason {
                 await loadSingleSegment(
+                    code: code,
                     latestGeographyMissing: (await regionResult).missingReason,
                     regionWaterfall: (await regionResult).response, update: update)
             }
@@ -135,6 +136,7 @@ struct BreakdownModel {
         guard let latest = columns.last else { return (await regionResult).missingReason }
         guard latest.items.count >= 2 else {
             await loadSingleSegment(
+                code: code,
                 latestGeographyMissing: (await regionResult).missingReason,
                 regionWaterfall: (await regionResult).response, update: update)
             return (await regionResult).missingReason
@@ -221,7 +223,7 @@ struct BreakdownModel {
 
     /// 単一セグメントの会社: 「単一セグメント」のカードを出し、地域は取れれば続けて出す。
     private static func loadSingleSegment(
-        latestGeographyMissing: String?, regionWaterfall: GeographyWaterfallResponse?,
+        code: String, latestGeographyMissing: String?, regionWaterfall: GeographyWaterfallResponse?,
         update: @MainActor (BreakdownModel) -> Void
     ) async {
         await update(BreakdownModel(segment: nil, region: nil, singleSegment: true))
@@ -231,6 +233,16 @@ struct BreakdownModel {
             let region = regionModel(columns: BreakdownBuilder.geographyColumns(response) { Format.fy($0.fyEnd) })
         {
             await update(BreakdownModel(segment: nil, region: region, singleSegment: true))
+            // 最新年度の世界地図。取れない・塗れないときは地図なし（グラフだけ）。
+            async let geoRegions = try? APIClient.shared.geoRegions()
+            let latest = try? await APIClient.shared.breakdown(code: code, axis: "geography")
+            var mapped = region
+            if let latest, let regions = await geoRegions {
+                mapped.map = RegionMapModel.make(response: latest, regions: regions)
+            }
+            if mapped.map != nil {
+                await update(BreakdownModel(segment: nil, region: mapped, singleSegment: true))
+            }
         }
     }
 
@@ -491,19 +503,11 @@ private struct RegionOmittedCard: View {
         }
     }
 
-    /// 日本だけの会社は、地図を出さず日本の割合を横棒で示す（グラフだけ。切り替えボタンは出さない）。
-    private var domestic: DomesticShare? {
-        switch reason {
-        case "domestic_dominant_90pct": return .over90
-        case "no_overseas_sales": return .all
-        default: return nil
-        }
-    }
-
     var body: some View {
         AnalysisCard(title: "地域別売上高") {
-            if let domestic {
-                DomesticShareBar(share: domestic)
+            if reason == "domestic_dominant_90pct" || reason == "no_overseas_sales" {
+                // 国内だけの会社は、地図の日本だけを大きく塗り、「90%+」「100%」を載せる（切り替えボタンは出さない）。
+                RegionMapPanel(model: .domesticDominant(over90: reason == "domestic_dominant_90pct"))
                 AnalysisNote(text: note)
             } else {
                 Text(headline)
@@ -511,70 +515,6 @@ private struct RegionOmittedCard: View {
                     .foregroundStyle(Theme.text)
                 AnalysisNote(text: note)
             }
-        }
-    }
-}
-
-/// 日本の割合の開示のしかた。9 割超は「90%+」と「<10%」（斜線）、全部が国内は「100%」。
-private enum DomesticShare {
-    case over90
-    case all
-
-    var domesticText: String { self == .over90 ? "90%+" : "100%" }
-    var overseasText: String? { self == .over90 ? "<10%" : nil }
-    var domesticShare: Double { self == .over90 ? 0.9 : 1 }
-}
-
-private struct DomesticShareBar: View {
-    var share: DomesticShare
-
-    var body: some View {
-        let color = BreakdownPalette.color(0)
-        VStack(alignment: .leading, spacing: 10) {
-            GeometryReader { proxy in
-                let split = proxy.size.width * share.domesticShare
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(color).frame(width: split)
-                    if share.overseasText != nil {
-                        Canvas { context, size in
-                            let rect = CGRect(x: split, y: 0, width: size.width - split, height: size.height)
-                            var clipped = context
-                            clipped.clip(to: Path(rect))
-                            var path = Path()
-                            var x = rect.minX - rect.height
-                            while x < rect.maxX {
-                                path.move(to: CGPoint(x: x, y: rect.maxY))
-                                path.addLine(to: CGPoint(x: x + rect.height, y: rect.minY))
-                                x += 5
-                            }
-                            clipped.stroke(path, with: .color(Theme.textMuted), lineWidth: 1.5)
-                        }
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-            }
-            .frame(height: 28)
-            HStack(spacing: 16) {
-                legend(color: color, name: "日本", value: share.domesticText, hatched: false)
-                if let overseas = share.overseasText {
-                    legend(color: Theme.textMuted, name: "海外", value: overseas, hatched: true)
-                }
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            "地域別売上の構成。日本 \(share.domesticText)"
-                + (share.overseasText.map { "、海外 \($0)" } ?? ""))
-    }
-
-    private func legend(color: Color, name: String, value: String, hatched: Bool) -> some View {
-        HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 2)
-                .fill(hatched ? color.opacity(0.35) : color)
-                .frame(width: 10, height: 10)
-            Text("\(name) \(value)")
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(Theme.text)
         }
     }
 }
