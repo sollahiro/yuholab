@@ -28,7 +28,8 @@ struct SegmentSection: View {
     var body: some View {
         // 最新年度の事業別（横棒 1 本）。作れない会社は、年次推移のカードで補わず、その旨だけ出す。
         if let bar = model?.businessBar {
-            BusinessBarCard(model: bar, salesBasis: model?.segment?.salesBasis)
+            BusinessBarCard(
+                model: bar, salesBasis: model?.segment?.salesBasis, yearLabel: model?.businessBarYear)
         } else if model?.segment != nil {
             BusinessBarUnavailableCard(regionIsSegment: model?.regionIsSegment == true)
         } else if model?.singleSegment == true {
@@ -76,6 +77,8 @@ struct BreakdownModel {
     var segment: SegmentCardModel?
     /// 最新年度の事業別（横棒 1 本）。最新の有報の事業別の行から組む。
     var businessBar: BusinessBarModel?
+    /// 事業別の年度（「26年2月期」）。最新の有報の期。
+    var businessBarYear: String?
     var region: RegionCardModel?
     /// 単一セグメントの会社（セグメントの内訳が無い）。カードに「単一セグメント」と出す。
     var singleSegment = false
@@ -152,18 +155,19 @@ struct BreakdownModel {
         // 最新年度の事業別（横棒 1 本）は、最新の有報の内訳の行から組む。最初の表示から出すため、ここで待つ。
         let detailRows = await detail?.breakdown?.rows ?? []
         let bar = BusinessBar.build(rows: detailRows)
+        let barYear = waterfall.years.compactMap(\.fyEnd).max().map { Format.fyJapanese($0) }
 
         // 1 段目: 棒と、利益なしの表。
-        await update(BreakdownModel(segment: segmentModel([:]), businessBar: bar, region: nil))
+        await update(BreakdownModel(segment: segmentModel([:]), businessBar: bar, businessBarYear: barYear, region: nil))
 
         // 2 段目: 利益。セグメントがすべて地域の会社は、地域カードを出さない。
         var profitByKey: [String: Double] = [:]
         for row in detailRows {
             if let profit = row.profit?.value { profitByKey[row.segmentKey ?? row.label] = profit }
         }
-        await update(BreakdownModel(segment: segmentModel(profitByKey), businessBar: bar, region: nil))
+        await update(BreakdownModel(segment: segmentModel(profitByKey), businessBar: bar, businessBarYear: barYear, region: nil))
         let segment = segmentModel(profitByKey, past: await pastProfits)
-        await update(BreakdownModel(segment: segment, businessBar: bar, region: nil))
+        await update(BreakdownModel(segment: segment, businessBar: bar, businessBarYear: barYear, region: nil))
 
         // 3 段目: 地域。
         // 事業名の区分が 1 つも無いときだけ（地域カードが同じ内容の繰り返しになる）。事業と地域が混ざる会社（日本ペイント）は出す。
@@ -186,7 +190,7 @@ struct BreakdownModel {
                 region = regionModel(waterfall: waterfall, responses: responses)
             }
         }
-        var final = BreakdownModel(segment: segment, businessBar: bar, region: region)
+        var final = BreakdownModel(segment: segment, businessBar: bar, businessBarYear: barYear, region: region)
         final.regionIsSegment = geographic
         await update(final)
         return (await regionResult).missingReason
@@ -279,6 +283,7 @@ struct BreakdownModel {
 private struct BusinessBarCard: View {
     var model: BusinessBarModel
     var salesBasis: String?
+    var yearLabel: String?
 
     private var amountColumn: AmountColumn {
         AmountColumn(values: model.slices.flatMap { slice -> [Double] in
@@ -289,20 +294,39 @@ private struct BusinessBarCard: View {
 
     var body: some View {
         let amounts = amountColumn
-        AnalysisCard(title: "セグメント別売上高") {
+        AnalysisCard(title: "セグメント別売上高・利益率") {
+            Text(yearLabel.map { "\($0)（最新年度）" } ?? "最新年度")
+                .font(.subheadline)
+                .foregroundStyle(Theme.textMuted)
+                .frame(maxWidth: .infinity, alignment: .leading)
             BusinessBarShape(slices: model.slices)
+            BusinessColumnHeader(unit: amounts.unit)
             VStack(spacing: 12) {
                 ForEach(model.slices) { slice in
                     BusinessSliceRow(slice: slice, amounts: amounts)
                 }
             }
-            if !amounts.unit.isEmpty {
-                AnalysisNote(text: "単位: \(amounts.unit)")
-            }
+            AnalysisNote(text: "利益率は、区分の利益 ÷ 外部顧客への売上高です。")
             if salesBasis == "bank" {
                 AnalysisNote(text: "銀行のため、一般企業の売上高に代えて業務粗利益を表示しています。")
             }
         }
+    }
+}
+
+/// 一覧の列見出し（売上高・構成比）。
+private struct BusinessColumnHeader: View {
+    var unit: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Spacer(minLength: 8)
+            Text(unit.isEmpty ? "売上高" : "売上高（\(unit)）")
+            Text("構成比").frame(width: 56, alignment: .trailing)
+        }
+        .font(.caption)
+        .foregroundStyle(Theme.textMuted)
+        .accessibilityHidden(true)
     }
 }
 
@@ -355,7 +379,15 @@ private struct BusinessSliceRow: View {
                     .foregroundStyle(Theme.textMuted)
                     .frame(width: 56, alignment: .trailing)
             }
-            priorLine
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                priorLine
+                Spacer(minLength: 8)
+                if let margin = slice.margin {
+                    Text("利益率 \(Format.percent(margin * 100))")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(margin < 0 ? Theme.negative : Theme.textMuted)
+                }
+            }
         }
         .accessibilityElement(children: .combine)
     }

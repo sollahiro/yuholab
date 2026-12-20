@@ -20,6 +20,14 @@ struct BusinessSlice: Equatable, Identifiable {
     /// 棒の長さ（0...1）。区分の外部売上の和に対する割合。
     var share: Double
     var prior: BusinessPrior
+    /// 区分の利益（`breakdown?axis=segment` の利益セル）。取れていないときは nil。
+    var profit: Double?
+    /// 利益率（利益 ÷ 外部売上）。利益が取れていないときは nil。
+    var margin: Double? {
+        guard let profit, value > 0 else { return nil }
+        return profit / value
+    }
+
     /// 前年比（倍率 - 1）。前年値が正のときだけ。
     var yoy: Double? {
         if case .value(let prior) = prior, prior > 0 { return value / prior - 1 }
@@ -57,7 +65,7 @@ enum BusinessBar {
             }
             return BusinessSlice(
                 key: row.segmentKey ?? row.label, label: row.label, colorIndex: index,
-                value: value, share: value / total, prior: prior)
+                value: value, share: value / total, prior: prior, profit: row.profit?.value)
         }
         return BusinessBarModel(slices: slices, total: total)
     }
