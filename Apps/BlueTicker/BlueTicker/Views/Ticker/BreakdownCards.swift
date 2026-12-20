@@ -26,11 +26,11 @@ struct SegmentSection: View {
     }
 
     var body: some View {
-        // 最新年度の事業別（横棒 1 本）が作れるときはそれを出す。作れないときだけ、従来の年次推移のカード。
+        // 最新年度の事業別（横棒 1 本）。作れない会社は、年次推移のカードで補わず、その旨だけ出す。
         if let bar = model?.businessBar {
             BusinessBarCard(model: bar, salesBasis: model?.segment?.salesBasis)
-        } else if let segment = model?.segment {
-            SegmentCard(model: segment)
+        } else if model?.segment != nil {
+            BusinessBarUnavailableCard(regionIsSegment: model?.regionIsSegment == true)
         } else if model?.singleSegment == true {
             SingleSegmentCard()
         }
@@ -380,6 +380,20 @@ private struct BusinessSliceRow: View {
                 .padding(.leading, 18)
         case .unavailable:
             EmptyView()
+        }
+    }
+}
+
+/// 最新年度の事業別が組めない会社（内訳が取れない・区分の外部売上が足りない・報告セグメントが地域）。
+private struct BusinessBarUnavailableCard: View {
+    var regionIsSegment: Bool
+
+    var body: some View {
+        AnalysisCard(title: "セグメント別売上高") {
+            AnalysisNote(
+                text: regionIsSegment
+                    ? "報告セグメントが地域別のため、事業別の内訳はありません。"
+                    : "最新の有価証券報告書から事業別の内訳を表示できません。")
         }
     }
 }
