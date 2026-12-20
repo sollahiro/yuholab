@@ -153,12 +153,20 @@ struct BreakdownModel {
         var region: RegionCardModel?
         if geographic {
             // 報告セグメントが地域の会社は、報告セグメントの値で地域別を出す（事業別の欄は理由だけ残す）。
-            // 最新年度の 1 列だけ（過去年度の報告セグメントは取らない）。
-            region = regionModel(
-                columns: [
-                    BreakdownBuilder.segmentRowsColumn(
-                        label: Format.fy(fyYears.first?.fyEnd), rows: segmentRows)
-                ])
+            // 年次推移（`waterfall/geography`）が読み替えた年と地理タグのつなぎ（帯）を返すときはそれで組む。
+            // 古いサーバー・取れないときは、最新年度の 1 列だけ（過去年度の報告セグメントは取らない）。
+            if let response = (await regionResult).response,
+                let model = regionModel(
+                    columns: BreakdownBuilder.geographyColumns(response) { Format.fy($0.fyEnd) })
+            {
+                region = model
+            } else {
+                region = regionModel(
+                    columns: [
+                        BreakdownBuilder.segmentRowsColumn(
+                            label: Format.fy(fyYears.first?.fyEnd), rows: segmentRows)
+                    ])
+            }
         } else if (await regionResult).missingReason != nil {
             // 直近の有報が省略・未取得: 古い年の実データを最新のように見せない。
         } else {

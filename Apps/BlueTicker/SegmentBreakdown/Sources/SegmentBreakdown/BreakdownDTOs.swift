@@ -152,6 +152,12 @@ struct GeographyWaterfallResponse: Codable {
         var regions: [Region]?
         /// 塊の全年で同じキーにそろえた地域。
         var comparableRegions: [Block]?
+        /// `segment`: 報告セグメントが地域別の書類を地域別に読み替えた年。古いサーバーには無い。
+        var source: String?
+        /// 読み替えた年の元の行（開示のままの名前と外部売上）。
+        var segmentRows: [SegmentRow]?
+        /// 読み替えた年と、1 つ古い年（決算期が 1 年差）の行を、地理タグの国の集合でつないだ組。
+        var geoLinks: [GeoLink]?
 
         enum CodingKeys: String, CodingKey {
             case fyEnd = "fy_end"
@@ -160,7 +166,22 @@ struct GeographyWaterfallResponse: Codable {
             case lineCut = "line_cut"
             case regions
             case comparableRegions = "comparable_regions"
+            case source
+            case segmentRows = "segment_rows"
+            case geoLinks = "geo_links"
         }
+    }
+
+    struct SegmentRow: Codable {
+        var label: String
+        var value: Double?
+    }
+
+    /// `kind` は `same`（国の集合が同じ）/ `overlap`（重なる。枝分かれ・まとまり）。`from` は古い年、`to` は今の年の行名。
+    struct GeoLink: Codable {
+        var from: String
+        var to: String
+        var kind: String?
     }
 
     struct Region: Codable {
