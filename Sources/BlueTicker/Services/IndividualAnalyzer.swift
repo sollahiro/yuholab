@@ -265,7 +265,8 @@ struct IndividualAnalyzer {
         // （金融は預金・受入資金などが事業そのもので、投下資本が意味を持たない。2026-11-08 決定）。
         Self.applyInterestBearingDebtRatios(
             to: &calc, raw: raw,
-            isBank: ibd.isBank || Xbrl.isFinancialEdinetIndustry(edinetIndustry))
+            isBank: ibd.isBank
+                || Xbrl.suppressesInterestBearingDebtRatios(industry: edinetIndustry, issuerCode: issuerCode))
 
         // 銀行だけ、`roic` の枠に RORA（親会社株主に帰属する当期純利益 ÷ 期末リスク・アセット）を入れる。
         // 証券・保険は RWA が定義できないので null のまま（Maintainer 判断 2026-12-06）。

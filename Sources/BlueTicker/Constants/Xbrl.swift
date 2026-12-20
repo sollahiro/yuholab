@@ -517,6 +517,15 @@ enum Xbrl {
         "銀行業", "証券、商品先物取引業", "保険業",
     ]
 
+    /// 提出者業種が証券でも、BS が事業会社に近く ROIC 系指標を出す銘柄（銘柄コード）。
+    /// FPG（7148）は航空機リース等の事業が中心で、有利子負債＋純資産の投下資本が意味を持つ（2026-12-20 そらひろ承認）。
+    static let financialRatioExemptIssuerCodes: Set<String> = ["7148"]
+
+    /// ROIC 系（net_cash / net_de / roic / nopat_margin / invested_capital_turnover）を出さない金融業か。
+    static func suppressesInterestBearingDebtRatios(industry: String?, issuerCode: String) -> Bool {
+        isFinancialEdinetIndustry(industry) && !financialRatioExemptIssuerCodes.contains(issuerCode)
+    }
+
     static func isFinancialEdinetIndustry(_ industry: String?) -> Bool {
         guard let industry else { return false }
         return financialEdinetIndustries.contains(industry)
