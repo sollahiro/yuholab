@@ -105,4 +105,28 @@ import Testing
         let expansion = GeoExpansion(response)
         #expect(expansion.expand("R:ASIA") == ["JP"] && expansion.expand("US") == ["US"])
     }
+
+    @Test func regionMapModelRanksRowsBySalesAndKeepsColorsInStep() throws {
+        let json = """
+            {"breakdown":{"rows":[
+              {"label":"北米","row_kind":"segment","amount":30,"geo":{"kind":"KEYS","keys":["R:NORTH_AMERICA"]}},
+              {"label":"日本","row_kind":"segment","amount":50,"geo":{"kind":"KEYS","keys":["JP"]}},
+              {"label":"その他","row_kind":"segment","amount":20,"geo":{"kind":"OTHERS"}}
+            ]}}
+            """
+        let response = try JSONDecoder().decode(BreakdownResponse.self, from: Data(json.utf8))
+        let regions = GeoRegionsResponse(
+            version: "v", countries: expansion.countries, regions: expansion.regions)
+        let map = try #require(RegionMapModel.make(response: response, regions: regions))
+        #expect(map.items.map(\.label) == ["日本", "北米", "その他"])
+        #expect(map.items.map(\.share) == [0.5, 0.3, 0.2])
+        #expect(map.fills["JP"] == 0 && map.fills["US"] == 1 && map.fills["DE"] == 2)
+    }
+
+    @Test func regionMapModelIsNilWhenARowCannotBePainted() throws {
+        let json = #"{"breakdown":{"rows":[{"label":"海外","row_kind":"segment","amount":5,"geo":{"kind":"RELATIVE"}}]}}"#
+        let response = try JSONDecoder().decode(BreakdownResponse.self, from: Data(json.utf8))
+        let regions = GeoRegionsResponse(version: "v", countries: ["JP"], regions: [:])
+        #expect(RegionMapModel.make(response: response, regions: regions) == nil)
+    }
 }

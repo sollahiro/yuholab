@@ -111,3 +111,36 @@ extension GeoExpansion {
         self.init(countries: response.countries, regions: response.regions)
     }
 }
+
+/// 地域別カードの世界地図に出す中身。行は大きい順で、`fills` は国 → 行の添字（色の番号と同じ）。
+struct RegionMapModel: Equatable {
+    struct Item: Equatable, Identifiable {
+        var id: Int
+        var label: String
+        var value: Double
+        /// 構成比（0...1）。塗れる行の合計に対する割合。
+        var share: Double
+    }
+
+    var items: [Item]
+    var fills: [String: Int]
+
+    /// 地域別（最新の有報）の応答と展開表から作る。塗れない行がある・塗る行が無いときは nil（地図は出さずグラフだけ）。
+    static func make(response: BreakdownResponse, regions: GeoRegionsResponse) -> RegionMapModel? {
+        let rows = GeoRowInput.rows(from: response)
+        guard case .success(let geo) = GeoMapModel.build(rows: rows, expansion: GeoExpansion(regions)) else {
+            return nil
+        }
+        let order = rows.indices.sorted { rows[$0].value > rows[$1].value }
+        let total = rows.reduce(0) { $0 + $1.value }
+        guard total > 0 else { return nil }
+        var rankOf: [Int: Int] = [:]
+        let items = order.enumerated().map { rank, index -> Item in
+            rankOf[index] = rank
+            return Item(id: rank, label: rows[index].label, value: rows[index].value, share: rows[index].value / total)
+        }
+        var fills: [String: Int] = [:]
+        for (country, index) in geo.fills { if let rank = rankOf[index] { fills[country] = rank } }
+        return RegionMapModel(items: items, fills: fills)
+    }
+}
