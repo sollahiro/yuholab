@@ -155,7 +155,8 @@ struct BreakdownModel {
         }
 
         // 最新年度の事業別（横棒 1 本）は、最新の有報の内訳の行から組む。最初の表示から出すため、ここで待つ。
-        let detailRows = await detail?.breakdown?.rows ?? []
+        let detailResponse = await detail
+        let detailRows = detailResponse?.breakdown?.rows ?? []
         let bar = BusinessBar.build(rows: detailRows)
         let barYear = waterfall.years.compactMap(\.fyEnd).max().map { Format.fyJapanese($0) }
 
@@ -179,9 +180,12 @@ struct BreakdownModel {
                 $0.segmentBasis == "geographic" || BreakdownBuilder.isRegionalLabel($0.label)
             }
         var region: RegionCardModel?
-        if !geographic, (await regionResult).missingReason != nil {
+        if geographic {
+            // 報告セグメントが地域の会社は、報告セグメントの値で地域別を出す（事業別の欄は理由だけ残す）。
+            region = regionModel(columns: columns)
+        } else if (await regionResult).missingReason != nil {
             // 直近の有報が省略・未取得: 古い年の実データを最新のように見せない。
-        } else if !geographic {
+        } else {
             if let response = (await regionResult).response,
                 let model = regionModel(
                     columns: BreakdownBuilder.geographyColumns(response) { Format.fy($0.fyEnd) })
@@ -193,10 +197,16 @@ struct BreakdownModel {
             }
         }
         // 最新年度の世界地図（地理タグ込み）。取れない・塗れないときは地図なし（グラフだけ）。
-        if region != nil, !geographic {
-            async let latestGeography = try? APIClient.shared.breakdown(code: code, axis: "geography")
+        if region != nil {
+            // 報告セグメントが地域の会社は、最新の内訳（segment 軸）の行がそのまま地図の行になる。
             async let geoRegions = try? APIClient.shared.geoRegions()
-            if let latest = await latestGeography, let regions = await geoRegions {
+            let latestGeography: BreakdownResponse?
+            if geographic {
+                latestGeography = detailResponse
+            } else {
+                latestGeography = try? await APIClient.shared.breakdown(code: code, axis: "geography")
+            }
+            if let latest = latestGeography, let regions = await geoRegions {
                 region?.map = RegionMapModel.make(response: latest, regions: regions)
             }
         }

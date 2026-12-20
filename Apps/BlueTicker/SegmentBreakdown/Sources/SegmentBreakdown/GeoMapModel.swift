@@ -92,10 +92,11 @@ struct GeoMapModel: Equatable {
 
 extension GeoRowInput {
     /// 地域別（`breakdown?axis=geography`）の応答から、地図に塗る行を作る。報告セグメントの行（`row_kind=segment`）で
-    /// 売上が正のものだけ。地理タグが無い行は UNRESOLVED 扱い（塗れない行になり、地図は出さない）。
+    /// 売上が正のものだけ（`segment` 軸では外部売上。報告セグメントが地域の会社）。地理タグが無い行は UNRESOLVED 扱い（塗れない行になり、地図は出さない）。
     static func rows(from response: BreakdownResponse) -> [GeoRowInput] {
         (response.breakdown?.rows ?? []).compactMap { row in
-            guard row.rowKind == "segment", let amount = row.amount, amount > 0 else { return nil }
+            guard row.rowKind == "segment", let amount = row.amount ?? row.externalSales?.value, amount > 0
+            else { return nil }
             guard let geo = row.geo else {
                 return GeoRowInput(label: row.label, value: amount, kind: "UNRESOLVED")
             }
