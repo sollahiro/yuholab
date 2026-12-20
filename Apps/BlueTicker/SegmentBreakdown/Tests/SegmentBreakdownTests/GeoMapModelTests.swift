@@ -120,7 +120,10 @@ import Testing
         let map = try #require(RegionMapModel.make(response: response, regions: regions))
         #expect(map.items.map(\.label) == ["日本", "北米", "その他"])
         #expect(map.items.map(\.share) == [0.5, 0.3, 0.2])
-        #expect(map.fills["JP"] == 0 && map.fills["US"] == 1 && map.fills["DE"] == 2)
+        #expect(map.fills["JP"] == 0 && map.fills["US"] == 1)
+        // 「その他」は塗らない。一覧には出し、行に印を付ける。
+        #expect(map.fills["DE"] == nil && map.fills["BR"] == nil)
+        #expect(map.items.map(\.isOthers) == [false, false, true])
     }
 
     @Test func regionMapModelIsNilWhenARowCannotBePainted() throws {

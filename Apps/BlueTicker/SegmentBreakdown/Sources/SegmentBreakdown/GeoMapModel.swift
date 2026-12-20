@@ -120,6 +120,8 @@ struct RegionMapModel: Equatable {
         var value: Double
         /// 構成比（0...1）。塗れる行の合計に対する割合。
         var share: Double
+        /// 「その他」（塗られていない領域）。地図は塗らず、一覧の点も中立色にする。
+        var isOthers: Bool = false
     }
 
     var items: [Item]
@@ -137,10 +139,15 @@ struct RegionMapModel: Equatable {
         var rankOf: [Int: Int] = [:]
         let items = order.enumerated().map { rank, index -> Item in
             rankOf[index] = rank
-            return Item(id: rank, label: rows[index].label, value: rows[index].value, share: rows[index].value / total)
+            return Item(
+                id: rank, label: rows[index].label, value: rows[index].value,
+                share: rows[index].value / total, isOthers: rows[index].kind == "OTHERS")
         }
+        // 「その他」は塗らない（地図では下地の色のまま）。
         var fills: [String: Int] = [:]
-        for (country, index) in geo.fills { if let rank = rankOf[index] { fills[country] = rank } }
+        for (country, index) in geo.fills where rows[index].kind != "OTHERS" {
+            if let rank = rankOf[index] { fills[country] = rank }
+        }
         return RegionMapModel(items: items, fills: fills)
     }
 }
