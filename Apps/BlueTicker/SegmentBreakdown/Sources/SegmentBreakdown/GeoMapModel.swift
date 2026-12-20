@@ -120,14 +120,20 @@ struct RegionMapModel: Equatable {
         var value: Double
         /// 構成比（0...1）。塗れる行の合計に対する割合。
         var share: Double
-        /// 「その他」（塗られていない領域）。地図は塗らず、一覧の点も中立色にする。
+        /// 範囲の無い「その他」（塗られていない領域全体）。地図は塗らず、一覧の点も中立色にする。
         var isOthers: Bool = false
     }
 
     var items: [Item]
     var fills: [String: Int]
 
+    /// 範囲の無い「その他」（塗られていない領域全体）。親の範囲がある「その他」は含まない。
+    private static func isUnpaintedOthers(_ row: GeoRowInput) -> Bool {
+        row.kind == "OTHERS" && row.parent == nil
+    }
+
     /// 地域別（最新の有報）の応答と展開表から作る。塗れない行がある・塗る行が無いときは nil（地図は出さずグラフだけ）。
+
     static func make(response: BreakdownResponse, regions: GeoRegionsResponse) -> RegionMapModel? {
         let rows = GeoRowInput.rows(from: response)
         guard case .success(let geo) = GeoMapModel.build(rows: rows, expansion: GeoExpansion(regions)) else {
@@ -141,11 +147,11 @@ struct RegionMapModel: Equatable {
             rankOf[index] = rank
             return Item(
                 id: rank, label: rows[index].label, value: rows[index].value,
-                share: rows[index].value / total, isOthers: rows[index].kind == "OTHERS")
+                share: rows[index].value / total, isOthers: Self.isUnpaintedOthers(rows[index]))
         }
-        // 「その他」は塗らない（地図では下地の色のまま）。
+        // 範囲の無い「その他」は塗らない（地図では下地の色のまま）。「その他（アジア）」のように親の範囲がある行は塗る。
         var fills: [String: Int] = [:]
-        for (country, index) in geo.fills where rows[index].kind != "OTHERS" {
+        for (country, index) in geo.fills where !Self.isUnpaintedOthers(rows[index]) {
             if let rank = rankOf[index] { fills[country] = rank }
         }
         return RegionMapModel(items: items, fills: fills)
