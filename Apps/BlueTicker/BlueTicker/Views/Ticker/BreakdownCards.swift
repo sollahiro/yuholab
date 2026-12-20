@@ -71,6 +71,8 @@ struct RegionCardModel {
     var columns: [BreakdownColumnInput]
     var layout: BreakdownLayout
     var rows: [ShareSummaryRow]
+    /// 最新年度の世界地図。地理タグで塗れないとき（解けない行・国内/海外だけなど）は nil（グラフだけ）。
+    var map: RegionMapModel?
 }
 
 struct BreakdownModel {
@@ -188,6 +190,14 @@ struct BreakdownModel {
             } else {
                 let responses = await loadRegionResponses(code: code, waterfall: waterfall)
                 region = regionModel(waterfall: waterfall, responses: responses)
+            }
+        }
+        // 最新年度の世界地図（地理タグ込み）。取れない・塗れないときは地図なし（グラフだけ）。
+        if region != nil, !geographic {
+            async let latestGeography = try? APIClient.shared.breakdown(code: code, axis: "geography")
+            async let geoRegions = try? APIClient.shared.geoRegions()
+            if let latest = await latestGeography, let regions = await geoRegions {
+                region?.map = RegionMapModel.make(response: latest, regions: regions)
             }
         }
         var final = BreakdownModel(segment: segment, businessBar: bar, businessBarYear: barYear, region: region)
@@ -690,11 +700,22 @@ private struct RegionCard: View {
     @State private var mode: BarMode = .amount
     /// 棒をタップして選んだ年（列の番号）。nil は最新期。
     @State private var selected: Int?
+    /// 地図があるときは地図から始める（切り替えでグラフ＝年次推移）。
+    @State private var showMap = true
 
     private var canNormalize: Bool { !model.layout.hasNegative }
     private var layout: BreakdownLayout {
         mode == .share && canNormalize
             ? StackedLayout.make(columns: model.columns, normalized: true) : model.layout
+    }
+
+    private var accessory: AnyView? {
+        guard model.map != nil else { return canNormalize ? AnyView(BarModePicker(mode: $mode)) : nil }
+        return AnyView(
+            HStack(spacing: 8) {
+                if !showMap && canNormalize { BarModePicker(mode: $mode) }
+                RegionViewToggle(showMap: $showMap)
+            })
     }
 
     private var selectedIndex: Int {
@@ -704,18 +725,19 @@ private struct RegionCard: View {
     }
 
     var body: some View {
-        AnalysisCard(
-            title: "地域別売上高",
-            accessory: canNormalize ? AnyView(BarModePicker(mode: $mode)) : nil
-        ) {
-            StackedBarChart(
-                layout: layout, accessibilityText: "地域別売上の年次推移",
-                selected: selectedIndex, onSelect: { selected = $0 })
-            YearTables(count: model.columns.count, selected: selectedIndex) { index in
-                RegionYearTable(model: model, index: index)
-            }
-            if model.columns.contains(where: \.isMissingYear) {
-                MissingYearLegend()
+        AnalysisCard(title: "地域別売上高", accessory: accessory) {
+            if showMap, let map = model.map {
+                RegionMapPanel(model: map)
+            } else {
+                StackedBarChart(
+                    layout: layout, accessibilityText: "地域別売上の年次推移",
+                    selected: selectedIndex, onSelect: { selected = $0 })
+                YearTables(count: model.columns.count, selected: selectedIndex) { index in
+                    RegionYearTable(model: model, index: index)
+                }
+                if model.columns.contains(where: \.isMissingYear) {
+                    MissingYearLegend()
+                }
             }
         }
     }
