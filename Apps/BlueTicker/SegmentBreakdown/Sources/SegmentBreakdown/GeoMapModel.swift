@@ -128,9 +128,10 @@ struct RegionMapModel: Equatable {
     var items: [Item]
     var fills: [String: Int]
 
-    /// 範囲の無い「その他」（塗られていない領域全体）。親の範囲がある「その他」は含まない。
+    /// 範囲の無い「その他」（塗られていない領域全体）。親が世界全体でない（限られた地域の）「その他」は含まない。
     private static func isUnpaintedOthers(_ row: GeoRowInput) -> Bool {
-        row.kind == "OTHERS" && row.parent == nil
+        // 親が世界全体（R:WORLD）の「その他」も、範囲が無いのと同じ（塗られていない領域全体）。
+        row.kind == "OTHERS" && (row.parent == nil || row.parent == "R:WORLD")
     }
 
     /// 地域別（最新の有報）の応答と展開表から作る。塗れない行がある・塗る行が無いときは nil（地図は出さずグラフだけ）。

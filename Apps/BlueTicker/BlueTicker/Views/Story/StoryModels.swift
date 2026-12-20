@@ -82,6 +82,16 @@ struct ChartScrollsHorizontallyKey: PreferenceKey {
     }
 }
 
+/// 子の世界地図を拡大している間は `true`。ストーリーはこの間、地図のドラッグでカードを動かさない
+/// （左右の会社送り・下への閉じ・ページのスクロールをしない）。
+struct StoryMapZoomedKey: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
 /// 子のカードが、ストーリーのカードの自動送りを止めてほしい間は `true`（説明のシートを開いている間など）。
 /// 送るとカードが入れ替わり、開いているシートも閉じてしまうため。
 struct StoryHoldsAutoAdvanceKey: PreferenceKey {

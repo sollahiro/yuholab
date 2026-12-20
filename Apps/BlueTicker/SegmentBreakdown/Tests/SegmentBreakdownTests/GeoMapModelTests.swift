@@ -161,6 +161,21 @@ import Testing
         #expect(map.fills["JP"] == 0 && map.fills["US"] == 1)
     }
 
+    @Test func othersWhoseParentIsTheWholeWorldStayUnpainted() throws {
+        let json = """
+            {"breakdown":{"rows":[
+              {"label":"日本","row_kind":"segment","amount":80,"geo":{"kind":"KEYS","keys":["JP"]}},
+              {"label":"その他","row_kind":"segment","amount":20,"geo":{"kind":"OTHERS","parent":"R:WORLD"}}
+            ]}}
+            """
+        let response = try JSONDecoder().decode(BreakdownResponse.self, from: Data(json.utf8))
+        let regions = GeoRegionsResponse(
+            version: "v", countries: expansion.countries, regions: expansion.regions)
+        let map = try #require(RegionMapModel.make(response: response, regions: regions))
+        #expect(map.fills["JP"] == 0 && map.fills["US"] == nil && map.fills["DE"] == nil)
+        #expect(map.items.map(\.isOthers) == [false, true])
+    }
+
     @Test func regionMapModelIsNilWhenARowCannotBePainted() throws {
         let json = #"{"breakdown":{"rows":[{"label":"海外","row_kind":"segment","amount":5,"geo":{"kind":"RELATIVE"}}]}}"#
         let response = try JSONDecoder().decode(BreakdownResponse.self, from: Data(json.utf8))

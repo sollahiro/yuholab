@@ -82,6 +82,8 @@ struct RegionMapPanel: View {
             }
             .frame(height: ChartStyle.height)
             .clipped()
+            // 拡大中は、地図のドラッグでストーリーのカードが動かないようにする（親に伝える）。
+            .preference(key: StoryMapZoomedKey.self, value: zoom > 1)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
                 "地域別売上の世界地図。"
