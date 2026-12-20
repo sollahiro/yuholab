@@ -17,9 +17,6 @@ let financialsIngestYears = 6
 /// product_service / geography の `--limit`（定期ジョブ既定 50）とは独立。`--codes` 時は無視して全件。
 let unpublishedBreakdownIngestLimit = 30
 
-/// 1 にすると、segment のつなぎを全上場会社で書き直す（手動・単発）。
-let segmentTransitionsAllEnv = "BLT_SEGMENT_TRANSITIONS_ALL"
-
 /// `blt-ingest ingest` の本体。DB へ接続し、
 /// 財務取り込み（計算済み財務サマリ）→ 有報セクション取り込み（有報セクション）→
 /// 内訳取り込み（product_service/geography・決定論指標軸ともに上場全体。日経225は処理順の先頭寄せ）を取り込む。
@@ -334,40 +331,6 @@ public func runFactsIngestCommand(
                             ) { await stage.resolve(docID) }
                         })
                 summaries.append((stage, summary))
-            }
-            if selectedStages.contains(where: { $0.axis == breakdownAxisSegment }) {
-                // 再試行とタイムアウトは会社ごと（runSegmentTransitionIngest の中）。全社を 1 回で包まない。
-                // `--doc-ids` はその書類の会社、`--codes` はその会社、定期実行は segment の行が最近
-                // 書かれた会社だけつなぎ直す。つなぎの規則や判定の版を変えたときは
-                // `BLT_SEGMENT_TRANSITIONS_ALL=1` で全上場をつなぎ直す。
-                let transitionCodes: Set<String>
-                if docIDs != nil {
-                    transitionCodes = Set(publicBreakdownSets.keep.map(\.code))
-                } else if codes != nil
-                    || bltEnvironmentValue(segmentTransitionsAllEnv) == "1"
-                {
-                    transitionCodes = publicBreakdownListed
-                } else {
-                    transitionCodes = try await segmentTransitionUpdatedCodes(
-                        db: app.db, listedCodes: publicBreakdownListed,
-                        since: Date().addingTimeInterval(-segmentTransitionLookbackSeconds),
-                        logger: app.logger)
-                }
-                app.logger.notice(
-                    "segment transitions 対象会社",
-                    metadata: [
-                        "event": "segment_transition_candidates",
-                        "count": .stringConvertible(transitionCodes.count),
-                    ])
-                var judge: SegmentReorgJudge?
-                if context.judgesSegmentReorg {
-                    judge = { question, previousDocID, docID in
-                        await context.judgeSegmentReorg(
-                            question, previousDocID: previousDocID, docID: docID)
-                    }
-                }
-                try await runSegmentTransitionIngest(
-                    db: app.db, listedCodes: transitionCodes, logger: app.logger, judge: judge)
             }
             let coverage = try? await withDbRetry(
                 logger: app.logger, context: "company_breakdowns 集計"

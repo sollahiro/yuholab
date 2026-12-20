@@ -40,13 +40,15 @@ import Foundation
 /// （breaking。設備投資は financials の capital_expenditures（キャッシュ・フロー計算書の支出）だけにする）。
 /// v29（2026-12-14）: feed/updates の `doc_type` 省略時を 120 から 120,160（有報と半期報告書）にした（既定の意味変更で breaking。
 /// 有報だけが要るときは `doc_type=120` を付ける。応答の形と `feed` の `schema_version` は変えない）。
+/// v36（2026-12-20）: 報告セグメント年次 `GET /waterfall/segment`（`get-segment-waterfall`）を廃止した（breaking。404）。
+/// 最新年度の内訳は `get-breakdown?axis=segment`、過去年度は `doc_id` で引く。
 /// v35（2026-12-16）: financials の `years[]` に `lease_repayment`（財務CFのリース返済額）と `lease_repayment_basis`（その取り方）を足した（追加のみ。`cfc` は残す）。
 /// v34（2026-12-15）: relations（大株主。`GET /v1/companies/{code}/relations`）を廃止した（breaking。常に 404。`get-relations` を外した）。
 /// v30（2026-12-15）: breakdown の axis `goodwill` を廃止した（breaking。常に 404）。
 /// v31（2026-12-15）: financials / waterfall の `years[]` から `eps` / `bps` を廃止した（breaking）。
 /// v33（2026-12-15）: financials の `years[]` に `esr`（保険会社の連結規制ESR、％。手入力。追加のみ）を足した。
 /// v32（2026-12-15）: financials の `years[]` に `equity_ratio` / `cet1_ratio` / `domestic_capital_ratio` を足した（追加のみ）。
-public let apiSkillsSchemaVersion = 35
+public let apiSkillsSchemaVersion = 36
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -348,7 +350,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 segment_structure は single / multiple（判定できないときは出しません）。単一セグメントの会社は
                 事業名の 1 行、事業名が取れないときは連結合計又は会社合計（row_kind=EntityTotal）の行だけを返します。
                 設備投資等の概要は overview ブロック（セグメント行とは別）。
-                年次推移とつなぎは get-segment-waterfall（years[] に prior / line_cut）。
+                過去の年度は doc_id を指定して引く（年次推移のエンドポイントは廃止）。
                 開示があるセルだけ、payload にそのセルの分母（denominator / denominator_tag）が付き、行の値が無いところはキーごと省略。
                 旧 axis=equity_method_investments / segment_assets は廃止（404）。
                 90%省略の1行は disclosure_basis=dominant_90pct。報告セグメント以外の事業を重要性が乏しいとして
@@ -434,85 +436,6 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 例: GET /v1/companies/6758/breakdown?axis=segment
                 例: GET /v1/companies/6758/breakdown?axis=geography
                 例: GET /v1/companies/6758/breakdown?axis=employees
-                """
-        ),
-        ApiSkill(
-            id: "get-segment-waterfall",
-            name: "報告セグメント年次推移",
-            description: """
-                報告セグメントの指標を年度別に並べます（格納済み segment-v3 のみ。financials / waterfall と同じ years 窓）。
-                years は直近 N 年（省略時 \(Api.financialsYearsDefault)）。fiscal_year を付けるとその年だけ
-                （YYYY または fy_end）。応答に無い年はサーバ側で補完しません。years[] は新しい順です。
-                各年は segments / adjustment / consolidated / difference（丸め幅なら difference は出さず rounding_gaps）。
-                行の prior は前年の segment_key と decision（connect / rename / reorg / break）と basis
-                （same_key / deterministic / jev）。年の line_cut が true なら折れ線を切ってください。
-                年に再編があれば reorgs[]（kind は merge / split / replace / regroup、from は前年に開示された
-                旧区分、to は当年の新区分、from_total / to_total は各側の合計）が付き、新区分の行の
-                prior.from に旧区分の segment_key が入る。旧→新の対応は旧 k・新 1（merge）と旧 1・新 n（split）だけ
-                決める。複数対複数（regroup）は組では全行を並べる。終了・新規だけの年は reorgs を出さない。
-                旧も新も複数の年で移り先が分かる行は reorg_links[]（from / to は segment_key、basis は
-                same_key / name / jev＝有報のセグメント注記から判定）に出す。多対多で、組をまたぐことがある。載らない行の移り先は分からない。
-                当年の区分に移っていない旧区分（終了）は reorg_ends[]（from / basis は jev、または新しい区分が無く
-                残る区分の前年の値が変わらない年の deterministic）、主な移り先が無く分かれた旧区分は
-                reorg_splits[]（from / to は分かった行き先で空のことがある / basis。配分の金額は無い）に出す。
-                区分の切り方（事業別・地域別など）を変えた年は reorg_basis_changed が true。いずれも判定できた分だけ。
-                前年と当年の間に帯を引いてよい組は reorg_flows[]（from / to は segment_key、kind は continue / rename /
-                restated / successor / split / group / absorbed。restated は同じ区分（同じキーか改称）で中身が組み替えられたもの、
-                absorbed は消えた旧区分を受け入れた区分）。
-                載らない組には帯を引かないでください。帯の太さは移った金額を表しません。
-                metric は external_sales / profit（省略時 external_sales）。
-                capital_expenditures / noncurrent_asset_additions は廃止（400）。
-                key または segment_key を付けるとそのキーの系列（rename でキーが変わった年も含む）。
-                値は tagged 円そのもので丸めません。
-                """,
-            method: "GET",
-            path: "/v1/companies/{code}/waterfall/segment",
-            feature: "breakdown",
-            parameters: [
-                ApiSkillParameter(
-                    name: "code",
-                    location: .path,
-                    type: .string,
-                    description: "銘柄コード（例: 2802）",
-                    required: true
-                ),
-                ApiSkillParameter(
-                    name: "metric",
-                    location: .query,
-                    type: .string,
-                    description: "指標（external_sales / profit。省略時 external_sales）",
-                    required: false,
-                    defaultValue: .string(segmentWaterfallMetricExternalSales)
-                ),
-                ApiSkillParameter(
-                    name: "key",
-                    location: .query,
-                    type: .string,
-                    description: "segment_key（例: E00436:ext:SeasoningsAndFoodsReportableSegmentMember）。segment_key クエリでも同じ",
-                    required: false
-                ),
-                ApiSkillParameter(
-                    name: "years",
-                    location: .query,
-                    type: .integer,
-                    description: "取得年数",
-                    required: false,
-                    defaultValue: .int(Api.financialsYearsDefault)
-                ),
-                ApiSkillParameter(
-                    name: "fiscal_year",
-                    location: .query,
-                    type: .string,
-                    description: "単年（YYYY または fy_end。付けると years より優先。未取り込みなら 404）",
-                    required: false
-                ),
-            ],
-            instructions: """
-                単年の表は get-breakdown?axis=segment。グラフは本エンドポイント 1 本（つなぎ専用ルートは無い）。
-                格納済みデータのみ。未算出は 404、DB 非接続は 503。
-                例: GET /v1/companies/2802/waterfall/segment?metric=external_sales
-                例: GET /v1/companies/2802/waterfall/segment?fiscal_year=2026
-                例: GET /v1/companies/2802/waterfall/segment?key=E00436:ext:SeasoningsAndFoodsReportableSegmentMember
                 """
         ),
         ApiSkill(

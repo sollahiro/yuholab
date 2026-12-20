@@ -181,26 +181,6 @@ func registerRoutes(
             notFoundMessage: "財務データは未集計です")
     }
 
-    // GET /v1/companies/{code}/waterfall/segment?metric=external_sales&key=...&years=5&fiscal_year=2026
-    v1.get("companies", ":code", "waterfall", "segment") { req async -> Response in
-        let code = req.parameters.get("code") ?? ""
-        let metric = req.query[String.self, at: "metric"] ?? segmentWaterfallMetricExternalSales
-        if !segmentWaterfallMetrics.contains(metric) {
-            return errorResponse(
-                .badRequest,
-                message: "metric は \(segmentWaterfallMetrics.sorted().joined(separator: " / ")) です")
-        }
-        let key = req.query[String.self, at: "key"]
-            ?? req.query[String.self, at: "segment_key"]
-        let years = req.query[Int.self, at: "years"] ?? Api.financialsYearsDefault
-        let fiscalYear = req.query[String.self, at: "fiscal_year"]
-        return makeReasonedResponse(
-            await serveStoredSegmentWaterfall(
-                code: code, metric: metric, key: key, years: years, fiscalYear: fiscalYear,
-                db: dbAvailable ? req.db : nil, logger: req.logger),
-            notFoundMessage: "報告セグメントの年次推移は未算出です")
-    }
-
     // GET /v1/companies/{code}/waterfall/geography?years=5&fiscal_year=2026
     // 地域別売上の年次推移。地域ラベルを region コードへ正規化し、年ごとの切り方が違う会社は
     // 比べられる年の塊（comparable_group / comparable_regions）に分ける。
@@ -518,16 +498,6 @@ func serveStoredBreakdown(
 ) async -> ReasonedServeResult {
     await serveStoredReasoned(db: db, logger: logger) { db in
         try await loadStoredBreakdown(code: code, docId: docId, axis: axis, db: db)
-    }
-}
-
-func serveStoredSegmentWaterfall(
-    code: String, metric: String, key: String?, years: Int, fiscalYear: String?,
-    db: Database?, logger: Logger
-) async -> ReasonedServeResult {
-    await serveStoredReasoned(db: db, logger: logger) { db in
-        try await loadStoredSegmentWaterfall(
-            code: code, metric: metric, key: key, years: years, fiscalYear: fiscalYear, db: db)
     }
 }
 
