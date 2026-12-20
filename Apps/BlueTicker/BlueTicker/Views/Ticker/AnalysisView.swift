@@ -1191,21 +1191,29 @@ struct BusinessProfitSection: View {
         }
     }
 
+    private static let maxPercent = 100.0
+
     private func marginChart(_ layers: [MarginSeries], selected: String?, scale: Format.YenScale?) -> some View {
-        Chart {
+        let values = layers.flatMap { layer in years.compactMap { layer.value($0) } }
+        // 軸の正方向の上限は 100% で固定する。100% を超える値は上端に止める。
+        let ticks = NiceTicks.make(lower: values.min() ?? 0, upper: min(values.max() ?? 0, Self.maxPercent), count: 4)
+            .filter { $0 <= Self.maxPercent }
+        let lower = ticks.first ?? 0
+        let upper = min(max(ticks.last ?? 1, 1), Self.maxPercent)
+        return Chart {
             ForEach(layers) { layer in
                 ForEach(ChartMath.linePoints(years, value: layer.value)) { point in
                     AreaMark(
                         x: .value("年度", point.label),
                         yStart: .value("基準", 0),
-                        yEnd: .value("比率", point.value),
+                        yEnd: .value("比率", min(point.value, Self.maxPercent)),
                         series: .value("面", "\(layer.id)-\(point.run)")
                     )
                     .foregroundStyle(layer.color.opacity(0.28))
                     .interpolationMethod(.monotone)
                     LineMark(
                         x: .value("年度", point.label),
-                        y: .value("比率", point.value),
+                        y: .value("比率", min(point.value, Self.maxPercent)),
                         series: .value("線", "\(layer.id)-\(point.run)")
                     )
                     .foregroundStyle(layer.color)
@@ -1223,7 +1231,7 @@ struct BusinessProfitSection: View {
                 if let selectedYear = year(of: selected) {
                     ForEach(layers) { layer in
                         if let value = layer.value(selectedYear) {
-                            PointMark(x: .value("年度", selected), y: .value("比率", value))
+                            PointMark(x: .value("年度", selected), y: .value("比率", min(value, Self.maxPercent)))
                                 .foregroundStyle(value < 0 ? Theme.negative : layer.color)
                                 .symbolSize(48)
                                 .accessibilityLabel("\(selected) \(layer.title)")
@@ -1234,6 +1242,7 @@ struct BusinessProfitSection: View {
             }
         }
         .chartXScale(domain: labels)
+        .chartYScale(domain: lower...upper)
         .chartXAxis {
             AxisMarks { value in
                 AxisValueLabel {
@@ -1253,7 +1262,7 @@ struct BusinessProfitSection: View {
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+            AxisMarks(position: .leading, values: ticks) { value in
                 AxisGridLine(stroke: ChartStyle.grid)
                     .foregroundStyle(ChartStyle.gridColor)
                 AxisValueLabel {
