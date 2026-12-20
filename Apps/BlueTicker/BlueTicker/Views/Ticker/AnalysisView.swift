@@ -1195,11 +1195,11 @@ struct BusinessProfitSection: View {
 
     private func marginChart(_ layers: [MarginSeries], selected: String?, scale: Format.YenScale?) -> some View {
         let values = layers.flatMap { layer in years.compactMap { layer.value($0) } }
-        // 軸の正方向の上限は 100% で固定する。100% を超える値は上端に止める。
-        let ticks = NiceTicks.make(lower: values.min() ?? 0, upper: min(values.max() ?? 0, Self.maxPercent), count: 4)
+        // 軸の上端は常に 100%。下端は固定せず、負の値があればその分だけ広げる。100% を超える値は上端に止める。
+        let ticks = NiceTicks.make(lower: values.min() ?? 0, upper: Self.maxPercent, count: 4)
             .filter { $0 <= Self.maxPercent }
         let lower = ticks.first ?? 0
-        let upper = min(max(ticks.last ?? 1, 1), Self.maxPercent)
+        let upper = Self.maxPercent
         return Chart {
             ForEach(layers) { layer in
                 ForEach(ChartMath.linePoints(years, value: layer.value)) { point in
