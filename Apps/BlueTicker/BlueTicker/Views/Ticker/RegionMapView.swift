@@ -31,9 +31,10 @@ struct RegionMapPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             GeometryReader { proxy in
                 let size = proxy.size
-                RegionMapCanvas(fills: model.fills, items: model.items, zoom: zoom, focus: focus, pan: pan)
+                RegionMapCanvas(fills: model.fills, items: model.items, fit: model.fit, zoom: zoom, focus: focus, pan: pan)
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { location in
+                        guard model.fit == nil else { return }
                         // 全体表示ならタップした位置を中心に拡大、拡大中なら全体に戻す。
                         if zoom == 1 {
                             focus = location
@@ -57,10 +58,11 @@ struct RegionMapPanel: View {
                                     zoom: zoom, size: size)
                             }
                             .onEnded { _ in dragStart = nil },
-                        including: zoom > 1 ? .all : .none)
+                        including: zoom > 1 && model.fit == nil ? .all : .none)
                     .simultaneousGesture(
                         MagnifyGesture()
                             .onChanged { value in
+                                guard model.fit == nil else { return }
                                 if pinchStart == nil {
                                     pinchStart = zoom
                                     if zoom == 1 {
@@ -83,7 +85,7 @@ struct RegionMapPanel: View {
             .frame(height: ChartStyle.height)
             .clipped()
             // 拡大中は、地図のドラッグでストーリーのカードが動かないようにする（親に伝える）。
-            .preference(key: StoryMapZoomedKey.self, value: zoom > 1)
+            .preference(key: StoryMapZoomedKey.self, value: zoom > 1 && model.fit == nil)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
                 "地域別売上の世界地図。"
@@ -99,13 +101,15 @@ struct RegionMapPanel: View {
                             .foregroundStyle(Theme.text)
                             .lineLimit(2)
                         Spacer(minLength: 8)
-                        Text(Format.percent(item.share * 100))
+                        Text(item.shareText ?? Format.percent(item.share * 100))
                             .font(.subheadline.monospacedDigit())
                             .foregroundStyle(Theme.textMuted)
                     }
                 }
             }
-            AnalysisNote(text: "最新年度の地域別売上の構成比です。地図は開示された区分の範囲を塗っています（「その他」は塗りません）。ダブルタップかピンチで拡大し、拡大中はドラッグで動かせます（ダブルタップで戻ります）。")
+            if model.fit == nil {
+                AnalysisNote(text: "最新年度の地域別売上の構成比です。地図は開示された区分の範囲を塗っています（「その他」は塗りません）。ダブルタップかピンチで拡大し、拡大中はドラッグで動かせます（ダブルタップで戻ります）。")
+            }
         }
     }
 }
@@ -113,6 +117,8 @@ struct RegionMapPanel: View {
 private struct RegionMapCanvas: View {
     var fills: [String: Int]
     var items: [RegionMapModel.Item]
+    /// 指定した国が枠いっぱいに入る大きさに固定する（ISO コード）。nil は世界全体（拡大・移動は呼び出し側の状態）。
+    var fit: String?
     var zoom: CGFloat
     var focus: CGPoint
     var pan: CGSize
@@ -163,16 +169,31 @@ private struct RegionMapCanvas: View {
             let scale = min(size.width / Self.lonSpan, size.height / latSpan)
             let originX = (size.width - Self.lonSpan * scale) / 2
             let originY = (size.height - latSpan * scale) / 2
-            // 拡大は、タップした位置が動かないように、その点を中心に広げ、ドラッグした分だけずらす（枠からはみ出た分は切れる）。
-            func point(_ lonLat: [Double]) -> CGPoint {
-                let x = originX + (lonLat[0] + 180) * scale
-                let y = originY + (Self.latTop - lonLat[1]) * scale
-                return CGPoint(
-                    x: focus.x + (x - focus.x) * zoom + pan.width,
-                    y: focus.y + (y - focus.y) * zoom + pan.height)
-            }
             let shapes = WorldMapShapes.shapes
-            let base = Theme.textMuted.opacity(0.18)
+            // 拡大は、タップした位置が動かないように、その点を中心に広げ、ドラッグした分だけずらす（枠からはみ出た分は切れる）。
+            var ez = zoom, ef = focus, ep = pan
+            func base(_ lonLat: [Double]) -> CGPoint {
+                CGPoint(x: originX + (lonLat[0] + 180) * scale, y: originY + (Self.latTop - lonLat[1]) * scale)
+            }
+            // 指定した国は、その国の外周が枠の中央に大きく収まる倍率にする。
+            if let fit, let rings = shapes.countries[fit] {
+                let points = rings.flatMap { $0 }.filter { $0.count == 2 }.map(base)
+                if let minX = points.map(\.x).min(), let maxX = points.map(\.x).max(),
+                    let minY = points.map(\.y).min(), let maxY = points.map(\.y).max(),
+                    maxX > minX, maxY > minY
+                {
+                    ez = min(size.width * 0.7 / (maxX - minX), size.height * 0.75 / (maxY - minY))
+                    ef = CGPoint(x: (minX + maxX) / 2, y: (minY + maxY) / 2)
+                    ep = CGSize(width: size.width / 2 - ef.x, height: size.height / 2 - ef.y)
+                }
+            }
+            func point(_ lonLat: [Double]) -> CGPoint {
+                let p = base(lonLat)
+                return CGPoint(
+                    x: ef.x + (p.x - ef.x) * ez + ep.width,
+                    y: ef.y + (p.y - ef.y) * ez + ep.height)
+            }
+            let baseColor = Theme.textMuted.opacity(0.18)
             // 先に全部を下地の色で塗り、そのあと塗る国だけ上から重ねる。
             for (iso, rings) in shapes.countries {
                 var path = Path()
@@ -181,7 +202,7 @@ private struct RegionMapCanvas: View {
                     for lonLat in ring.dropFirst() { path.addLine(to: point(lonLat)) }
                     path.closeSubpath()
                 }
-                let color = fills[iso].map { BreakdownPalette.color($0) } ?? base
+                let color = fills[iso].map { BreakdownPalette.color($0) } ?? baseColor
                 context.fill(path, with: .color(color), style: FillStyle(eoFill: true))
                 context.stroke(path, with: .color(Color.black.opacity(0.25)), lineWidth: 0.4)
             }
@@ -190,8 +211,8 @@ private struct RegionMapCanvas: View {
             let bounds = CGRect(origin: .zero, size: size)
             var placed: [CGRect] = []
             for label in labelPositions().sorted(by: { $0.item.share > $1.item.share }) {
-                let text = Text(Format.percent(label.item.share * 100))
-                    .font(.caption.bold())
+                let text = Text(label.item.shareText ?? Format.percent(label.item.share * 100))
+                    .font(fit == nil ? .caption.bold() : .title2.bold())
                 let white = context.resolve(text.foregroundStyle(Color.white))
                 let black = context.resolve(text.foregroundStyle(Color.black))
                 let base = point([label.lon, label.lat])

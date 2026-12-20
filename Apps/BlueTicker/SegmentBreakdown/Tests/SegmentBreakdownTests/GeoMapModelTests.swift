@@ -176,6 +176,36 @@ import Testing
         #expect(map.items.map(\.isOthers) == [false, true])
     }
 
+    @Test func domesticAndOverseasOnlyPaintsJapanAndFitsToIt() throws {
+        let json = """
+            {"breakdown":{"rows":[
+              {"label":"日本","row_kind":"segment","amount":75,"geo":{"kind":"KEYS","keys":["JP"]}},
+              {"label":"海外","row_kind":"segment","amount":25,"geo":{"kind":"RELATIVE","keys":["OVERSEAS"]}}
+            ]}}
+            """
+        let response = try JSONDecoder().decode(BreakdownResponse.self, from: Data(json.utf8))
+        let regions = GeoRegionsResponse(
+            version: "v", countries: expansion.countries, regions: expansion.regions)
+        let map = try #require(RegionMapModel.make(response: response, regions: regions))
+        #expect(map.fit == "JP" && map.fills == ["JP": 0])
+        #expect(map.items.map(\.label) == ["日本", "海外"] && map.items.map(\.isOthers) == [false, true])
+    }
+
+    @Test func domesticOnlyIsNilWhenOtherRowsExist() {
+        let rows = [
+            row("日本", 50, keys: ["JP"]), row("海外", 30, "RELATIVE", keys: ["OVERSEAS"]),
+            row("不明", 20, "UNRESOLVED"),
+        ]
+        #expect(RegionMapModel.domesticOnly(rows: rows) == nil)
+    }
+
+    @Test func domesticDominantShowsFixedShareTexts() {
+        let over = RegionMapModel.domesticDominant(over90: true)
+        #expect(over.items.map(\.shareText) == ["90%+", "<10%"] && over.fit == "JP" && over.fills == ["JP": 0])
+        let all = RegionMapModel.domesticDominant(over90: false)
+        #expect(all.items.map(\.shareText) == ["100%"])
+    }
+
     @Test func regionMapModelIsNilWhenARowCannotBePainted() throws {
         let json = #"{"breakdown":{"rows":[{"label":"海外","row_kind":"segment","amount":5,"geo":{"kind":"RELATIVE"}}]}}"#
         let response = try JSONDecoder().decode(BreakdownResponse.self, from: Data(json.utf8))

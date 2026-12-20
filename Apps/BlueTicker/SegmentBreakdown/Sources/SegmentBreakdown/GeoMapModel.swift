@@ -123,10 +123,14 @@ struct RegionMapModel: Equatable {
         var share: Double
         /// 範囲の無い「その他」（塗られていない領域全体）。地図は塗らず、一覧の点も中立色にする。
         var isOthers: Bool = false
+        /// 構成比の表示を決め打ちにするとき（「90%+」「<10%」）。nil は `share` から作る。
+        var shareText: String? = nil
     }
 
     var items: [Item]
     var fills: [String: Int]
+    /// 地図を、この国が枠いっぱいに入る大きさに固定して出す（日本だけ塗る会社。ISO コード）。nil は世界全体。
+    var fit: String? = nil
 
     /// 範囲の無い「その他」（塗られていない領域全体）。親が世界全体でない（限られた地域の）「その他」は含まない。
     private static func isUnpaintedOthers(_ row: GeoRowInput) -> Bool {
@@ -139,7 +143,8 @@ struct RegionMapModel: Equatable {
     static func make(response: BreakdownResponse, regions: GeoRegionsResponse) -> RegionMapModel? {
         let rows = GeoRowInput.rows(from: response)
         guard case .success(let geo) = GeoMapModel.build(rows: rows, expansion: GeoExpansion(regions)) else {
-            return nil
+            // 日本と海外（国内・海外だけの開示）は、日本だけを大きく塗る。
+            return domesticOnly(rows: rows)
         }
         let order = rows.indices.sorted { rows[$0].value > rows[$1].value }
         let total = rows.reduce(0) { $0 + $1.value }
@@ -157,5 +162,40 @@ struct RegionMapModel: Equatable {
             if let rank = rankOf[index] { fills[country] = rank }
         }
         return RegionMapModel(items: items, fills: fills)
+    }
+
+    /// 日本と海外だけの開示（「日本」「海外」・「国内」「海外」）。日本だけを塗り、地図は日本が枠いっぱいに入る大きさにする。
+    /// 日本・海外以外の行があるときは nil。
+    static func domesticOnly(rows: [GeoRowInput]) -> RegionMapModel? {
+        func isDomestic(_ row: GeoRowInput) -> Bool {
+            (row.kind == "KEYS" && row.keys == ["JP"]) || (row.kind == "RELATIVE" && row.keys.contains("DOMESTIC"))
+        }
+        func isOverseas(_ row: GeoRowInput) -> Bool {
+            row.kind == "RELATIVE" && row.keys.contains("OVERSEAS")
+        }
+        guard rows.contains(where: isDomestic), rows.allSatisfy({ isDomestic($0) || isOverseas($0) }) else {
+            return nil
+        }
+        let total = rows.reduce(0) { $0 + $1.value }
+        guard total > 0 else { return nil }
+        let order = rows.indices.sorted { rows[$0].value > rows[$1].value }
+        var fills: [String: Int] = [:]
+        let items = order.enumerated().map { rank, index -> Item in
+            let overseas = isOverseas(rows[index])
+            if !overseas { fills["JP"] = rank }
+            return Item(
+                id: rank, label: rows[index].label, value: rows[index].value,
+                share: rows[index].value / total, isOthers: overseas)
+        }
+        return RegionMapModel(items: items, fills: fills, fit: "JP")
+    }
+
+    /// 地域別の開示がない会社のうち、国内が9割超（「90%+」「<10%」）・海外売上なし（「100%」）。日本だけを塗る。
+    static func domesticDominant(over90: Bool) -> RegionMapModel {
+        var items = [Item(id: 0, label: "日本", value: 0, share: over90 ? 0.9 : 1, shareText: over90 ? "90%+" : "100%")]
+        if over90 {
+            items.append(Item(id: 1, label: "海外", value: 0, share: 0.1, isOthers: true, shareText: "<10%"))
+        }
+        return RegionMapModel(items: items, fills: ["JP": 0], fit: "JP")
     }
 }
