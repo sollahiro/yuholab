@@ -41,6 +41,8 @@ struct StoryViewer: View {
     @State private var cardContentHeight: CGFloat = 0
     @State private var cardViewportHeight: CGFloat = 0
     @State private var bottomByCard: [String: Bool] = [:]
+    /// スクロール量だけから測った「末尾にいるか」。中身が収まるかどうか（`fitsWithoutScroll`）とは別に持ち、組み合わせ直す。
+    @State private var geometryAtBottom = false
     /// カードの領域の下の safe area（ホームインジケータの分）。ぼかしを画面の下端まで届かせるのに使う。
     @State private var pageBottomInset: CGFloat = 0
     /// 数値の表のカードを出しているか。カード・会社が変わると隠す。
@@ -131,6 +133,7 @@ struct StoryViewer: View {
             showsTable = false
             // カードを開いた瞬間のぼかしは、前に開いたときの判定で決める（まだ測れていない初回は、続きがあるものとして出す）。
             scrollAtBottom = bottomByCard[scrollKey(company: company, card: card)] ?? false
+            geometryAtBottom = false
             tableBackdropShrunk = false
             tableToggledInDrag = false
             cardElapsed = 0
@@ -275,6 +278,12 @@ struct StoryViewer: View {
         cardViewportHeight > 0 && cardContentHeight > 0 && cardContentHeight <= cardViewportHeight - pageBottomInset + 1
     }
 
+    private func updateAtBottom(company: CompanyRef, card: StoryCardKind) {
+        let value = geometryAtBottom || fitsWithoutScroll
+        if scrollAtBottom != value { scrollAtBottom = value }
+        bottomByCard[scrollKey(company: company, card: card)] = value
+    }
+
     private func scrollKey(company: CompanyRef, card: StoryCardKind) -> String {
         "\(company.code)|\(card.rawValue)"
     }
@@ -392,11 +401,10 @@ struct StoryViewer: View {
                 .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in
                     cardViewportHeight = height
                 }
-                .onChange(of: fitsWithoutScroll, initial: true) { _, fits in
-                    if fits {
-                        scrollAtBottom = true
-                        bottomByCard[scrollKey(company: company, card: card)] = true
-                    }
+                // 収まるかどうかが変わったら、末尾の判定を組み直す。初回に中身が測れる前の「収まる」が残って、
+                // ぼかしが出ないままにならないよう、収まらなくなったときも戻す（2026-12-21）。
+                .onChange(of: fitsWithoutScroll, initial: true) { _, _ in
+                    updateAtBottom(company: company, card: card)
                 }
                 .id(card)
                 .scrollIndicators(.hidden)
@@ -410,9 +418,8 @@ struct StoryViewer: View {
                     geometry.contentOffset.y + geometry.containerSize.height
                         >= geometry.contentSize.height + geometry.contentInsets.bottom - 1
                 } action: { _, atBottom in
-                    let value = atBottom || fitsWithoutScroll
-                    scrollAtBottom = value
-                    bottomByCard[scrollKey(company: company, card: card)] = value
+                    geometryAtBottom = atBottom
+                    updateAtBottom(company: company, card: card)
                 }
                 // 下に続きがあるときは、画面の下端をぼかして（下ほど強く）切れていないと分かるようにする。
                 // 下の内容が透けて見えるよう、塗りつぶしの色は薄くする。

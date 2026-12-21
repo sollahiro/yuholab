@@ -61,7 +61,8 @@ final class WatchedCompany {
     }
 
     static func nextSortOrder(among items: [WatchedCompany]) -> Int {
-        (items.map(\.sortOrder).min() ?? 0) - 1
+        // 新しく追加した銘柄はリストの一番下（並びは小さいほど上）。
+        (items.map(\.sortOrder).max() ?? -1) + 1
     }
 
     /// 既存行が全部 0 のときだけ、追加日の新しい順に振り直す。
