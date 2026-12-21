@@ -99,6 +99,7 @@ geography は変えない。本邦90％の `not_found` は既存の Jev ゲー�
 - BS 行の分類順（コードだけ。キーワード規則より前に明示リストを見る。リストは `Xbrl.swift` の有利子負債タグ群の隣）:
   1. 明示除外 `Xbrl.ibdNonInterestBearingBSTags`（預り敷金・保証金、受入敷金保証金、賃貸料等前受金、リース資産減損勘定、有価証券貸借取引受入金・借入有価証券、代理店債務）→ `in_total=false` / `non_interest_bearing` の行として残す。
   2. 証券業の営業上の借入 `Xbrl.ibdSecuritiesBusinessBorrowingTags`（信用取引借入金 `BorrowingsOnMarginTransactionsCLSEC`・有価証券担保借入金 `LoansPayableSecuredBySecuritiesCLSEC`・現先取引借入金 `BorrowingsOnGensakiTransactionCLSEC`）→ 合計に入れず `in_total=false` / `scope_differs`。**定義: 有利子負債は事業会社の資金調達（社債・借入金・CP・リース）で、証券会社が顧客取引・トレーディングのために負う信用取引・有価証券担保・現先の借入は範囲が違う**（利息は付くが、営業資産と対で増減する）。新しい enum 値は作らず `scope_differs` を使う。明細表の同名行（「信用取引借入金（１年内返済予定）」等）と会社拡張要素のラベルも同じ扱い（大和証券グループ 8601）。
+  - 現物の借入 `Xbrl.ibdInKindBorrowingLabelWords`（借入地金・借入暗号資産。BS・明細表とも）も営業活動の負債として `in_total=false` / `scope_differs`。
   3. 既知の債務タグ（`ibdCurrentComponents` / `ibdNonCurrentComponents` / `ibdLiquidityOrderComponents` / IFRS 集約。転換社債・新株予約権付社債・関係会社や株主等からの借入・リース会社の債権流動化に伴う支払債務（名前に Lease があっても債務）・流動性配列の IFRS / 保険の借入金を含む）→ 債務。
   4. 既知のリース（`leaseLiabilitiesBSTags`。流動性配列の `LeaseLiabilitiesLiabilitiesIFRS` / `LeaseObligationsLiabilities` を含む）→ リース。
   5. キーワードだけ当たる行: 標準タクソノミの要素なら Jev。会社拡張要素なら明細表と同じラベル規則（借入金・借入債務・社債・CP・借用金・有利子負債・長期債務・短期債務 → 債務、リース → リース、敷金・受入/預り保証金 → 非有利子。債務の語とリースの両方を含む「社債、借入金及びリース負債」は債務）。決まらなければ Jev（0.9）。会社拡張要素を一覧に手で足すことはしない。

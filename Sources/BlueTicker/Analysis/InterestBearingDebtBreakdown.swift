@@ -363,14 +363,14 @@ enum InterestBearingDebtBreakdown {
             let label = line.label ?? standardLabels[tag] ?? tag
             let opening = facts[tag]?[priorContext]?.value
             if line.value == 0, (opening ?? 0) == 0 { continue }
-            // 判定順: 明示除外 → 証券業の営業借入 → 既知の債務 → 既知のリース → キーワード。
+            // 判定順: 明示除外 → 証券業の営業借入・現物の借入 → 既知の債務 → 既知のリース → キーワード。
             // キーワードだけ当たる行は、標準タクソノミの要素なら Jev、会社拡張要素なら
             // 明細表と同じラベル規則（決まらなければ Jev）。
             var preset: IBDRowClass?
             var excludedReason: String?
             if Xbrl.ibdNonInterestBearingBSTags.contains(tag) {
                 preset = .notInterestBearing
-            } else if Xbrl.ibdSecuritiesBusinessBorrowingTags.contains(tag) {
+            } else if Xbrl.ibdSecuritiesBusinessBorrowingTags.contains(tag) || isInKindBorrowingLabel(label) {
                 preset = .notInterestBearing
                 excludedReason = ibdExcludedReasonScopeDiffers
             } else if knownDebtTags.contains(tag) {
@@ -415,8 +415,8 @@ enum InterestBearingDebtBreakdown {
         return rows.compactMap { row in
             guard row.current != nil || row.prior != nil else { return nil }
             let labelRaw = row.sourceLabel ?? row.label
-            let securities = isSecuritiesBusinessBorrowingLabel(labelRaw)
-            let preset: IBDRowClass? = securities
+            let operating = isSecuritiesBusinessBorrowingLabel(labelRaw) || isInKindBorrowingLabel(labelRaw)
+            let preset: IBDRowClass? = operating
                 ? .notInterestBearing
                 : scheduleRowPreset(labelRaw, stackHeading: row.stackHeading)
             return IBDCandidate(
@@ -426,7 +426,7 @@ enum InterestBearingDebtBreakdown {
                 maturityClass: maturityClass(fromLabel: labelRaw) ?? row.sectionMaturity,
                 presetClass: preset,
                 sourceTag: row.sourceTag,
-                excludedReason: securities ? ibdExcludedReasonScopeDiffers : nil,
+                excludedReason: operating ? ibdExcludedReasonScopeDiffers : nil,
                 otherInterestBearing: preset == .interestBearingDebt
                     && isOtherInterestBearingScheduleLabel(labelRaw))
         }
@@ -529,6 +529,12 @@ enum InterestBearingDebtBreakdown {
     static func isSecuritiesBusinessBorrowingLabel(_ label: String) -> Bool {
         let cleaned = cleanedLabel(label)
         return Xbrl.ibdSecuritiesBusinessBorrowingLabelWords.contains { cleaned.contains($0) }
+    }
+
+    /// 営業活動のための現物の借入（地金・暗号資産）のラベルか。
+    static func isInKindBorrowingLabel(_ label: String) -> Bool {
+        let cleaned = cleanedLabel(label)
+        return Xbrl.ibdInKindBorrowingLabelWords.contains { cleaned.contains($0) }
     }
 
     /// 会社拡張要素の BS 科目の分類（標準要素は使わない）。明細表と同じラベル規則に、

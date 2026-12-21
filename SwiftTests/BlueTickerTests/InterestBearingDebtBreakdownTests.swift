@@ -516,6 +516,13 @@ private struct StubIBDDecider: InterestBearingDebtDeciding {
         #expect(B.scheduleRowPreset("預り保証金", stackHeading: nil) == .notInterestBearing)
     }
 
+    @Test func inKindBorrowingsAreNotDebt() {
+        typealias B = InterestBearingDebtBreakdown
+        #expect(B.isInKindBorrowingLabel("借入地金"))
+        #expect(B.isInKindBorrowingLabel("借入暗号資産"))
+        #expect(!B.isInKindBorrowingLabel("短期借入金"))
+    }
+
     @Test func separateBalanceSheetLoanLineIsNotNestedUnderPlainLoans() {
         let result = InterestBearingDebtBreakdown.reconcileScheduleDebt(
             schedule: [
