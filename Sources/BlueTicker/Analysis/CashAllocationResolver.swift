@@ -95,7 +95,8 @@ enum CashAllocationResolver {
     static func classify(label raw: String) -> CashFlowFinancingRole? {
         let label = normalize(raw)
         if isBuybackLabel(label) { return .buyback }
-        guard label.contains("配当") || label.contains("分配") else { return nil }
+        // 「利息及び配当金の支払額」は利息との合算なので配当にしない。
+        guard label.contains("配当") || label.contains("分配"), !label.contains("利息") else { return nil }
         return dividendToOthersKeywords.contains { label.contains($0) } ? nil : .dividendParent
     }
 

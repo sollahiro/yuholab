@@ -175,7 +175,7 @@ import Testing
     }
 
     @Test func schemaVersionIsStableInteger() {
-        #expect(Api.financialsSchemaVersion == 7)
+        #expect(Api.financialsSchemaVersion == 8)
     }
 
     @Test func assemblyFingerprintJoinsCanonicalVersionsInFixedOrder() {

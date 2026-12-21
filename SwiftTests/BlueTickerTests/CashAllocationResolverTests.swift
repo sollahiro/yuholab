@@ -123,7 +123,7 @@ import Testing
         for label in ["自己株式の取得のための支出", "自己株式の増減－純額", "自己株式の売却及び取得（純額）"] {
             #expect(CashAllocationResolver.classify(label: label) == .buyback)
         }
-        for label in ["非支配株主への配当金の支払額", "子会社の自己株式の取得による支出", "自己株式の処分による収入", "自己株式取得のための預託金の増加", "長期借入金の返済による支出"] {
+        for label in ["非支配株主への配当金の支払額", "子会社の自己株式の取得による支出", "自己株式の処分による収入", "自己株式取得のための預託金の増加", "長期借入金の返済による支出", "利息及び配当金の支払額"] {
             #expect(CashAllocationResolver.classify(label: label) == nil)
         }
     }

@@ -40,11 +40,6 @@ enum ShareBuybackExtractor {
         accountingStandard: String
     ) -> ShareBuybackResult {
         if accountingStandard == "US-GAAP" {
-            let item = resolveItem(fieldSet, tags: ["USGAAP_HTML_CFTreasuryStock"])
-            if let v = item.current {
-                // CF HTML は △ の負値。financials / smoke はキャッシュアウト正。
-                return ShareBuybackResult(current: abs(v), method: "usgaap_html")
-            }
             let ncItem = resolveItem(ncFieldSet, tags: Xbrl.shareBuybackSSJGAAPTags)
             if ncItem.tag != nil, let v = ncItem.current {
                 return ShareBuybackResult(current: -v, method: "ss_nonconsolidated")
