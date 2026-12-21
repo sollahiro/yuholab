@@ -159,6 +159,15 @@ import Testing
         #expect(try json([patched]) == json([expected]))
     }
 
+    @Test func assignWritesEmployeesAsPeople() {
+        var patched = year(2023)
+        FinancialsPatchField.employees.assign(355, to: &patched)
+        #expect(patched.employees == 355)
+        FinancialsPatchField.employees.assign(nil, to: &patched)
+        #expect(patched.employees == nil)
+        #expect(parseFinancialsPatchFields("employees") == [.employees])
+    }
+
     @Test func capexAndDepreciationHaveNoDependents() throws {
         let stored = (2021...2025).reversed().map { year($0, capex: 10) }
         var years = stored
