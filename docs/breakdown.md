@@ -11,7 +11,7 @@
 - 関連情報が「セグメント情報に同様の情報を開示しているため省略」なら `same_as: segment`（値は複製しない）。報告セグメントが地域軸で、関連情報に売上の地域表が無いときも同じ（IFRS「地域に関する情報」が米国の重要性開示と非流動資産表だけの電通型）。両方開示されていれば（同一でも別でも）独立に残す。
 - 開示パターン（XBRL 信号が先。曖昧なときだけ注記散文を Jev。数値は返させない）: `multiple_segments` / `single_segment` / `omitted_dominant_90pct` / `omitted_same_as_segment`（関連情報軸） / `not_disclosed`。根拠文は監査に残す。
 - 単一セグメントは「記載を省略」に依存しない。専用タグまたは「単一の事業セグメントから構成」で足りる。表が無く `single_segment` なら報告セグメント1行（member / 本文の事業名）に連結売上。
-- `omitted_dominant_90pct` は単一セグメントではない。「○○事業の売上高、セグメント利益及びセグメント資産の金額がいずれも全セグメントの90%を超えるため、記載を省略」。`segment` は支配的事業の1行に連結売上、`disclosure_basis=dominant_90pct`。従業員表の区分が合わなければ `employees_join=unavailable`（無理に結合しない）。
+- `omitted_dominant_90pct` は単一セグメントではない。「○○事業の売上高、セグメント利益及びセグメント資産の金額がいずれも全セグメントの90%を超えるため、記載を省略」。`segment` は支配的事業の1行に連結売上、`disclosure_basis=dominant_90pct`。
 - 事業再編・名称変更の過去遡及補正はしない。各期はその期の開示どおり。
 - 会社間の行ラベル対応は必須にしない。比較は構造（軸・分母・割合）まで。
 - `segments` / `geography` は開示ブロックの取り分け。事業×地域の両方が常にあることは保証しない。
@@ -64,7 +64,7 @@ geography は変えない。本邦90％の `not_found` は既存の Jev ゲー�
 
 軸 `goodwill` は 2026-12 に廃止した（breaking。`apiSkillsSchemaVersion` 30。旧 `goodwill_amortization` と同じく常に 404）。財務諸表ののれん残高は `get-statement` で取れる。
 
-軸 `employees` は 2026-12-21 に廃止した（breaking。`apiSkillsSchemaVersion` 37）。segment の `employees_join` も出さない。従業員数の合計は `get-financials` の `employees`。
+軸 `employees` は 2026-12-21 に廃止した（breaking。`apiSkillsSchemaVersion` 37）。segment の `employees_join` も出さない（格納済みの行のキーは読み捨てる）。従業員数の合計は `get-financials` の `employees`。
 
 ## 契約・永続化
 
