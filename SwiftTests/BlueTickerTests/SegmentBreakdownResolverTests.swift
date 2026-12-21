@@ -29,21 +29,6 @@ import Testing
         #expect(snap.denominator == amount)
     }
 
-    @Test func employeesJoinMarkedUnavailableWhenDepartmentsDoNotMatch() async throws {
-        let pattern = SegmentNotePatternOutcome(
-            classification: .singleSegment,
-            evidenceSentence: "当社グループは医薬品事業の単一の事業セグメントから構成されております。",
-            needsReview: false, source: SegmentNotePatternClassifier.deterministicSource, audit: nil)
-        let reportable = ExtractedBreakdown(method: "not_found", tables: [], facts: [])
-        let (snapshot, _, _) = await SegmentBreakdownResolver.resolve(
-            reportable: reportable, consolidatedSales: 4_505_720 * Self.yen, pattern: pattern,
-            employeeLabels: ["研究開発", "製造", "販売"])
-        let snap = try #require(snapshot)
-        #expect(snap.employeesJoin == breakdownEmployeesJoinUnavailable)
-        #expect(snap.warnings.contains(breakdownWarningEmployeesJoinUnavailable))
-        #expect(snap.rows[0].label == "医薬品事業")
-    }
-
     @Test func relatedInfoSameAsStoresReferenceWithoutCopiedValues() {
         let snap = SegmentBreakdownResolver.sameAsSnapshot(axis: breakdownAxisGeography)
         #expect(snap.axis == breakdownAxisGeography)

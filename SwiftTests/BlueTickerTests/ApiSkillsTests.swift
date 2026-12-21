@@ -89,7 +89,7 @@ import Testing
         #expect(!skill.description.contains("axis=business"))
         #expect(skill.description.contains("needs_review"))
         #expect(skill.description.contains("interest_bearing_debt_lease_denominator_from_notes"))
-        #expect(apiSkillsSchemaVersion == 38)
+        #expect(apiSkillsSchemaVersion == 39)
         #expect(!skill.description.contains("capital_expenditures / noncurrent_asset_additions。"))
         #expect(apiSkill(id: "get-segment-waterfall") == nil)
         #expect(apiSkill(id: "get-segment-transitions") == nil)

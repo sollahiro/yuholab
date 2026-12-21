@@ -34,7 +34,8 @@ public let breakdownSameAsKey = "same_as"
 public let breakdownEmployeesJoinUnavailable = "unavailable"
 public let breakdownEmployeesJoinKey = "employees_join"
 public let breakdownWarningEmployeesJoinUnavailable = "employees_join_unavailable"
-/// 従業員数のセグメント別内訳軸（2026-08-01追加）。決定論のみ（LLMフォールバックなし）。
+/// 従業員数のセグメント別内訳軸（2026-08-01追加、2026-12 に廃止）。定数だけ残し、
+/// `retiredBreakdownAxes` に入れて 404 にする。cache version 定数は financials の組立指紋が読むため残す。
 public let breakdownAxisEmployees = "employees"
 
 /// 内訳の金額フィールド（amount / denominator / 各セル）の単位。employees 軸だけ人数、他は通貨の基本単位。
@@ -190,13 +191,12 @@ public let retiredBreakdownAxes = [
     breakdownAxisProductService,
     breakdownAxisFixedAssets,
     breakdownAxisGoodwill,
+    breakdownAxisEmployees,
 ]
 
 /// product_service / geography を除く、報告セグメント別の決定論指標軸。
-/// capex は segment-v3 に統合したためここから外す。
-public let breakdownSegmentMetricAxes = [
-    breakdownAxisEmployees,
-]
+/// capex は segment-v3、employees は 2026-12 に廃止（従業員数の合計は financials の `employees`）。
+public let breakdownSegmentMetricAxes: [String] = []
 
 /// `company_breakdowns.axis` として実装済みの軸か。
 public func isSupportedBreakdownAxis(_ axis: String) -> Bool {

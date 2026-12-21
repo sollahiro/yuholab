@@ -54,9 +54,7 @@ public struct BltServerContext: Sendable {
     let segmentProfitDecider: (any SegmentProfitDeciding)?
     /// 収益分解表の金額なし行が見出しか説明かの判定。同じキーが無いときは nil（見出しのまま）。
     let revenueRecognitionRowRoleDecider: (any RevenueRecognitionRowRoleDeciding)?
-    /// 合計だけタグの従業員表がセグメント別かの判定。同じキーが無いときは nil（not_found のまま）。
-    let employeesTableDecider: (any EmployeesTableDeciding)?
-    /// employees / rd / 報告セグメント指標軸が同一 doc を軸ループで再パースしないためのメモ。
+    /// 内訳の軸が同一 doc を軸ループで再パースしないためのメモ。
     let businessSegmentDimensionCache: BusinessSegmentDimensionCache
 
     init(
@@ -71,8 +69,7 @@ public struct BltServerContext: Sendable {
         sgaLineDecider: (any SgaLineDeciding)? = nil,
         segmentMemberRoleDecider: (any SegmentMemberRoleDeciding)? = nil,
         segmentProfitDecider: (any SegmentProfitDeciding)? = nil,
-        revenueRecognitionRowRoleDecider: (any RevenueRecognitionRowRoleDeciding)? = nil,
-        employeesTableDecider: (any EmployeesTableDeciding)? = nil
+        revenueRecognitionRowRoleDecider: (any RevenueRecognitionRowRoleDeciding)? = nil
     ) {
         self.cacheDir = cacheDir
         let store = EdinetCacheStore(cacheDir: edinetCacheDir(cacheDir))
@@ -92,7 +89,6 @@ public struct BltServerContext: Sendable {
         self.segmentMemberRoleDecider = segmentMemberRoleDecider
         self.segmentProfitDecider = segmentProfitDecider
         self.revenueRecognitionRowRoleDecider = revenueRecognitionRowRoleDecider
-        self.employeesTableDecider = employeesTableDecider
         self.businessSegmentDimensionCache = BusinessSegmentDimensionCache()
     }
 }
@@ -214,9 +210,6 @@ public func makeBltServerContext() async -> BltServerContext? {
     let revenueRecognitionRowRoleDecider: (any RevenueRecognitionRowRoleDeciding)? = decisionsClient.map {
         OpenRouterRevenueRecognitionRowRoleDecider(client: $0)
     }
-    let employeesTableDecider: (any EmployeesTableDeciding)? = decisionsClient.map {
-        OpenRouterEmployeesTableDecider(client: $0)
-    }
     return BltServerContext(
         apiKey: key, cacheDir: cacheDir, overviewChatClient: overviewChatClient,
         overviewModel: overviewEndpoint?.model ?? companyOverviewDefaultModel,
@@ -228,8 +221,7 @@ public func makeBltServerContext() async -> BltServerContext? {
         sgaLineDecider: sgaLineDecider,
         segmentMemberRoleDecider: segmentMemberRoleDecider,
         segmentProfitDecider: segmentProfitDecider,
-        revenueRecognitionRowRoleDecider: revenueRecognitionRowRoleDecider,
-        employeesTableDecider: employeesTableDecider)
+        revenueRecognitionRowRoleDecider: revenueRecognitionRowRoleDecider)
 }
 
 // MARK: - REST Facade
@@ -634,8 +626,6 @@ public extension BltServerContext {
         let labelsByTag = XBRLUtils.loadLabelsByTag(in: xbrlDir)
         let pattern = await classifySegmentNotePattern(
             axis: .segment, docID: docID, xbrlDir: xbrlDir, reportable: reportable)
-        let employeeLabels = await employeeJoinLabels(
-            docID: docID, xbrlDir: xbrlDir, labelsByTag: labelsByTag)
         let hash = breakdownContentHash(extracted: reportable, consolidatedSales: consolidatedSales)
         let result = await SegmentBreakdownResolver.resolve(
             reportable: reportable, consolidatedSales: consolidatedSales,
@@ -644,7 +634,7 @@ public extension BltServerContext {
             columnDecider: revenueRecognitionColumnDecider,
             segmentProfitDecider: segmentProfitDecider,
             fiscalYearEnd: BreakdownExtractor.currentFiscalYearEnd(fromXbrlDir: xbrlDir),
-            docID: docID, xbrlDir: xbrlDir, pattern: pattern, employeeLabels: employeeLabels)
+            docID: docID, xbrlDir: xbrlDir, pattern: pattern)
         if let snapshot = result.snapshot {
             var payload = await segmentPayloadWithMetricCells(
                 breakdownSnapshotPayload(from: snapshot), docID: docID, xbrlDir: xbrlDir)
@@ -811,45 +801,6 @@ public extension BltServerContext {
         }
         return await BreakdownMemberRoles.$extraReconciling.withValue(roles) { await body() }
     }
-
-    /// 内訳取り込み: 書類1件分の employees 軸内訳を解決する（2026-08-01追加）。`NumberOfEmployees` /
-    /// `NumberOfGroupEmployees` のセグメント dimension 付き fact のみを対象にした決定論経路
-    /// （LLM フォールバックなし）。全社合計は同一 XBRL パスで `BreakdownFinancialsResolver` が
-    /// 直接解決する（#9 / #10b）。
-    func resolveEmployeesBreakdown(docID: String, correctionDocIDs: [String] = []) async -> BreakdownResolveResult {
-        guard let xbrlDir = await downloadAnnualFilingXbrl(
-            docID: docID, correctionDocIDs: correctionDocIDs
-        ) else { return .failed }
-        let total = BreakdownFinancialsResolver.financialsCanonicalEmployees(xbrlDir: xbrlDir)
-        let cached = await businessSegmentDimensionCache.load(docID: docID, xbrlDir: xbrlDir)
-        let memberParents = XBRLUtils.operatingSegmentMemberParents(in: xbrlDir)
-        var normalized = BreakdownNormalizer.normalizeEmployees(
-            facts: cached.facts, total: total, axis: breakdownAxisEmployees,
-            labelsByTag: cached.labelsByTag, memberParents: memberParents)
-        if normalized == nil {
-            // セグメント member の fact が無く、表の合計だけにタグが付く会社（8354）。
-            let segmentLabels = Set(cached.facts.compactMap { XBRLUtils.primaryBreakdownMember($0.dimensions) })
-                .compactMap { cached.labelsByTag[$0] }.sorted()
-            normalized = await EmployeesUntaggedRowFill.fromTotalOnlyTable(
-                total: total, xbrlDir: xbrlDir, segmentLabels: segmentLabels,
-                decider: employeesTableDecider, docID: docID)
-        }
-        guard let snapshot = normalized else {
-            return .notApplicable(reason: breakdownNotApplicableNotFound)
-        }
-        // 表の一部の行に fact が付かない会社（純粋持株会社等）は、差額と整数一致する未タグ行だけ補う。
-        // 単一セグメントの事業部門表（タグは全社だけ）はアンカーが無いので部門表を別に読む。
-        var filled = EmployeesUntaggedRowFill.fill(
-            snapshot: snapshot, facts: cached.facts, xbrlDir: xbrlDir)
-        filled = EmployeesUntaggedRowFill.fillDepartmentTable(snapshot: filled, xbrlDir: xbrlDir)
-        let extracted = ExtractedBreakdown(method: "xbrl_facts", tables: [], facts: cached.facts)
-        let hash = breakdownContentHash(extracted: extracted, consolidatedSales: nil)
-        return breakdownByRecordingOverlayRegressions(
-            .resolved(
-                payload: breakdownSnapshotPayload(from: filled), source: breakdownSourceXbrlFacts,
-                contentHash: hash, audit: nil),
-            xbrlDir: xbrlDir)
-    }
 }
 
 private extension BltServerContext {
@@ -975,22 +926,6 @@ extension BltServerContext {
             ),
             docID: docID,
             decider: segmentNoteDecider as? any SegmentNotePatternDeciding
-        )
-    }
-
-    fileprivate func employeeJoinLabels(
-        docID: String, xbrlDir: URL, labelsByTag: [String: String]
-    ) async -> Set<String> {
-        let total = BreakdownFinancialsResolver.financialsCanonicalEmployees(xbrlDir: xbrlDir)
-        let cached = await businessSegmentDimensionCache.load(docID: docID, xbrlDir: xbrlDir)
-        let memberParents = XBRLUtils.operatingSegmentMemberParents(in: xbrlDir)
-        let snapshot = BreakdownNormalizer.normalizeEmployees(
-            facts: cached.facts, total: total, axis: breakdownAxisEmployees,
-            labelsByTag: labelsByTag.isEmpty ? cached.labelsByTag : labelsByTag,
-            memberParents: memberParents)
-        return Set(
-            (snapshot?.rows ?? []).filter { $0.rowKind == "segment" }
-                .compactMap { $0.label ?? $0.labelRaw }
         )
     }
 
