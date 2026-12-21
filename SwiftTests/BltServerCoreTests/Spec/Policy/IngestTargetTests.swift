@@ -161,6 +161,7 @@ struct IngestFieldsTests {
 
     @Test func listsSupportedFields() {
         #expect(supportedIngestFields == [
-            "capex", "depreciation", "lease_repayment", "equity_ratio", "cet1_ratio", "domestic_capital_ratio", "employees"])
+            "capex", "depreciation", "lease_repayment", "equity_ratio", "cet1_ratio", "domestic_capital_ratio", "employees",
+            "buyback_ss", "buyback_cf", "dividend_paid_cf"])
     }
 }

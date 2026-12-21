@@ -113,6 +113,17 @@ enum StatementFinancialsResolver {
         return (values.capex, values.depreciation)
     }
 
+    /// 自己株式の取得（SS / CF）と配当金の支払額だけを読む（項目だけの組み直し用、Jev は呼ばない）。
+    /// 全組立と同じ `resolveBundle` の値。本表が解けない書類はすべて nil。
+    static func shareholderReturnValues(
+        xbrlDir: URL, edinetIndustry: String?
+    ) -> (buybackSS: Double?, buybackCF: Double?, dividendPaidCF: Double?) {
+        guard let bundle = resolveBundle(
+            xbrlDir: xbrlDir, edinetIndustry: edinetIndustry, sgaTagPolicy: .all)
+        else { return (nil, nil, nil) }
+        return (bundle.values.buyback, bundle.values.cfTreasuryStock, bundle.values.dividendPaidCF)
+    }
+
     /// CF 本表から読む項目（設備投資・減価償却費・リース返済）。
     static func cashFlowValues(xbrlDir: URL) -> (
         capex: Double?, depreciation: Double?, leaseRepayment: Double?, leaseRepaymentBasis: String?
