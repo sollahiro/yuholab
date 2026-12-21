@@ -936,7 +936,7 @@ private struct StubIBDDecider: InterestBearingDebtDeciding {
     }
 
     private func candidate(
-        _ label: String, tag: String? = nil, closing: Double, source: String,
+        _ label: String, tag: String? = nil, closing: Double?, source: String,
         preset: IBDRowClass?, maturity: String? = nil,
         opening: Double? = nil
     ) -> IBDCandidate {
