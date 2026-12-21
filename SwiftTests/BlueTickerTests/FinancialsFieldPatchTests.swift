@@ -88,7 +88,7 @@ import Testing
         y.capex = capex
         y.cfo = 90
         y.cfi = -40
-        y.cfc = 50
+        y.cff = 50
         return y
     }
 
@@ -159,6 +159,15 @@ import Testing
         #expect(try json([patched]) == json([expected]))
     }
 
+    @Test func assignWritesEmployeesAsPeople() {
+        var patched = year(2023)
+        FinancialsPatchField.employees.assign(355, to: &patched)
+        #expect(patched.employees == 355)
+        FinancialsPatchField.employees.assign(nil, to: &patched)
+        #expect(patched.employees == nil)
+        #expect(parseFinancialsPatchFields("employees") == [.employees])
+    }
+
     @Test func capexAndDepreciationHaveNoDependents() throws {
         let stored = (2021...2025).reversed().map { year($0, capex: 10) }
         var years = stored
@@ -189,7 +198,7 @@ import Testing
         #expect(response.years.map(\.capex) == Array(repeating: 77, count: 5))
         #expect(response.years[0].h1DocId == "H2025")
         #expect(response.years.map(\.sales) == storedYears.map(\.sales))
-        #expect(response.years.map(\.cfc) == storedYears.map(\.cfc))
+        #expect(response.years.map(\.cff) == storedYears.map(\.cff))
     }
 
     private func json(_ years: [FinancialsYear]) throws -> String {

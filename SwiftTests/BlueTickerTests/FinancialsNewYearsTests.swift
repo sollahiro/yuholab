@@ -148,7 +148,7 @@ import Testing
             schemaVersion: Api.financialsSchemaVersion, code: "7203", name: "旧名", sector: "",
             market: "", currency: "JPY", unit: "百万円", years: storedYears)
         let storedAudit = FinancialsLlmAuditPayload(
-            sgaJev: [audit("D2020"), audit("D2023")], cashAllocationJev: [audit("D2020")])
+            sgaJev: [audit("D2020"), audit("D2023")])
         var fresh = entry(year: 2026)
         fresh.calculatedData.sgaJevAudit = audit("D2026")
         let merged = mergeNewFinancialsYears(
@@ -161,8 +161,6 @@ import Testing
 
         #expect(response.sgaJevAudits.map(\.docID) == ["D2026", "D2023"])
         #expect(response.sgaJevAudits.first?.code == "7203")
-        #expect(response.cashAllocationJevAudits.isEmpty)
-        #expect(response.sgaJevLlmAudit?.cashAllocationJev == nil)
         #expect(response.name == "トヨタ自動車")
         #expect(response.schemaVersion == Api.financialsSchemaVersion)
         #expect(

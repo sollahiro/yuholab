@@ -40,15 +40,18 @@ import Foundation
 /// （breaking。設備投資は financials の capital_expenditures（キャッシュ・フロー計算書の支出）だけにする）。
 /// v29（2026-12-14）: feed/updates の `doc_type` 省略時を 120 から 120,160（有報と半期報告書）にした（既定の意味変更で breaking。
 /// 有報だけが要るときは `doc_type=120` を付ける。応答の形と `feed` の `schema_version` は変えない）。
+/// v38（2026-12-21）: financials / waterfall の `years[]` から `cfc` / `cf_debt_change` / `cf_dividends_parent` / `cf_buyback` /
+/// `cf_other_financing` を廃止し、`buyback` を `buyback_ss`（株主資本等変動計算書だけ）、`cf_treasury_stock` を `buyback_cf`（CF 本表）に改名した（breaking）。
+/// v39（2026-12-21）: breakdown の axis `employees`（従業員数のセグメント別内訳）を廃止した（breaking。常に 404）。segment 行の `employees_join` は新規には付かない。従業員数の合計は financials の `employees`。
 /// v36（2026-12-20）: 報告セグメント年次 `GET /waterfall/segment`（`get-segment-waterfall`）を廃止した（breaking。404）。
 /// 最新年度の内訳は `get-breakdown?axis=segment`、過去年度は `doc_id` で引く。
-/// v35（2026-12-16）: financials の `years[]` に `lease_repayment`（財務CFのリース返済額）と `lease_repayment_basis`（その取り方）を足した（追加のみ。`cfc` は残す）。
+/// v35（2026-12-16）: financials の `years[]` に `lease_repayment`（財務CFのリース返済額）と `lease_repayment_basis`（その取り方）を足した（追加のみ）。
 /// v34（2026-12-15）: relations（大株主。`GET /v1/companies/{code}/relations`）を廃止した（breaking。常に 404。`get-relations` を外した）。
 /// v30（2026-12-15）: breakdown の axis `goodwill` を廃止した（breaking。常に 404）。
 /// v31（2026-12-15）: financials / waterfall の `years[]` から `eps` / `bps` を廃止した（breaking）。
 /// v33（2026-12-15）: financials の `years[]` に `esr`（保険会社の連結規制ESR、％。手入力。追加のみ）を足した。
 /// v32（2026-12-15）: financials の `years[]` に `equity_ratio` / `cet1_ratio` / `domestic_capital_ratio` を足した（追加のみ）。
-public let apiSkillsSchemaVersion = 37
+public let apiSkillsSchemaVersion = 39
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -281,18 +284,17 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 get-financials と同じ水準値に加え、事業利益ウォーターフォール（売上差/粗利率差/販管費差影響）、
                 ROE のデュポン3要素（net_margin / asset_turnover / financial_leverage。積が roe。いずれも期末）、ネットキャッシュ前年差（現金差/負債差影響）、
                 運転資本・CCC前年差（売掛金/棚卸資産/買掛金差影響、ccc_dso_effect / ccc_dio_effect / ccc_dpo_effect）、
-                資金配分（現金増減の内訳。cff = 財務CF、cf_debt_change = 有利子負債（借入金・社債・CP・リース負債）の増減、cf_dividends_parent = 親会社株主への配当、cf_buyback = 自己株式の取得（処分による収入は含まない）、
-                cf_other_financing = その他の財務CF、cf_fx_effect = 換算差額、cf_other_cash_change = 3区分と換算差額の外の動き、cf_cash_change = 現金増減。
-                符号は CF のまま（収入が正、支出が負）で、cfc + cff + cf_fx_effect + cf_other_cash_change = cf_cash_change）を含みます。直近\(Api.financialsYearsDefault)年分を返します。
+                現金増減の内訳（cff = 財務CF、cf_fx_effect = 換算差額、cf_other_cash_change = 3区分と換算差額の外の動き、cf_cash_change = 現金増減。
+                符号は CF のまま（収入が正、支出が負）で、cfo + cfi + cff + cf_fx_effect + cf_other_cash_change = cf_cash_change）を含みます。直近\(Api.financialsYearsDefault)年分を返します。
                 単位は応答の units（キー → 単位コード）が正です。currency_amount は通貨の基本単位（円・ドル）の整数で、
                 通貨は years[].currency（ISO 4217。外貨建て開示の会社は USD など）。percent は %（1 = 1%）、
                 percentage_points は % ポイント、times は倍、days は日、currency_per_share は1株当たり、shares は株、persons は人です。
                 トップの currency は全年度が同じ通貨のときだけ値があり、混在すると null です。
                 要因（*_impact / *_effect）は和が親の前年差に一致する向きの符号です（買掛金・DPO・有利子負債は前期 − 当期）。
                 銀行業・証券・保険は net_cash / net_de / nopat_margin / invested_capital_turnover と、
-                ネットキャッシュ前年差（net_cash_change / debt_change_impact）と、資金配分の cf_debt_change / cf_dividends_parent / cf_buyback / cf_other_financing が null です。
+                ネットキャッシュ前年差（net_cash_change / debt_change_impact）が null です。
                 roic は証券・保険で null、銀行業では RORA です。
-                米国基準の証券・保険は、資金配分のうち cf_debt_change / cf_dividends_parent / cf_buyback / cf_other_financing が null です。ROE・ROIC の前年差の要因分解は持ちません。
+                ROE・ROIC の前年差の要因分解は持ちません。
                 銀行業の事業利益は業務純益（= operating_profit）で、同じ3項目に 経常収益差 / 業務粗利益率（業務粗利益 ÷ 経常収益）差 /
                 営業経費差 が入り、和が前年差に一致します。両期の経常収益・業務粗利益・営業経費が揃わない年は前年差が null です。
                 """,

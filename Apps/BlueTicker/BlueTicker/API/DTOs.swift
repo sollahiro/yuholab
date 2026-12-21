@@ -122,14 +122,9 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
     var grossMarginChangeImpact: Double?
     var sgaChangeImpact: Double?
 
-    /// 資金配分（Waterfall のみ）。CF の符号（収入が正、支出が負）。
-    /// cfc（フリーCF）+ cff + cfFxEffect + cfOtherCashChange = cfCashChange。
-    var cfc: Double?
+    /// 現金増減のブリッジ（Waterfall のみ）。CF の符号（収入が正、支出が負）。
+    /// cfo + cfi + cff + cfFxEffect + cfOtherCashChange = cfCashChange。
     var cff: Double?
-    var cfDebtChange: Double?
-    var cfDividendsParent: Double?
-    var cfBuyback: Double?
-    var cfOtherFinancing: Double?
     var cfFxEffect: Double?
     var cfCashChange: Double?
     var cfOtherCashChange: Double?
@@ -185,11 +180,7 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
         case salesChangeImpact = "sales_change_impact"
         case grossMarginChangeImpact = "gross_margin_change_impact"
         case sgaChangeImpact = "sga_change_impact"
-        case cfc, cff
-        case cfDebtChange = "cf_debt_change"
-        case cfDividendsParent = "cf_dividends_parent"
-        case cfBuyback = "cf_buyback"
-        case cfOtherFinancing = "cf_other_financing"
+        case cff
         case cfFxEffect = "cf_fx_effect"
         case cfCashChange = "cf_cash_change"
         case cfOtherCashChange = "cf_other_cash_change"

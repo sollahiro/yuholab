@@ -164,7 +164,7 @@ DATABASE_URL="$BLT_NEON_WRITE_DATABASE_URL" ./.build/release/blt-ingest ingest \
 
 保険会社の連結規制ESR（`esr`）は有報からではなく手入力で、`blt-ingest solvency import --file <tsv> --dry-run` で検証してから、ユーザーのOKの後に `BLT_NEON_WRITE_DATABASE_URL` を明示して取り込む（手順は insurance-esr-update）。
 
-financials の項目だけを組み直す例: `--stages financials --fields capex,depreciation`（`--codes` と併用すればその会社だけ）。自己資本比率と銀行の規制比率を既存行へ足す例: `--stages financials --fields equity_ratio,cet1_ratio,domestic_capital_ratio`（版は上げない。銀行の 2 項目は銀行だけ値が入る）。
+financials の項目だけを組み直す例: `--stages financials --fields capex,depreciation`（`--codes` と併用すればその会社だけ）。自己資本比率と銀行の規制比率を既存行へ足す例: `--stages financials --fields equity_ratio,cet1_ratio,domestic_capital_ratio`（版は上げない。銀行の 2 項目は銀行だけ値が入る）。従業員数の取り方を直したときは `--stages financials --fields employees --codes ...`（他の値と Jev の判定は変わらない）。
 
 `cache_version` バンプ可否は versioning ルール。LLM 出力だけの訂正は上げない。現行版の clean な LLM 行は `--codes` でも skip されるため、対象行を消すか `needs_review=true` にしてから個別 ingest する。
 

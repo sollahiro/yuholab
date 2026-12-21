@@ -113,7 +113,7 @@ public func isFieldPatchableFinancialsAssemblyFingerprint(
 // | cash_equivalents | statement | StatementFinancialsResolver（#5b-1） | done |
 // | cfo, cfi | statement（cash_flow 合計行。IFRS は `NetCashProvidedByUsedIn*ActivitiesIFRS`。Summary は使わない） | StatementFinancialsResolver（#5c） | done |
 // | dividend_paid_cf | statement | StatementFinancialsResolver（#5b-1） | done |
-// | cff, cf_debt_change, cf_dividends_parent, cf_buyback, cf_other_financing, cf_fx_effect, cf_cash_change, cf_other_cash_change | statement CF 本表行（Waterfall 専用。区分は標準タグ → ラベル規則 → Jev。`docs/financials-summary-separation.md`「資金配分」） | CashAllocationResolver | done |
+// | cff, cf_fx_effect, cf_cash_change, cf_other_cash_change | statement CF 本表行（Waterfall 専用） | StatementFinancialsResolver | done |
 // | eps / bps | 公開しない（2026-12-15 廃止）。1株当たりの値は `get_shares` の `history`（株式分割の遡及修正済み）が正本 | — | removed |
 // | issued_shares | notes `issued_shares_and_capital`（as_of_period_end） | StatementNotesResolver.financialsCanonicalIssuedShares | done |
 // | capex | statement CF 本表の固定資産の取得による支出（支出を正）。投資CFの有形固定資産・無形固定資産（合算行・ソフトウェアを含む）・投資不動産・探鉱・評価資産と開発・生産資産の取得 ＋ 賃貸・レンタル・リース用資産の取得（投資CF・営業CFとも）。長期前払費用・使用権資産・除却による支出・リース債権／リース投資資産は含めない。行が無ければ null（設備投資等の概要の総額は 2026-12 に廃止） | CapexDepreciationResolver.capex | done |
@@ -127,10 +127,11 @@ public func isFieldPatchableFinancialsAssemblyFingerprint(
 // | rd | breakdown `research_and_development` 分母 | BreakdownFinancialsResolver.financialsCanonicalRd | done |
 // | interest_bearing_debt | breakdown `interest_bearing_debt` 軸の合計（decider 無し。銀行は bank components 行）。軸が needs_review / not_found / 解決不能なら既存 IBDExtractor.extractCanonical 値をそのまま使い、内部 method `legacy_ibd_extractor_fallback` と warnings に理由を残す（公開フィールドは増やさない。null へ退行させない）。無借金の 0 は旧 Extractor の zero_debt のまま | BreakdownFinancialsResolver.financialsCanonicalInterestBearingDebt | done |
 // | interest_expense | statement PL 行（US-GAAP は △ を絶対値）。無ければ IFRS notes の支払利息タグ / TextBlock（PL の FinanceCostsIFRS は使わない） | StatementFinancialsResolver / StatementNotesResolver.financialsCanonicalInterestExpense | done |
-// | buyback, cf_treasury_stock | statement SS/CF 行（US-GAAP は HTML の取得行。△ はキャッシュアウト正） | StatementFinancialsResolver | done |
+// | buyback_ss | statement SS 行（US-GAAP は HTML の取得行。△ はキャッシュアウト正。CF へは落とさない） | StatementFinancialsResolver | done |
+// | buyback_cf | statement CF 行（標準タグ → 財務CFの行見出し。キャッシュアウト正） | StatementFinancialsResolver | done |
 // | h1_sales, h1_operating_profit, h1_net_profit, h1_doc_id, 封筒 latest_h1 | 例外: 半期報告書(160)・第2四半期報告書(140) の当期累計タグ（業績カード専用。statement 正本は通らない。通期の組立では読まず、`financials-h1` 取り込みが書類ごとに格納行へ足す。通期の組み直しは格納行から引き継ぐ。`docs/financials-summary-separation.md`「上期（H1）」。上期の営業利益は通期の営業利益が「営業利益」の年度だけ（業務純益・経常利益・事業利益の年度は null）） | FirstHalfIncomeResolver / firstHalfTargets / FinancialsResponse.applyFirstHalf・carryOverFirstHalf | extractor |
 // | gross_profit_margin, operating_margin, nopat, nopat_margin | 派生（入力フィールドの組立後に再計算）。営業利益より前（営業費用内）に金融費用がある会社（リース・信販・消費者金融・オリックス型）は、nopat に金融費用を足し戻し、interest_expense もその金融費用にする（2026-11-08） | IndividualAnalyzer 内計算 / StatementFinancialsResolver.operatingFinanceCost | derived |
-// | roe, roic, net_cash, net_de, cfc, working_capital, dso/dio/dpo/ccc | 派生 | IndividualAnalyzer / Waterfall 投影 | derived |
+// | roe, roic, net_cash, net_de, working_capital, dso/dio/dpo/ccc | 派生 | IndividualAnalyzer / Waterfall 投影 | derived |
 // | （金融業）net_cash, net_de, roic, nopat_margin, invested_capital_turnover | 銀行（IBD の `isBank` = `DepositsLiabilitiesBNK` または EDINET 提出者業種＝銀行業）と、証券・保険（EDINET 提出者業種。全会計基準。その他金融業は対象外。2026-11-08）は null。預金を IBD に含めないため有利子負債ベースの比率は意味を持たない（2026-10-12）。interest_bearing_debt は残す。Waterfall の net_cash_change / debt_change_impact も null。例外: 銀行（IBD の `isBank` または提出者業種＝銀行業）の `roic` は RORA = 親会社株主に帰属する当期純利益 ÷ 期末リスク・アセット（％。MD&A の連結自己資本比率の表から `BankRiskWeightedAssets`。連結なしは単体。検算に合わなければ null）。キーは増やさず、iOS は sector＝銀行業のとき「RORA」と表示する。証券・保険は null のまま（2026-12-06） | IndividualAnalyzer.applyInterestBearingDebtRatios / FinancialsYear.withholdsBankRatios | derived |
 // | business_profit*, net_margin / asset_turnover / financial_leverage（ROE デュポン3要素）, *_change_impact | Waterfall 専用派生（ROE・ROIC の前年差要因分解は 2026-10-28 廃止）。販管費が無い年の GP − OP 差額は Waterfall 内だけで使い sga へ書き戻さない。銀行は business_profit = 業務純益（= Summary operating_profit）で、既存3スロットに経常収益差・業務粗利益率差・営業経費差を入れ、和が前年差に一致する。両期の経常収益・業務粗利益・営業経費が揃わなければ前年差は null | Waterfall 関数（analysisOnlyKeys） | derived |
 //
@@ -190,7 +191,6 @@ struct FinancialsYear: Codable, Sendable {
     var netDe: Double?
     var cfo: Double?
     var cfi: Double?
-    var cfc: Double?
     var capex: Double?
     var depreciation: Double?
     var leaseRepayment: Double?
@@ -200,18 +200,14 @@ struct FinancialsYear: Codable, Sendable {
     var domesticCapitalRatio: Double?
     /// 保険会社の連結規制ESR（％）。手入力の行（`company_solvency_ratios`）を読み取り時に重ねる。格納行には入れない。
     var esr: Double?
-    var buyback: Double?
+    var buybackSS: Double?
     var rd: Double?
-    var cfTreasuryStock: Double?
+    var buybackCF: Double?
     var dividendSs: Double?
     var dividendPaidCf: Double?
 
     // 資金配分（現金増減ブリッジ）。CF の符号（収入が正、支出が負）。Waterfall 専用。
     var cff: Double?
-    var cfDebtChange: Double?
-    var cfDividendsParent: Double?
-    var cfBuyback: Double?
-    var cfOtherFinancing: Double?
     var cfFxEffect: Double?
     var cfCashChange: Double?
     var cfOtherCashChange: Double?
@@ -281,7 +277,6 @@ struct FinancialsYear: Codable, Sendable {
         case netDe = "net_de"
         case cfo
         case cfi
-        case cfc
         case capex
         case depreciation
         case leaseRepayment = "lease_repayment"
@@ -290,16 +285,12 @@ struct FinancialsYear: Codable, Sendable {
         case cet1Ratio = "cet1_ratio"
         case domesticCapitalRatio = "domestic_capital_ratio"
         case esr = "esr"
-        case buyback
+        case buybackSS = "buyback_ss"
         case rd
-        case cfTreasuryStock = "cf_treasury_stock"
+        case buybackCF = "buyback_cf"
         case dividendSs = "dividend_ss"
         case dividendPaidCf = "dividend_paid_cf"
         case cff
-        case cfDebtChange = "cf_debt_change"
-        case cfDividendsParent = "cf_dividends_parent"
-        case cfBuyback = "cf_buyback"
-        case cfOtherFinancing = "cf_other_financing"
         case cfFxEffect = "cf_fx_effect"
         case cfCashChange = "cf_cash_change"
         case cfOtherCashChange = "cf_other_cash_change"
@@ -369,7 +360,6 @@ struct FinancialsYear: Codable, Sendable {
             case .netDe: try container.encode(netDe, forKey: key)
             case .cfo: try container.encode(cfo, forKey: key)
             case .cfi: try container.encode(cfi, forKey: key)
-            case .cfc: try container.encode(cfc, forKey: key)
             case .capex: try container.encode(capex, forKey: key)
             case .depreciation: try container.encode(depreciation, forKey: key)
             case .leaseRepayment: try container.encode(leaseRepayment, forKey: key)
@@ -378,16 +368,12 @@ struct FinancialsYear: Codable, Sendable {
             case .cet1Ratio: try container.encode(cet1Ratio, forKey: key)
             case .domesticCapitalRatio: try container.encode(domesticCapitalRatio, forKey: key)
             case .esr: try container.encode(esr, forKey: key)
-            case .buyback: try container.encode(buyback, forKey: key)
+            case .buybackSS: try container.encode(buybackSS, forKey: key)
             case .rd: try container.encode(rd, forKey: key)
-            case .cfTreasuryStock: try container.encode(cfTreasuryStock, forKey: key)
+            case .buybackCF: try container.encode(buybackCF, forKey: key)
             case .dividendSs: try container.encode(dividendSs, forKey: key)
             case .dividendPaidCf: try container.encode(dividendPaidCf, forKey: key)
             case .cff: try container.encode(cff, forKey: key)
-            case .cfDebtChange: try container.encode(cfDebtChange, forKey: key)
-            case .cfDividendsParent: try container.encode(cfDividendsParent, forKey: key)
-            case .cfBuyback: try container.encode(cfBuyback, forKey: key)
-            case .cfOtherFinancing: try container.encode(cfOtherFinancing, forKey: key)
             case .cfFxEffect: try container.encode(cfFxEffect, forKey: key)
             case .cfCashChange: try container.encode(cfCashChange, forKey: key)
             case .cfOtherCashChange: try container.encode(cfOtherCashChange, forKey: key)
@@ -464,7 +450,6 @@ extension FinancialsYear {
         netDe = calc.netDE
         cfo = raw.cfo
         cfi = raw.cfi
-        cfc = calc.cfc
         capex = raw.capex
         depreciation = raw.depreciation
         leaseRepayment = raw.leaseRepayment
@@ -472,16 +457,12 @@ extension FinancialsYear {
         equityRatio = raw.equityRatio
         cet1Ratio = raw.cet1Ratio
         domesticCapitalRatio = raw.domesticCapitalRatio
-        buyback = raw.buyback
+        buybackSS = raw.buyback
         rd = raw.rd
-        cfTreasuryStock = calc.cfTreasuryStock
+        buybackCF = calc.cfTreasuryStock
         dividendSs = calc.dividendSS
         dividendPaidCf = calc.dividendPaidCF
         cff = calc.cff
-        cfDebtChange = calc.cfDebtChange
-        cfDividendsParent = calc.cfDividendsParent
-        cfBuyback = calc.cfBuyback
-        cfOtherFinancing = calc.cfOtherFinancing
         cfFxEffect = calc.cfFxEffect
         cfCashChange = calc.cfCashChange
         cfOtherCashChange = calc.cfOtherCashChange
@@ -524,7 +505,7 @@ extension FinancialsYear {
         raw.equityRatio = equityRatio
         raw.cet1Ratio = cet1Ratio
         raw.domesticCapitalRatio = domesticCapitalRatio
-        raw.buyback = buyback
+        raw.buyback = buybackSS
         raw.rd = rd
         raw.shOutFY = issuedShares
         raw.cashEq = cashEquivalents
@@ -563,15 +544,10 @@ extension FinancialsYear {
         calc.workingCapital = workingCapital
         calc.netCash = netCash
         calc.netDE = netDe
-        calc.cfc = cfc
-        calc.cfTreasuryStock = cfTreasuryStock
+        calc.cfTreasuryStock = buybackCF
         calc.dividendSS = dividendSs
         calc.dividendPaidCF = dividendPaidCf
         calc.cff = cff
-        calc.cfDebtChange = cfDebtChange
-        calc.cfDividendsParent = cfDividendsParent
-        calc.cfBuyback = cfBuyback
-        calc.cfOtherFinancing = cfOtherFinancing
         calc.cfFxEffect = cfFxEffect
         calc.cfCashChange = cfCashChange
         calc.cfOtherCashChange = cfOtherCashChange
@@ -614,7 +590,7 @@ extension FinancialsYear {
         "gross_margin_change_impact", "sga_change_impact",
         "net_margin", "asset_turnover", "financial_leverage",
         "working_capital", "dso", "dio", "dpo", "ccc",
-        "cff", "cf_debt_change", "cf_dividends_parent", "cf_buyback", "cf_other_financing",
+        "cff",
         "cf_fx_effect", "cf_cash_change", "cf_other_cash_change",
     ]
 
@@ -684,9 +660,9 @@ let financialsUnits: [String: AmountUnit.Code] = {
         "interest_bearing_debt", "interest_expense", "total_assets", "current_assets",
         "non_current_assets", "ppe_total", "current_liabilities", "non_current_liabilities",
         "net_assets", "accounts_receivable", "inventory", "accounts_payable", "working_capital",
-        "cash_equivalents", "net_cash", "cfo", "cfi", "cfc", "capex", "depreciation", "lease_repayment", "buyback", "rd",
-        "cf_treasury_stock", "dividend_ss", "dividend_paid_cf",
-        "cff", "cf_debt_change", "cf_dividends_parent", "cf_buyback", "cf_other_financing",
+        "cash_equivalents", "net_cash", "cfo", "cfi", "capex", "depreciation", "lease_repayment", "buyback_ss", "rd",
+        "buyback_cf", "dividend_ss", "dividend_paid_cf",
+        "cff",
         "cf_fx_effect", "cf_cash_change", "cf_other_cash_change",
         "business_profit", "business_profit_change", "sales_change_impact",
         "gross_margin_change_impact", "sga_change_impact",
@@ -760,8 +736,6 @@ public struct FinancialsResponse: Codable, Sendable {
     var latestFirstHalf: FirstHalfIncome?
     /// 非公開。Codable / `/financials` には出さない。ingest が `company_financials.llm_audit` へ書く。
     var sgaJevAudits: [SegmentNoteJevAuditPayload] = []
-    /// 非公開。資金配分の財務CF行を Jev で区分した監査。`company_financials.llm_audit` へ書く。
-    var cashAllocationJevAudits: [SegmentNoteJevAuditPayload] = []
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
@@ -773,19 +747,43 @@ public struct FinancialsResponse: Codable, Sendable {
 /// `company_financials.llm_audit`。公開契約ではない。
 public struct FinancialsLlmAuditPayload: Codable, Sendable, Equatable {
     public var sgaJev: [SegmentNoteJevAuditPayload]
-    /// 資金配分の財務CF行の区分。列導入前の行には無い（nil）。
-    public var cashAllocationJev: [SegmentNoteJevAuditPayload]?
 
-    public init(
-        sgaJev: [SegmentNoteJevAuditPayload],
-        cashAllocationJev: [SegmentNoteJevAuditPayload]? = nil
-    ) {
+    public init(sgaJev: [SegmentNoteJevAuditPayload]) {
         self.sgaJev = sgaJev
-        self.cashAllocationJev = cashAllocationJev
     }
 }
 
 extension FinancialsResponse {
+    /// 旧キー（`buyback` / `cf_treasury_stock`）で格納した行は新しい名前で読む。
+    private struct RenamedYearKeys: Decodable {
+        var buyback: Double?
+        var cfTreasuryStock: Double?
+
+        enum CodingKeys: String, CodingKey {
+            case buyback
+            case cfTreasuryStock = "cf_treasury_stock"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        code = try container.decode(String.self, forKey: .code)
+        name = try container.decode(String.self, forKey: .name)
+        sector = try container.decode(String.self, forKey: .sector)
+        market = try container.decode(String.self, forKey: .market)
+        currency = try container.decode(String.self, forKey: .currency)
+        unit = try container.decode(String.self, forKey: .unit)
+        var decoded = try container.decode([FinancialsYear].self, forKey: .years)
+        let renamed = try container.decode([RenamedYearKeys].self, forKey: .years)
+        for (index, old) in zip(decoded.indices, renamed) {
+            decoded[index].buybackSS = decoded[index].buybackSS ?? old.buyback
+            decoded[index].buybackCF = decoded[index].buybackCF ?? old.cfTreasuryStock
+        }
+        years = decoded
+        latestFirstHalf = try container.decodeIfPresent(FirstHalfIncome.self, forKey: .latestFirstHalf)
+    }
+
     /// 内部モデル（MetricsResult）→ 公開契約レスポンス。サーバー側で使う。
     init(code: String, name: String, sector: String, market: String, result: MetricsResult) {
         schemaVersion = Api.financialsSchemaVersion
@@ -799,11 +797,6 @@ extension FinancialsResponse {
         latestFirstHalf = result.latestFirstHalf
         sgaJevAudits = (result.years ?? []).compactMap { year in
             guard var audit = year.calculatedData.sgaJevAudit else { return nil }
-            if audit.code.isEmpty { audit.code = code }
-            return audit
-        }
-        cashAllocationJevAudits = (result.years ?? []).compactMap { year in
-            guard var audit = year.calculatedData.cashAllocationJevAudit else { return nil }
             if audit.code.isEmpty { audit.code = code }
             return audit
         }
@@ -835,10 +828,7 @@ extension FinancialsResponse {
 
     /// Jev 販管費監査。空なら nil。public: 財務取り込みが `company_financials.llm_audit` へ書く。
     public var sgaJevLlmAudit: FinancialsLlmAuditPayload? {
-        if sgaJevAudits.isEmpty, cashAllocationJevAudits.isEmpty { return nil }
-        return FinancialsLlmAuditPayload(
-            sgaJev: sgaJevAudits,
-            cashAllocationJev: cashAllocationJevAudits.isEmpty ? nil : cashAllocationJevAudits)
+        sgaJevAudits.isEmpty ? nil : FinancialsLlmAuditPayload(sgaJev: sgaJevAudits)
     }
 
     /// 格納 `years` のうち最新の fy_end（先頭 10 文字 YYYY-MM-DD）とその年の doc_id。years 空なら nil。

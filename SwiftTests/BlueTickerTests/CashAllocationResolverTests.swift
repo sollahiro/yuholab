@@ -1,4 +1,4 @@
-// 資金配分（現金増減ブリッジ）の決定論と Jev fail-closed。値は CF 本表行そのもの。
+// 現金増減ブリッジと、配当・自己株式取得の行の読み取り。値は CF 本表行そのもの。
 
 import Foundation
 import Testing
@@ -36,36 +36,32 @@ import Testing
         ]
     }
 
-    @Test func jgaapRowsSplitIntoDebtDividendsBuybackAndOther() throws {
+    @Test func jgaapRowsGiveDividendsAndBuyback() throws {
         let values = CashAllocationResolver.resolve(
-            cashFlow: smcCashFlow(), cfo: nil, cfi: nil, isBank: false)
+            cashFlow: smcCashFlow(), cfo: nil, cfi: nil)
         #expect(values.cff == -94_119 * million)
-        #expect(values.debtChange == 51 * million)
         #expect(values.dividendsParent == -63_535 * million)
         #expect(values.buyback == -30_018 * million)
-        #expect(values.otherFinancing == -617 * million)
         #expect(values.fxEffect == 44_553 * million)
         #expect(values.cashChange == (573_769 - 531_649) * million)
         // cfi が無ければ「その他」は出さない。
         #expect(values.otherCashChange == nil)
-        #expect(values.jevAudit == nil)
     }
 
     @Test func otherCashChangeAbsorbsScopeChangeRow() throws {
         let cfo = 147_116.0 * million
         let cfi = -107_511.0 * million
         let values = CashAllocationResolver.resolve(
-            cashFlow: smcCashFlow(), cfo: cfo, cfi: cfi, isBank: false)
+            cashFlow: smcCashFlow(), cfo: cfo, cfi: cfi)
         let other = try #require(values.otherCashChange)
         // 期末 − 期首 = cfo + cfi + cff + 換算差額 + その他。連結範囲の変更 10,281 がここに入る。
         let expected = (573_769 - 531_649) * million - cfo - cfi - (-94_119 * million) - 44_553 * million
         #expect(abs(other - expected) < 1)
-        let bridge = cfo + cfi + values.debtChange! + values.dividendsParent! + values.buyback!
-            + values.otherFinancing! + values.fxEffect! + other
+        let bridge = cfo + cfi + values.cff! + values.fxEffect! + other
         #expect(abs(bridge - values.cashChange!) < 1)
     }
 
-    @Test func ifrsNonControllingDividendsGoToOtherAndNetTreasuryRowIsBuyback() throws {
+    @Test func ifrsSkipsNonControllingDividendsAndReadsNetTreasuryRow() throws {
         // トヨタ 7203（IFRS）の財務区分（百万円）。
         let cashFlow = [
             row("IncreaseDecreaseInShortTermDebtFinCFIFRS", "短期有利子負債の純増減額（△は減少）", -90_691, order: 0, section: .financing),
@@ -82,13 +78,11 @@ import Testing
             row("CashAndCashEquivalentsIFRS", "現金及び現金同等物の期末残高", 12_659_622, order: 11),
         ]
         let values = CashAllocationResolver.resolve(
-            cashFlow: cashFlow, cfo: nil, cfi: nil, isBank: false)
-        #expect(values.debtChange == (-90_691 + 12_880_225 - 11_956_541) * million)
+            cashFlow: cashFlow, cfo: nil, cfi: nil)
         #expect(values.dividendsParent == -1_238_974 * million)
         // 取得と処分を純額で開示する行は自己株式の取得。
         #expect(values.buyback == -39_975 * million)
         // 行の和（−536,660）と合計（−536,659）の丸め差は許容し、その他は合計から引いて出す。
-        #expect(values.otherFinancing == (-125_416 + 34_712 + 1) * million)
         #expect(values.fxEffect == 377_197 * million)
     }
 
@@ -97,20 +91,16 @@ import Testing
             row("RepaymentOfLongTermLoansPayableFinCF", "長期借入金の返済による支出", -100, order: 0, section: .financing),
             row("NetCashProvidedByUsedInFinancingActivities", "財務活動によるキャッシュ・フロー", -150, order: 1, section: .financing, total: true),
         ]
-        let values = CashAllocationResolver.resolve(cashFlow: cashFlow, cfo: nil, cfi: nil, isBank: false)
+        let values = CashAllocationResolver.resolve(cashFlow: cashFlow, cfo: nil, cfi: nil)
         #expect(values.cff == -150 * million)
-        #expect(values.debtChange == nil)
         #expect(values.dividendsParent == nil)
-        #expect(values.otherFinancing == nil)
     }
 
     @Test func bankWithholdsDebtBreakdownButKeepsCashLines() throws {
         let values = CashAllocationResolver.resolve(
-            cashFlow: smcCashFlow(), cfo: nil, cfi: nil, isBank: true)
+            cashFlow: smcCashFlow(), cfo: nil, cfi: nil)
         #expect(values.cff == -94_119 * million)
         #expect(values.fxEffect == 44_553 * million)
-        #expect(values.debtChange == nil)
-        #expect(values.otherFinancing == nil)
     }
 
     @Test func missingFxRowIsZero() throws {
@@ -120,93 +110,45 @@ import Testing
             row("CashAndCashEquivalents", "現金及び現金同等物の期首残高", 100, order: 2),
             row("CashAndCashEquivalents", "現金及び現金同等物の期末残高", 120, order: 3),
         ]
-        let values = CashAllocationResolver.resolve(cashFlow: cashFlow, cfo: 50, cfi: -20, isBank: false)
+        let values = CashAllocationResolver.resolve(cashFlow: cashFlow, cfo: 50, cfi: -20)
         #expect(values.fxEffect == 0)
-        #expect(values.debtChange == 0)
         #expect(values.dividendsParent == -10 * million)
     }
 
-    @Test func labelRulesForCompanyExtensionTags() {
-        #expect(CashAllocationResolver.classify(label: "長期借入れによる収入") == .debt)
-        #expect(CashAllocationResolver.classify(label: "コマーシャル・ペーパーの純増減額") == .debt)
-        #expect(CashAllocationResolver.classify(label: "新株予約権付社債の償還による支出") == .debt)
-        #expect(CashAllocationResolver.classify(label: "リース負債の返済による支出") == .debt)
-        #expect(CashAllocationResolver.classify(label: "配当金の支払額") == .dividendParent)
-        #expect(CashAllocationResolver.classify(label: "非支配株主への配当金の支払額") == .other)
-        #expect(CashAllocationResolver.classify(label: "SVFの外部投資家に対する分配額・返還額") == .other)
-        #expect(CashAllocationResolver.classify(label: "自己株式の取得による支出") == .buyback)
-        #expect(CashAllocationResolver.classify(label: "自己株式の取得及び処分") == .buyback)
-        #expect(CashAllocationResolver.classify(label: "自己株式の純増減額（△は増加）") == .buyback)
-        #expect(CashAllocationResolver.classify(label: "自己株式の処分による収入") == .other)
-        #expect(CashAllocationResolver.classify(label: "自己株式の売却による収入") == .other)
-        #expect(CashAllocationResolver.classify(label: "連結子会社による自己株式の取得による支出") == .other)
-        #expect(CashAllocationResolver.classify(label: "その他") == .other)
-        // 曖昧な行は Jev 行き。
-        #expect(CashAllocationResolver.classify(label: "カード事業の短期借入金の純増減額（△は減少）") == nil)
-        #expect(CashAllocationResolver.classify(label: "債権流動化による収入") == nil)
-        #expect(CashAllocationResolver.classify(label: "グループファイナンス預り金(３ヶ月以内)の純増減(△減少)") == nil)
-        #expect(CashAllocationResolver.classify(label: "社債及び借入金に係る金利通貨スワップの決済による収入") == nil)
-        #expect(CashAllocationResolver.classify(label: "鉄道施設購入長期未払金の支払による支出") == nil)
+    @Test func labelRulesPickDividendsAndBuybacks() {
+        // 会社拡張タグ・US-GAAP の行見出し（本番の格納 statement にある実際の見出し）。
+        for label in ["配当金の支払による支出", "親会社による配当金の支払額", "親会社の支払配当金", "現金配当", "配当金支払"] {
+            #expect(CashAllocationResolver.classify(label: label) == .dividendParent)
+        }
+        for label in ["自己株式の取得のための支出", "自己株式の増減－純額", "自己株式の売却及び取得（純額）"] {
+            #expect(CashAllocationResolver.classify(label: label) == .buyback)
+        }
+        for label in ["非支配株主への配当金の支払額", "子会社の自己株式の取得による支出", "自己株式の処分による収入", "自己株式取得のための預託金の増加", "長期借入金の返済による支出", "利息及び配当金の支払額"] {
+            #expect(CashAllocationResolver.classify(label: label) == nil)
+        }
     }
 
-    private func jevCashFlow() -> [StatementLineItem] {
-        [
-            row("CashDividendsPaidFinCF", "配当金の支払額", -10, order: 0, section: .financing),
-            row("X_ProceedsFromFluidityFinCF", "債権流動化による収入", 30, order: 1, section: .financing),
-            row("NetCashProvidedByUsedInFinancingActivities", "財務活動によるキャッシュ・フロー", 20, order: 2, section: .financing, total: true),
-        ]
-    }
-
-    @Test func unresolvedRowWithoutDeciderWithholdsBreakdown() async {
-        let values = await CashAllocationResolver.resolve(
-            cashFlow: jevCashFlow(), cfo: nil, cfi: nil, isBank: false, decider: nil, docID: "S100TEST")
-        #expect(values.cff == 20 * million)
-        #expect(values.debtChange == nil)
-        #expect(values.jevAudit == nil)
-    }
-
-    @Test func jevClassifiesUnresolvedRow() async throws {
-        let decider = FakeCashFlowFinancingRowDecider(answer: "debt", probability: 0.95)
-        let values = await CashAllocationResolver.resolve(
-            cashFlow: jevCashFlow(), cfo: nil, cfi: nil, isBank: false, decider: decider, docID: "S100TEST")
-        #expect(values.debtChange == 30 * million)
-        #expect(values.dividendsParent == -10 * million)
-        #expect(values.otherFinancing == 0)
-        let audit = try #require(values.jevAudit)
-        #expect(audit.applied)
-        #expect(audit.axis == CashAllocationResolver.axis)
-        #expect(await decider.calls == 3)
-    }
-
-    @Test func lowConfidenceJevFailsClosed() async throws {
-        let decider = FakeCashFlowFinancingRowDecider(answer: "debt", probability: 0.6)
-        let values = await CashAllocationResolver.resolve(
-            cashFlow: jevCashFlow(), cfo: nil, cfi: nil, isBank: false, decider: decider, docID: "S100TEST")
-        #expect(values.debtChange == nil)
-        let audit = try #require(values.jevAudit)
-        #expect(!audit.applied)
-        #expect(audit.needsReview)
-    }
-
-    @Test func waterfallProjectsCashAllocationButSummaryDoesNot() throws {
+    @Test func waterfallProjectsCashBridgeButSummaryDoesNot() throws {
         var year = FinancialsYear()
         year.cff = -94_119
-        year.cfDebtChange = 51
-        year.cfDividendsParent = -63_535
-        year.cfBuyback = -30_018
-        year.cfOtherFinancing = -617
         year.cfFxEffect = 44_553
         year.cfCashChange = 42_120
         year.cfOtherCashChange = 10_281
         let analysis = year.analysisJsonObject(prior: nil)
-        #expect(analysis["cf_debt_change"] as? Double == 51)
         #expect(analysis["cf_other_cash_change"] as? Double == 10_281)
+        #expect(analysis["cfc"] == nil)
         let summary = year.summaryJsonObject()
-        for key in ["cff", "cf_debt_change", "cf_dividends_parent", "cf_buyback", "cf_other_financing",
-                    "cf_fx_effect", "cf_cash_change", "cf_other_cash_change"] {
+        for key in ["cff", "cf_fx_effect", "cf_cash_change", "cf_other_cash_change"] {
             #expect(summary[key] == nil)
             #expect(financialsUnits[key] == .currencyAmount)
         }
+    }
+
+    @Test func renamedKeysAreReadFromStoredRows() throws {
+        let stored = #"{"schema_version":7,"code":"7203","name":"n","sector":"s","market":"m","currency":"JPY","unit":"百万円","years":[{"buyback":12,"cf_treasury_stock":11,"cfc":5}]}"#
+        let response = try JSONDecoder().decode(FinancialsResponse.self, from: Data(stored.utf8))
+        #expect(response.years.first?.buybackSS == 12)
+        #expect(response.years.first?.buybackCF == 11)
     }
 
     @Test func usgaapHtmlRowsResolveByLabel() throws {
@@ -230,12 +172,10 @@ import Testing
             row("USGAAP_HTML_CF_35", "現金及び現金同等物期末残高", 170_553, order: 35, total: true),
         ]
         let values = CashAllocationResolver.resolve(
-            cashFlow: cashFlow, cfo: 410_555 * million, cfi: -554_604 * million, isBank: false)
+            cashFlow: cashFlow, cfo: 410_555 * million, cfi: -554_604 * million)
         #expect(values.cff == 120_249 * million)
-        #expect(values.debtChange == (170_000 - 67_602 + 102_324) * million)
         #expect(values.dividendsParent == -84_354 * million)
         #expect(values.buyback == -12 * million)
-        #expect(values.otherFinancing == (-332 + 141 + 84) * million)
         #expect(values.fxEffect == 22_242 * million)
         #expect(values.cashChange == -1_558 * million)
         #expect(values.otherCashChange == 0)
@@ -258,12 +198,10 @@ import Testing
             row("USGAAP_HTML_CF_40", "現金及び現金同等物期末残高", 439_701, order: 40, total: true),
         ]
         let values = CashAllocationResolver.resolve(
-            cashFlow: cashFlow, cfo: 448_963 * million, cfi: -199_232 * million, isBank: false)
+            cashFlow: cashFlow, cfo: 448_963 * million, cfi: -199_232 * million)
         #expect(values.cff == -208_536 * million)
-        #expect(values.debtChange == (905_072 - 884_071 + 81_214) * million)
         #expect(values.dividendsParent == -185_142 * million)
         #expect(values.buyback == -105_720 * million)
-        #expect(values.otherFinancing == -19_889 * million)
         #expect(values.fxEffect == 12_937 * million)
         #expect(values.cashChange == 54_132 * million)
         #expect(values.otherCashChange == 0)
@@ -292,19 +230,18 @@ import Testing
             row("USGAAP_HTML_CF_46", "継続事業に係る期末現金及び現金同等物残高", 166_541, order: 46, section: f),
         ]
         let values = CashAllocationResolver.resolve(
-            cashFlow: cashFlow, cfo: 60_919 * million, cfi: -70_071 * million, isBank: false)
+            cashFlow: cashFlow, cfo: 60_919 * million, cfi: -70_071 * million)
         #expect(values.cff == 32_362 * million)
-        #expect(values.debtChange == (54_262 + 1_160 - 1_210 + 5_745 - 4_773) * million)
         #expect(values.dividendsParent == -20_462 * million)
-        // 取得（−1,322）のみ。売却による収入 263 はその他へ。
+        // 取得（−1,322）のみ。売却による収入 263 は含めない。
         #expect(values.buyback == -1_322 * million)
         #expect(values.fxEffect == 11_106 * million)
         #expect(values.cashChange == 34_316 * million)
         #expect(values.otherCashChange == 0)
     }
 
-    @Test func usgaapFinancialCompanyKeepsTotalsButNoBreakdown() throws {
-        // オリックス 8591（US-GAAP、S100YG5L）。金融業は有利子負債等の内訳を出さない（銀行と同じ）。
+    @Test func usgaapFinancialCompanyKeepsTotals() throws {
+        // オリックス 8591（US-GAAP、S100YG5L）。配当・自己株式の行は無い。
         let f = StatementLineSection.financing
         let cashFlow = [
             row("USGAAP_HTML_CF_30", "満期日が３ヶ月超の借入債務による調達", 1_210_761, order: 30, section: f),
@@ -316,19 +253,17 @@ import Testing
             row("USGAAP_HTML_CF_36", "現金、現金等価物および使途制限付現金期末残高", 1_451_099, order: 36, section: f, total: true),
         ]
         let values = CashAllocationResolver.resolve(
-            cashFlow: cashFlow, cfo: 1_369_567 * million, cfi: -1_114_671 * million, isBank: true)
+            cashFlow: cashFlow, cfo: 1_369_567 * million, cfi: -1_114_671 * million)
         #expect(values.cff == -160_535 * million)
         #expect(values.fxEffect == 34_755 * million)
         #expect(values.cashChange == 129_116 * million)
         #expect(values.otherCashChange == 0)
-        #expect(values.debtChange == nil)
         #expect(values.dividendsParent == nil)
         #expect(values.buyback == nil)
-        #expect(values.otherFinancing == nil)
     }
 
-    @Test func usgaapCanonOtherNetDashLabelIsOther() throws {
-        // キヤノン 7751（US-GAAP、S100XTLJ）。「その他－純額」が「その他」として区分できる。
+    @Test func usgaapCanonNetTreasuryRow() throws {
+        // キヤノン 7751（US-GAAP、S100XTLJ）。取得及び処分の純額の行を読む。
         let f = StatementLineSection.financing
         let cashFlow = [
             row("USGAAP_HTML_CF_30", "長期債務による調達額", 200_844, order: 30, section: f),
@@ -345,43 +280,10 @@ import Testing
             row("USGAAP_HTML_CF_41", "現金及び現金同等物の期末残高", 585_981, order: 41, total: true),
         ]
         let values = CashAllocationResolver.resolve(
-            cashFlow: cashFlow, cfo: 475_903 * million, cfi: -237_450 * million, isBank: false)
+            cashFlow: cashFlow, cfo: 475_903 * million, cfi: -237_450 * million)
         #expect(values.cff == -179_221 * million)
-        #expect(values.debtChange == (200_844 - 2_469 - 2_300 + 95_000) * million)
         #expect(values.dividendsParent == -147_644 * million)
         #expect(values.buyback == -300_019 * million)
-        #expect(values.otherFinancing == -22_633 * million)
         #expect(values.otherCashChange == 0)
-    }
-
-    @Test func otherNetLabelDoesNotSwallowDebtRows() throws {
-        #expect(CashAllocationResolver.isOtherNetLabel("その他－純額"))
-        #expect(CashAllocationResolver.isOtherNetLabel("その他（純額）"))
-        #expect(!CashAllocationResolver.isOtherNetLabel("その他の短期借入金の増加（△減少）－純額"))
-        #expect(!CashAllocationResolver.isOtherNetLabel("その他の投資"))
-    }
-}
-
-actor FakeCashFlowFinancingRowDecider: CashFlowFinancingRowDeciding {
-    let answer: String
-    let probability: Double
-    private(set) var calls = 0
-
-    init(answer: String, probability: Double) {
-        self.answer = answer
-        self.probability = probability
-    }
-
-    func classifyFinancingRow(
-        row: CashFlowFinancingRowCandidate,
-        financingRows: [CashFlowFinancingRowCandidate],
-        docID: String
-    ) async -> CashFlowFinancingRowChoice {
-        calls += 1
-        return CashFlowFinancingRowChoice(
-            selected: answer, probability: probability,
-            probabilities: [answer: probability],
-            options: CashFlowFinancingRole.allCases.map(\.rawValue),
-            model: "typesafe/jev-1.16")
     }
 }

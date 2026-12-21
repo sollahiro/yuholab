@@ -24,6 +24,8 @@ public enum FinancialsPatchField: String, CaseIterable, Sendable, Comparable {
     case cet1Ratio = "cet1_ratio"
     /// 銀行の連結自己資本比率（国内基準の銀行だけ）。
     case domesticCapitalRatio = "domestic_capital_ratio"
+    /// 従業員数（書類の全社合計、人）。
+    case employees
 
     public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 }
@@ -58,7 +60,7 @@ func financialsPatchFields(
     return fields
 }
 
-/// `--fields capex,depreciation,lease_repayment,equity_ratio,cet1_ratio,domestic_capital_ratio` を読む。空・知らない項目を含めば nil。
+/// `--fields capex,depreciation,lease_repayment,equity_ratio,cet1_ratio,domestic_capital_ratio,employees` を読む。空・知らない項目を含めば nil。
 public func parseFinancialsPatchFields(_ csv: String?) -> Set<FinancialsPatchField>? {
     guard let csv else { return nil }
     var result = Set<FinancialsPatchField>()
@@ -130,6 +132,8 @@ extension FinancialsPatchField {
             return document.bankCapitalTable()?.cet1Ratio
         case .domesticCapitalRatio:
             return document.bankCapitalTable()?.domesticCapitalRatio
+        case .employees:
+            return BreakdownFinancialsResolver.financialsCanonicalEmployees(xbrlDir: document.xbrlDir)
         }
     }
 
@@ -142,6 +146,7 @@ extension FinancialsPatchField {
         case .equityRatio: year.equityRatio = value
         case .cet1Ratio: year.cet1Ratio = value
         case .domesticCapitalRatio: year.domesticCapitalRatio = value
+        case .employees: year.employees = value.map { Int($0) }
         }
     }
 
@@ -154,11 +159,12 @@ extension FinancialsPatchField {
     }
 
     /// 書き換えた項目から計算する値を作り直す。`years` は新しい順の格納年度。
-    /// 設備投資・減価償却費・自己資本比率・銀行の規制比率から計算する値は無い（cfc は営業CF＋投資CF）。
+    /// 設備投資・減価償却費・自己資本比率・銀行の規制比率・従業員数から計算する値は無い（cfc は営業CF＋投資CF）。
     static func recomputeDependents(of fields: Set<FinancialsPatchField>, in years: inout [FinancialsYear]) {
         for field in fields {
             switch field {
-            case .capex, .depreciation, .leaseRepayment, .equityRatio, .cet1Ratio, .domesticCapitalRatio:
+            case .capex, .depreciation, .leaseRepayment, .equityRatio, .cet1Ratio, .domesticCapitalRatio,
+                .employees:
                 break
             }
         }
