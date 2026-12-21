@@ -183,6 +183,21 @@ private let nissanValues: [String: FirstHalfIncomeReadResult] = [
         }
     }
 
+    /// EDINET から取れない既知の半期報告書は、読みに行かない。
+    @Test func unavailableDocumentsAreNeverRead() async throws {
+        try await withMigratedApp { app in
+            try await seedNissanLikeDocuments(db: app.db)
+            try await seedDocument(
+                "S100R2Z9", docTypeCode: "160", periodStart: "2022-10-01", periodEnd: "2023-09-30",
+                description: "半期報告書－第123期(2022/10/01－2023/09/30)", submit: "2023-06-27 10:11",
+                db: app.db)
+            try await seedFinancialsRow(db: app.db)
+            let reader = FakeFirstHalfReader(nissanValues)
+            _ = try await runFirstHalfIngest(db: app.db, limit: nil) { reader.read($0) }
+            #expect(!reader.reads.contains("S100R2Z9"))
+        }
+    }
+
     /// 書類は読めたが値が取れなかった年度も書類を記録し、次回また読まない。
     @Test func emptyReadingIsRecordedSoItIsNotReadAgain() async throws {
         try await withMigratedApp { app in

@@ -106,6 +106,13 @@ func groupFirstHalfDocuments(
     return byCode
 }
 
+/// EDINET に XBRL が無く（API が 404）取得できない半期報告書。対象に入れない（毎回の取得失敗を避ける）。
+/// いずれも 2023 年に上場前の会社が提出した分（2026-12-21 に確認）:
+/// 423A ライオン事務器 / 6695 キャストリコ（旧トリプルワン）/ 8303 SBI新生銀行 / 8729 ソニーフィナンシャルG / 9388 パパネッツ。
+let firstHalfUnavailableDocIDs: Set<String> = [
+    "S100R2Z9", "S100RHSP", "S100SAZI", "S100SC7Y", "S100SCW6",
+]
+
 /// 格納行ごとの上期の状態（年度の fy_end と `h1_doc_id`、`latest_h1.doc_id`）。
 /// Postgres は JSONB から射影し、行全体（`response`）を転送しない。それ以外（テストの SQLite）は
 /// 上期の書類がある社（`codes`）の行だけを読んで `FinancialsResponse.firstHalfState` で同じ形にする。
@@ -190,7 +197,7 @@ func runFirstHalfIngest(
         }
         let targets = firstHalfTargets(
             stored: state, annualPeriodStarts: companyDocuments.annualPeriodStarts,
-            filings: companyDocuments.filings)
+            filings: companyDocuments.filings.filter { !firstHalfUnavailableDocIDs.contains($0.docID) })
         if targets.isEmpty {
             skipped += 1
         } else {
