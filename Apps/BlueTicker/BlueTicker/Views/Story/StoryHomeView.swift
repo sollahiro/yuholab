@@ -215,7 +215,8 @@ struct StoryHomeView: View {
                     LongPressDragBridge(
                         onBegan: gestureBegan,
                         onMoved: gestureMoved,
-                        onEnded: gestureEnded
+                        onEnded: gestureEnded,
+                        holdsScroll: { trashTargeted }
                     )
                 )
                 // 先頭で引き下げても（弾んでも）リストの行は動かさない。引き下げた量はレールを出すかどうかにだけ使う。
@@ -480,12 +481,13 @@ struct StoryHomeView: View {
                 in: Circle()
             )
             .overlay { Circle().stroke(Theme.negative.opacity(0.45), lineWidth: 1) }
-            .frame(maxWidth: .infinity)
-            .scaleEffect(trashTargeted ? 1.12 : 1)
-            .animation(.snappy, value: trashTargeted)
+            // 判定に使うのは丸の位置だけ。横幅いっぱいに広げた後で測ると、下の帯全体がゴミ箱になる。
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 trashFrame = frame
             }
+            .frame(maxWidth: .infinity)
+            .scaleEffect(trashTargeted ? 1.12 : 1)
+            .animation(.snappy, value: trashTargeted)
             .onDisappear { trashFrame = .zero }
             .accessibilityLabel("ゴミ箱。ここへドラッグするとリストから外します")
     }
@@ -711,7 +713,7 @@ struct StoryHomeView: View {
         guard let code = draggingCode, !isSettling else { return }
         dragPoint = point
 
-        let overTrash = !trashFrame.isEmpty && trashFrame.insetBy(dx: -24, dy: -24).contains(point)
+        let overTrash = !trashFrame.isEmpty && trashFrame.insetBy(dx: -8, dy: -8).contains(point)
         if overTrash != trashTargeted {
             trashTargeted = overTrash
             if overTrash { ListHaptics.swap() }

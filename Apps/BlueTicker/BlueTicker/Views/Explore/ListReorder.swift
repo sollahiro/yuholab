@@ -47,6 +47,8 @@ struct LongPressDragBridge: UIViewRepresentable {
     var onBegan: (CGPoint) -> Void
     var onMoved: (CGPoint) -> Void
     var onEnded: () -> Void
+    /// `true` のあいだは端の自動スクロールを止める（ゴミ箱の上にいるとき）。
+    var holdsScroll: () -> Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -151,9 +153,9 @@ struct LongPressDragBridge: UIViewRepresentable {
         }
 
         /// 指がリストの上端・下端に近いあいだ、近いほど速くスクロールする。動かさずに押さえたままでも続く。
-        /// 下端は、下のバー（検索ボタン・ゴミ箱）の上までを範囲とし、バーの上へ入ったら止める（ゴミ箱へ運べるように）。
+        /// 下端は下のバー（検索ボタン・ゴミ箱）の上から数え、バーの高さまで下げても続ける。ゴミ箱の上では止める。
         @objc private func autoScrollTick(_ link: CADisplayLink) {
-            guard let scrollView, let finger = fingerInScroll else { return }
+            guard let scrollView, let finger = fingerInScroll, !parent.holdsScroll() else { return }
             let bounds = scrollView.bounds
             let inset = scrollView.adjustedContentInset
             let visibleTop = bounds.minY + inset.top
@@ -166,7 +168,7 @@ struct LongPressDragBridge: UIViewRepresentable {
             if finger.y < visibleTop + Self.edgeZone {
                 let depth = min(1, (visibleTop + Self.edgeZone - finger.y) / Self.edgeZone)
                 velocity = -Self.maxSpeed * depth * depth
-            } else if finger.y > visibleBottom - Self.edgeZone, finger.y <= visibleBottom {
+            } else if finger.y > visibleBottom - Self.edgeZone {
                 let depth = min(1, (finger.y - (visibleBottom - Self.edgeZone)) / Self.edgeZone)
                 velocity = Self.maxSpeed * depth * depth
             }
