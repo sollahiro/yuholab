@@ -505,6 +505,25 @@ private struct StubIBDDecider: InterestBearingDebtDeciding {
         #expect(payload.denominator == 300)
     }
 
+    @Test func ratedPayableScheduleRowIsDebtByCode() {
+        typealias B = InterestBearingDebtBreakdown
+        #expect(
+            B.scheduleRowPreset("長期未払金", stackHeading: nil, averageInterestRatePercent: 1.3)
+                == .interestBearingDebt)
+        #expect(
+            B.scheduleRowPreset("建設協力金（１年超）", stackHeading: nil, averageInterestRatePercent: 2.3)
+                == .interestBearingDebt)
+        // 利率が無い・0 の行はコードで決めない
+        #expect(B.scheduleRowPreset("長期未払金", stackHeading: nil, averageInterestRatePercent: nil) == nil)
+        #expect(B.scheduleRowPreset("長期未払金", stackHeading: nil, averageInterestRatePercent: 0) == nil)
+        // 対象の語でない行は利率があっても決めない
+        #expect(B.scheduleRowPreset("売現先勘定", stackHeading: nil, averageInterestRatePercent: 0.5) == nil)
+        // 預り保証金の明示除外は利率より先
+        #expect(
+            B.scheduleRowPreset("預り保証金", stackHeading: nil, averageInterestRatePercent: 1.0)
+                == .notInterestBearing)
+    }
+
     @Test func explicitZeroBalanceSheetIsConfirmedZeroDebt() async throws {
         // BS が債務科目を明示的に 0（返済済み）と報告しているときは、0/0 を帯内にはしないが
         // 確認済みのゼロ債務として要確認にしない（分母は作れない）。

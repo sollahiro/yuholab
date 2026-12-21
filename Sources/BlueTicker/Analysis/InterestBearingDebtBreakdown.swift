@@ -417,7 +417,10 @@ enum InterestBearingDebtBreakdown {
             let labelRaw = row.sourceLabel ?? row.label
             let securities = isSecuritiesBusinessBorrowingLabel(labelRaw)
             let preset: IBDRowClass? = securities
-                ? .notInterestBearing : scheduleRowPreset(labelRaw, stackHeading: row.stackHeading)
+                ? .notInterestBearing
+                : scheduleRowPreset(
+                    labelRaw, stackHeading: row.stackHeading,
+                    averageInterestRatePercent: row.averageInterestRatePercent)
             return IBDCandidate(
                 labelRaw: labelRaw, label: row.label, tag: nil,
                 opening: row.prior, closing: row.current,
@@ -467,8 +470,18 @@ enum InterestBearingDebtBreakdown {
     /// 縦積みセルの内訳行（`stackHeading` あり）は、ラベルだけで決まらなければ見出しで決める。
     /// 会社が「その他有利子負債」見出しの下に平均利率つきで載せた内訳（ニッスイ「関係会社預り金」、
     /// 王子・東京ガスの CP）は有利子負債。受入保証金・預り保証金の明示除外はラベル側が先に勝つ。
-    static func scheduleRowPreset(_ label: String, stackHeading: String?) -> IBDRowClass? {
+    static func scheduleRowPreset(
+        _ label: String, stackHeading: String?, averageInterestRatePercent: Double? = nil
+    ) -> IBDRowClass? {
         if let preset = scheduleRowPreset(label) { return preset }
+        // 割賦・設備・鉄道施設の未払金や建設協力金は、会社が明細表に平均利率を載せていれば
+        // 利息を払う負債。利率が無い（「－」・0）行は従来どおり見出しか Jev で決める。
+        // 利率だけでは決めない（証券業の現先・貸株の受入金など営業上の負債も利率を持つ）。
+        if let rate = averageInterestRatePercent, rate > 0,
+            ratedScheduleDebtWords.contains(where: { label.contains($0) })
+        {
+            return .interestBearingDebt
+        }
         guard let stackHeading, stackHeading.contains("有利子負債") else { return nil }
         return .interestBearingDebt
     }
@@ -517,6 +530,9 @@ enum InterestBearingDebtBreakdown {
         "借入金", "借入債務", "社債", "コマーシャル・ペーパー", "コマーシャルペーパー", "借用金",
         "有利子負債", "長期債務", "短期債務",
     ]
+
+    /// 平均利率が開示されていれば債務と確定する語（`scheduleDebtWords` に当たらないもの）。
+    private static let ratedScheduleDebtWords = ["未払金", "建設協力金", "支払委託", "債権流動化"]
 
     /// 証券業の営業上の借入（信用取引・有価証券担保・現先）のラベルか。
     static func isSecuritiesBusinessBorrowingLabel(_ label: String) -> Bool {
