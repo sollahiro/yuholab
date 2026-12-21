@@ -190,21 +190,6 @@ import Testing
         #expect(
             SegmentNotePatternClassifier.lastBusinessName(in: takedaWording) == nil)
     }
-
-    @Test func employeesJoinUnavailableWhenDepartmentsDoNotMatchSingleSegment() {
-        #expect(
-            SegmentNotePatternClassifier.employeesJoinUnavailable(
-                segmentLabels: ["食品事業"],
-                employeeLabels: ["研究開発", "製造", "販売"]))
-        #expect(
-            !SegmentNotePatternClassifier.employeesJoinUnavailable(
-                segmentLabels: ["医薬品事業"],
-                employeeLabels: ["医薬品事業"]))
-        #expect(
-            !SegmentNotePatternClassifier.employeesJoinUnavailable(
-                segmentLabels: ["G&NS", "音楽"],
-                employeeLabels: ["G&NS", "音楽"]))
-    }
 }
 
 final class FakeSegmentNotePatternDecider: SegmentNotePatternDeciding, @unchecked Sendable {

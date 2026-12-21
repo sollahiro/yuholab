@@ -44,7 +44,7 @@ geography は変えない。本邦90％の `not_found` は既存の Jev ゲー�
 | `segments` | 報告セグメント（事業とも地域とも限らない）。filing-content の本文キー |
 | `segment` | 報告セグメント別売上（breakdown 軸）。行のセル `external_sales` / `profit`（セグメント資産と持分法投資残高は 2026-12-08、設備投資・固定資産増加額と `overview` は 2026-12-13 に廃止） |
 | `geography` | 地域別注記 |
-| `employees` | 従業員数のセグメント別内訳 |
+| ~~`employees`~~ | 廃止（REST は 404）。従業員数の合計は financials の `employees` |
 | `capex` | 廃止（REST は 404）。設備投資は financials の `capital_expenditures`（キャッシュ・フロー計算書の支出）だけ。セグメント別は持たない |
 | `interest_bearing_debt` | 有利子負債（社債・借入金＋リース負債）。行=負債の行、セル= `opening` / `closing`、行ごとに `source`・`maturity_class`・`in_total`・`excluded_reason`・`paired_row_index`。合計は `in_total=true` の行だけ |
 
@@ -55,7 +55,7 @@ geography は変えない。本邦90％の `not_found` は既存の Jev ゲー�
 | `segment` | 報告セグメント（`segment-v3`。`segment_key`、セル `{value,basis,source,decimals?}`、`sales_basis`、`rounding_gaps`） |
 | ~~`product_service`~~ | 廃止（2026-11-17）。REST / MCP は常に 404 |
 | `geography` | 地域別売上（関連情報。報告セグメントのコピーはしない。省略は `same_as`）。セル `assets`（地域ごとの有形固定資産／非流動資産） |
-| `employees` | 従業員内訳 |
+| ~~`employees`~~ | 廃止（2026-12-21）。REST / MCP は常に 404 |
 | ~~`goodwill`~~ | 廃止（2026-12-15）。REST / MCP は常に 404 |
 | `interest_bearing_debt` | 有利子負債内訳 |
 | ~~`fixed_assets`~~ | 廃止（2026-12-01）。REST / MCP は常に 404 |
@@ -64,14 +64,16 @@ geography は変えない。本邦90％の `not_found` は既存の Jev ゲー�
 
 軸 `goodwill` は 2026-12 に廃止した（breaking。`apiSkillsSchemaVersion` 30。旧 `goodwill_amortization` と同じく常に 404）。財務諸表ののれん残高は `get-statement` で取れる。
 
+軸 `employees` は 2026-12-21 に廃止した（breaking。`apiSkillsSchemaVersion` 37）。segment の `employees_join` も出さない。従業員数の合計は `get-financials` の `employees`。
+
 ## 契約・永続化
 
 - 比較用スナップショット: `BreakdownSnapshot`（`BreakdownContract.swift` / `BreakdownNormalizer`）。
 - 保存: `company_breakdowns`。主キー `doc_id#axis`。
 - `not_found` は行を作らない。business の E/F/unknown は `not_applicable` プレースホルダ。REST は 404＋ボディ `reason`（200 化しない）。
 - 公開 serving（REST `GET /v1/companies/{code}/breakdown`。iOS Breakdown の backing）は `needs_review=true` または `warnings` に `llm_unit_unresolved` がある **LLM 行を出さない**（千円表の 1000 倍誤り stopgap。fail closed）。残行が 0 なら未算出と同じ 404。payload 形は変えない。XBRL（`xbrl_facts` / `stacked_segment_pnl`）と `not_applicable`（'none'）、研究開発費の本文総額（`research_and_development_prose`）、設備投資の本文総額（`capex_prose`）はそのまま出す。`not_allocatable_to_segments` が付いていても 404 にしない。抽出・Neon 行・`cache_version` は触らない。`interest_bearing_debt` だけは、行が version-servable で公開除外の理由が `needs_review` だけのとき、未算出ではなく 404 reason `unknown`（「有利子負債の内訳は公開していません」。内部の保留理由 `needs_review` は公開しない）。他軸の公開除外は reason 無しの 404 のまま。
-- 対象母集団: 全軸とも上場全体（日経225は処理順の先頭寄せのみ。2026-09 に employees および報告セグメント別指標軸も日経225限定を廃止して拡大）。read は Fly 専用（ingest 時に LLM 計算）。処理順は各社の最新有報 → 前年以降。同一年次内は日経225 → ローカル XBRL 展開済み → 欠測/要再試行/版ずれのラウンドロビン（軸ごとにキャッシュ集合を取り直す）。
-- 売上分母・employees の Summary 正本は breakdown 分母（ingest も同一 XBRL パスで直接解決）。
+- 対象母集団: 全軸とも上場全体（日経225は処理順の先頭寄せのみ。2026-09 に決定論の軸も日経225限定を廃止して拡大）。read は Fly 専用（ingest 時に LLM 計算）。処理順は各社の最新有報 → 前年以降。同一年次内は日経225 → ローカル XBRL 展開済み → 欠測/要再試行/版ずれのラウンドロビン（軸ごとにキャッシュ集合を取り直す）。
+- 売上分母の Summary 正本は breakdown 分母、`employees` は `EmployeesExtractor` の全社合計（ingest も同一 XBRL パスで直接解決）。
 - 事業別の xbrl_facts 経路: 名前の無い合計 member は、連結売上と1%以内で、かつ残りのセグメントの和が同じ規模（半分以上）のときだけ小計にする。売上の99%超を占める主力セグメントは小計にしない（3774 S100W7DL）。財務の売上とセグメント和のずれが5%を超えるときは分母を注記側の小計に揃える。セグメント和と名前付き小計が0.5%以内で一致するときは、ずれが2%を超えれば揃える（8699 S100YJQ6: 売上高 55,263 は営業収益 57,879 の一部）。
 - 報告セグメント別指標の分母は通常 segment + reconciling（表の小計・EntityTotal は行として保持）。`capex` の各セル（`flow` / `capital_expenditures_overview`）の分母は、その指標の連結の無 dimension 総額タグ（EntityTotal）である。加算した segment+reconciling は 100% 分母にしない（項目タグ漏れがシェアに出るようにする）。5% 超ずれは `needs_review`。総額が無いときは Jev 本文総額（Role のみ、円はコード）、それも無ければそのセルの分母は null。`segment_assets` だけ、銀行の固定資産など連結 EntityTotal が無いとき segment + reconciling を残す。差額表 HTML の非分類行が既存 segment 行と同額のときは、その行だけ落とす（ラベル非依存）。
   XBRL タグ付き reconciling member（`ReconcilingItemsMember` 等）には適用しない。

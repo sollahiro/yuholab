@@ -44,7 +44,6 @@ struct BreakdownSnapshot: Equatable {
     var warnings: [String]
     var sameAs: String? = nil
     var disclosureBasis: String? = nil
-    var employeesJoin: String? = nil
     /// 表から読んだ値の売上の基準。銀行の業務粗利益の行を読んだときだけ `bank`。
     var salesBasis: String? = nil
 }
@@ -583,20 +582,10 @@ enum BreakdownNormalizer {
         return !(c.contains("売上") || c.contains("収益") || c.contains("資産") || c.contains("負債"))
     }
 
-    /// 従業員数のセグメント別内訳（内訳取り込み employees 軸）。`normalizeCountBasis` 参照。
-    /// `memberParents` は presentation の報告セグメント直親（`operatingSegmentMemberParents`）。
-    /// 「うち」の子を `subtotal` に落とすために使う。空なら従来どおり花王型の親落としだけ。
-    /// うち落としとタグ付き合計列の subtotal 化は employees 限定（RD / goodwill / セグメント指標には付けない）。
-    static func normalizeEmployees(
-        facts: [BreakdownFact], total: Double?, axis: String, labelsByTag: [String: String] = [:],
-        memberParents: [String: String] = [:]
-    ) -> BreakdownSnapshot? {
-        normalizeCountBasis(
-            facts: facts, amountTags: Xbrl.employeeTags, total: total, axis: axis,
-            warningPrefix: "employees", labelsByTag: labelsByTag, memberParents: memberParents,
-            applyOfWhichNestedChildDemotion: true, applyTaggedTotalEqualToDenominator: true)
-    }
-
+    /// 「セグメント dimension 付き fact ＋ 全社合計」を組み立てるときの member の扱い。
+    /// `CorporateSharedMember`/`UnallocatedAmountsAndEliminationMember` は代替総合計ではなく
+    /// 少額の共通費か消去行なので、`reconciling`（合計チェックには算入、分母には採用しない）。
+    /// 消去は加算と減算の両方があり、符号は分母との一致で決める。
     /// 従業員数・研究開発費など「セグメント dimension 付き fact ＋ 別途取得済みの全社合計値」から
     /// 内訳スナップショットを組み立てる共通処理（内訳取り込み employees / research_and_development 軸）。
     ///
@@ -630,28 +619,6 @@ enum BreakdownNormalizer {
         "ReconcilingItemsMember",
     ]
     private static let countBasisReportableSegmentsMemberName = "ReportableSegmentsMember"
-    /// 人数は整数。タグ付き「合計」列と分母の一致判定に 5% は使わない。
-    private static let countBasisPeopleEqualityEpsilon = 0.5
-
-    private static func normalizeCountBasis(
-        facts: [BreakdownFact], amountTags: [String], total: Double?, axis: String, warningPrefix: String,
-        labelsByTag: [String: String] = [:], memberParents: [String: String] = [:],
-        applyOfWhichNestedChildDemotion: Bool = false,
-        applyTaggedTotalEqualToDenominator: Bool = false
-    ) -> BreakdownSnapshot? {
-        guard let amountTag = amountTags.first(where: { tag in
-            facts.contains(where: { $0.tag == tag })
-        }) else { return nil }
-
-        let perMember = resolvePerMember(facts: facts, tag: amountTag)
-        guard !perMember.isEmpty else { return nil }
-
-        return buildCountBasisSnapshot(
-            perMember: perMember, amountTag: amountTag, total: total, axis: axis,
-            warningPrefix: warningPrefix, labelsByTag: labelsByTag, memberParents: memberParents,
-            applyOfWhichNestedChildDemotion: applyOfWhichNestedChildDemotion,
-            applyTaggedTotalEqualToDenominator: applyTaggedTotalEqualToDenominator)
-    }
 
     /// 「報告セグメントごとの情報」に載る数値指標を、指標ごとの breakdown 軸へ正規化する。
     ///
@@ -725,15 +692,13 @@ enum BreakdownNormalizer {
             allowDerivedSumAsDenominator: false)
     }
 
-    /// `normalizeCountBasis` 等の後処理（member 分類・分母解決・行組み立て）。
+    /// `normalizeSegmentMetric` の後処理（member 分類・分母解決・行組み立て）。
     private static func buildCountBasisSnapshot(
         perMember: [String: BreakdownFact], amountTag: String, total: Double?, axis: String,
         warningPrefix: String, labelsByTag: [String: String], memberParents: [String: String] = [:],
         warnOnDerivedTotal: Bool = true,
         useEntityTotalAsDenominator: Bool = true,
-        allowDerivedSumAsDenominator: Bool = true,
-        applyOfWhichNestedChildDemotion: Bool = false,
-        applyTaggedTotalEqualToDenominator: Bool = false
+        allowDerivedSumAsDenominator: Bool = true
     ) -> BreakdownSnapshot? {
         var kinds: [String: String] = [:]
         for member in perMember.keys {
@@ -758,15 +723,7 @@ enum BreakdownNormalizer {
             kinds: &kinds, amounts: amounts, total: total, labelsByTag: labelsByTag,
             memberParents: memberParents)
         dropDuplicatedReconcilingMember(kinds: &kinds, amounts: &amounts, total: total)
-        var ofWhichMembers: Set<String> = []
-        if applyOfWhichNestedChildDemotion {
-            ofWhichMembers = demotePartialNestedChildren(
-                kinds: &kinds, amounts: amounts, total: total, memberParents: memberParents)
-        }
         applyEliminationSign(amounts: &amounts, kinds: kinds, total: total)
-        if applyTaggedTotalEqualToDenominator {
-            demoteTaggedTotalEqualToDenominator(kinds: &kinds, amounts: amounts, total: total)
-        }
 
         // 合計チェック・フォールバック分母は segment に加え reconciling（本社機能等の少額バケツ）も
         // 算入する。subtotal（代替総合計 member）だけは二重計上を避けるため除外する。
@@ -779,13 +736,7 @@ enum BreakdownNormalizer {
             let segmentSum = amounts.keys.filter { reconciledKinds.contains(kinds[$0]!) }
                 .reduce(0.0) { $0 + amounts[$1]! }
             if segmentSum > 0, abs(segmentSum - total) / total > 0.05 {
-                let taggedTotalCoversDenominator =
-                    applyTaggedTotalEqualToDenominator
-                    && hasTaggedTotalEqualToDenominator(kinds: kinds, amounts: amounts, total: total)
-                    && segmentSum < total
-                if !taggedTotalCoversDenominator {
-                    warnings.append("\(warningPrefix)_segment_sum_far_from_total")
-                }
+                warnings.append("\(warningPrefix)_segment_sum_far_from_total")
             }
         } else if allowDerivedSumAsDenominator {
             let value = amounts.keys.filter { reconciledKinds.contains(kinds[$0]!) }
@@ -811,21 +762,10 @@ enum BreakdownNormalizer {
 
         let rows = amounts.keys.sorted().map { member -> BreakdownRow in
             let amount = amounts[member]!
-            var categoryGroup: String? = nil
-            var category: String? = nil
-            if ofWhichMembers.contains(member),
-                member != countBasisReportableSegmentsMemberName,
-                let parent = memberParents[member],
-                parent != countBasisReportableSegmentsMemberName
-            {
-                categoryGroup = labelsByTag[parent] ?? parent
-                category = labelsByTag[member] ?? member
-            }
             return BreakdownRow(
                 labelRaw: member, label: labelsByTag[member], amount: amount,
                 share: denominator > 0 ? amount / denominator : nil, profit: nil,
                 rowKind: kinds[member]!,
-                categoryGroup: categoryGroup, category: category,
                 decimals: parseXBRLDecimals(perMember[member]?.decimals))
         }
 
@@ -1016,77 +956,6 @@ enum BreakdownNormalizer {
         guard abs(sum - total) / total <= 0.05 else { return }
         kinds = trial
         amounts = trialAmounts
-    }
-
-    /// 親を分割しきれない presentation 子（有報の「うち」）を `subtotal` へ落とす。
-    /// 花王型（子合計≈親 → 親を落とす）の逆。ラッパ（`ReportableSegmentsMember` 等）は
-    /// `memberParents` 側で既に除いてある。含めても分母から 5% 超ずれ、まとめて外すと
-    /// ±5% に収まるときだけ採用する（数値の偶然一致だけで個別に落とさない）。
-    /// 落とした子 member を返す（category_group/category のスタンプ対象）。
-    private static func demotePartialNestedChildren(
-        kinds: inout [String: String], amounts: [String: Double], total: Double?,
-        memberParents: [String: String]
-    ) -> Set<String> {
-        guard let total, total > 0, !memberParents.isEmpty else { return [] }
-        let included = reconciledAmount(kinds: kinds, amounts: amounts)
-        guard included > 0, abs(included - total) / total > 0.05 else { return [] }
-
-        var ofWhich: [String] = []
-        var childrenByParent: [String: [String]] = [:]
-        for child in amounts.keys where kinds[child] == "segment" {
-            guard let parent = memberParents[child], kinds[parent] == "segment",
-                  amounts[parent] != nil
-            else { continue }
-            childrenByParent[parent, default: []].append(child)
-        }
-        for (parent, children) in childrenByParent {
-            let parentAmount = amounts[parent]!
-            guard parentAmount > 0 else { continue }
-            let childSum = children.reduce(0.0) { $0 + amounts[$1]! }
-            guard childSum > 0, childSum < parentAmount else { continue }
-            if abs(childSum - parentAmount) / parentAmount <= 0.05 { continue }
-            ofWhich.append(contentsOf: children)
-        }
-        guard !ofWhich.isEmpty else { return [] }
-
-        var trial = kinds
-        for child in ofWhich { trial[child] = "subtotal" }
-        let sum = reconciledAmount(kinds: trial, amounts: amounts)
-        guard sum > 0, abs(sum - total) / total <= 0.05 else { return [] }
-        kinds = trial
-        return Set(ofWhich)
-    }
-
-    /// タグ付き member の人数が分母と整数一致し、他の正の segment/reconciling があるとき
-    /// その member を `subtotal` にする（三井住友トラスト S100O9U5 の銀行 member＝合計列）。
-    /// 花王型の ±5% 一意除外は、残りが未タグ欠測で 5% 超不足すると発火しない。
-    private static func demoteTaggedTotalEqualToDenominator(
-        kinds: inout [String: String], amounts: [String: Double], total: Double?
-    ) {
-        guard let total, total > 0 else { return }
-        let candidates = amounts.keys.filter { kinds[$0] == "segment" }.filter { member in
-            amountsTightlyEqual(amounts[member] ?? 0, total)
-        }
-        guard candidates.count == 1, let taggedTotal = candidates.first else { return }
-        let othersPositive = amounts.keys.contains { member in
-            member != taggedTotal
-                && (kinds[member] == "segment" || kinds[member] == "reconciling")
-                && (amounts[member] ?? 0) > 0
-        }
-        guard othersPositive else { return }
-        kinds[taggedTotal] = "subtotal"
-    }
-
-    private static func hasTaggedTotalEqualToDenominator(
-        kinds: [String: String], amounts: [String: Double], total: Double
-    ) -> Bool {
-        amounts.contains { member, amount in
-            kinds[member] == "subtotal" && amountsTightlyEqual(amount, total)
-        }
-    }
-
-    private static func amountsTightlyEqual(_ a: Double, _ b: Double) -> Bool {
-        abs(a - b) <= countBasisPeopleEqualityEpsilon
     }
 
     /// 消去・調整 member を足すと EntityTotal からずれ、引くと ±5% に収まるとき符号を反転する

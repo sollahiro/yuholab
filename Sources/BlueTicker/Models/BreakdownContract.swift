@@ -30,11 +30,8 @@ public let breakdownDisclosureBasisKey = "disclosure_basis"
 /// 関連情報が「セグメント情報に同様の情報を開示しているため省略」のときの参照。
 /// 値は複製しない。公開 JSON のキー。
 public let breakdownSameAsKey = "same_as"
-/// 従業員表の区分が segment 行と一致せず結合できない。
-public let breakdownEmployeesJoinUnavailable = "unavailable"
-public let breakdownEmployeesJoinKey = "employees_join"
-public let breakdownWarningEmployeesJoinUnavailable = "employees_join_unavailable"
-/// 従業員数のセグメント別内訳軸（2026-08-01追加）。決定論のみ（LLMフォールバックなし）。
+/// 旧公開軸。従業員数のセグメント別内訳（2026-12 に廃止）。定数だけ残し、`retiredBreakdownAxes` に入れて 404 にする。
+/// 従業員数の合計は financials の `employees`（`EmployeesExtractor`）。
 public let breakdownAxisEmployees = "employees"
 
 /// 内訳の金額フィールド（amount / denominator / 各セル）の単位。employees 軸だけ人数、他は通貨の基本単位。
@@ -190,11 +187,6 @@ public let retiredBreakdownAxes = [
     breakdownAxisProductService,
     breakdownAxisFixedAssets,
     breakdownAxisGoodwill,
-]
-
-/// product_service / geography を除く、報告セグメント別の決定論指標軸。
-/// capex は segment-v3 に統合したためここから外す。
-public let breakdownSegmentMetricAxes = [
     breakdownAxisEmployees,
 ]
 
@@ -203,7 +195,6 @@ public func isSupportedBreakdownAxis(_ axis: String) -> Bool {
     axis == breakdownAxisSegment
         || axis == breakdownAxisGeography
         || axis == breakdownAxisInterestBearingDebt
-        || breakdownSegmentMetricAxes.contains(axis)
 }
 
 /// Neon 内訳取り込み キャッシュ（company_breakdowns.cache_version）の契約スキーマバージョン。
@@ -234,8 +225,7 @@ public let segmentBreakdownCacheVersion = "breakdown-segment-v3"
 /// v14: 報告セグメント facts の geography コピーをやめ、省略は same_as: segment。
 /// v11 のままでは決定論変更後も clean 行が skip される。
 public let geographyBreakdownCacheVersion = "breakdown-geography-v14"
-/// うち / タグ付き合計列の subtotal 化は targeted `--codes`（対象行削除）で定着。v2 は日経225全件再計算になるため上げない。
-/// v2: ingest 時に jpcrp 標準 member の日本語ラベルを補完（生 `*Member` 表示の誤表示）。
+/// 軸は廃止済みだが、financials の組立指紋に含まれるので値を変えない（変えると全社が再組立になる）。
 public let employeesBreakdownCacheVersion = "breakdown-employees-v2"
 /// 本文の当期総額、タグ付き行の不足分、研究開発費の外の金額を本文から足す処理は非破壊。
 /// 既存行は行削除または `--codes` で再計算する。分母を製造費用込みの注記へ替えるのも同じ。
@@ -864,7 +854,6 @@ public struct BreakdownSnapshotPayload: Codable, Sendable, Equatable {
     /// 90%省略の1行など。無いときは nil（通常の報告セグメント表）。
     public var disclosureBasis: String?
     /// 従業員結合ができないとき `unavailable`。通常は nil。
-    public var employeesJoin: String?
     /// capex 軸だけ。書類単位のフロー指標。無いときは nil。
     public var flowMetric: String?
     public var flow: CapexMetricTotalsPayload?
@@ -885,7 +874,7 @@ public struct BreakdownSnapshotPayload: Codable, Sendable, Equatable {
     public init(
         axis: String, denominator: Double, denominatorTag: String, rows: [BreakdownRowPayload],
         sourceKind: String, needsReview: Bool, warnings: [String],
-        sameAs: String? = nil, disclosureBasis: String? = nil, employeesJoin: String? = nil,
+        sameAs: String? = nil, disclosureBasis: String? = nil,
         flowMetric: String? = nil,
         flow: CapexMetricTotalsPayload? = nil,
         capitalExpendituresOverview: CapexMetricTotalsPayload? = nil,
@@ -901,7 +890,6 @@ public struct BreakdownSnapshotPayload: Codable, Sendable, Equatable {
         self.warnings = warnings
         self.sameAs = sameAs
         self.disclosureBasis = disclosureBasis
-        self.employeesJoin = employeesJoin
         self.flowMetric = flowMetric
         self.flow = flow
         self.capitalExpendituresOverview = capitalExpendituresOverview
@@ -1139,9 +1127,6 @@ public extension BreakdownSnapshotPayload {
         }
         if let disclosureBasis {
             object[breakdownDisclosureBasisKey] = disclosureBasis
-        }
-        if let employeesJoin {
-            object[breakdownEmployeesJoinKey] = employeesJoin
         }
         if axis == breakdownAxisSegment {
             addSegmentV3Cells(to: &object)

@@ -20,6 +20,7 @@ import Testing
         #expect(retiredBreakdownAxes.contains(breakdownAxisResearchAndDevelopment))
         #expect(isSupportedBreakdownAxis(breakdownAxisResearchAndDevelopment) == false)
         #expect(retiredBreakdownAxes.contains(breakdownAxisGoodwill))
+        #expect(retiredBreakdownAxes.contains(breakdownAxisEmployees))
         #expect(isSupportedBreakdownAxis(breakdownAxisGoodwill) == false)
         #expect(retiredBreakdownAxes.contains(breakdownAxisGoodwillAmortization))
         #expect(isSupportedBreakdownAxis(breakdownAxisGoodwillAmortization) == false)
@@ -117,15 +118,12 @@ import Testing
         #expect(breakdownCacheVersion(forAxis: breakdownAxisCapex) == capexBreakdownCacheVersion)
         for axis in retiredBreakdownAxes {
             #expect(isSupportedBreakdownAxis(axis) == false)
-            #expect(!breakdownSegmentMetricAxes.contains(axis))
         }
         #expect(retiredBreakdownAxes.contains(breakdownAxisProductService))
         #expect(isSupportedBreakdownAxis(breakdownAxisProductService) == false)
         #expect(isSupportedBreakdownAxis("business") == false)
         #expect(retiredBreakdownAxes.contains("business"))
         #expect(breakdownAxisProductService == "product_service")
-        #expect(!breakdownSegmentMetricAxes.contains(breakdownAxisSegmentAssets))
-        #expect(!breakdownSegmentMetricAxes.contains(breakdownAxisCapex))
         #expect(segmentBreakdownMinServableVersion == 3)
         #expect(
             isServableBreakdown(

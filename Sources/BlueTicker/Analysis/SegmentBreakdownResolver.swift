@@ -24,8 +24,7 @@ enum SegmentBreakdownResolver {
         fiscalYearEnd: String? = nil,
         docID: String = "",
         xbrlDir: URL? = nil,
-        pattern: SegmentNotePatternOutcome? = nil,
-        employeeLabels: Set<String> = []
+        pattern: SegmentNotePatternOutcome? = nil
     ) async -> (snapshot: BreakdownSnapshot?, source: SegmentBreakdownSource, audit: LLMBreakdownAudit?) {
         let factsInput = ExtractedBreakdown(
             method: "xbrl_facts", tables: reportable.tables, facts: reportable.facts,
@@ -72,7 +71,7 @@ enum SegmentBreakdownResolver {
            snapshot.rows.contains(where: { $0.rowKind == "segment" })
         {
             return (
-                applyingPatternAndJoin(snapshot, pattern: pattern, employeeLabels: employeeLabels),
+                applyingPattern(snapshot, pattern: pattern),
                 .xbrlFacts, profitAudit)
         }
 
@@ -82,7 +81,7 @@ enum SegmentBreakdownResolver {
             var published = BreakdownNormalizer.publishingAsSegment(stacked)
             published.sourceKind = breakdownSourceStackedSegmentPnL
             return (
-                applyingPatternAndJoin(published, pattern: pattern, employeeLabels: employeeLabels),
+                applyingPattern(published, pattern: pattern),
                 .stackedSegmentPnL, nil)
         }
 
@@ -108,8 +107,8 @@ enum SegmentBreakdownResolver {
                 if let snapshot, BusinessBreakdownResolver.hasUsableSegmentRows(snapshot) {
                     let published = BreakdownNormalizer.publishingAsSegment(snapshot)
                     return (
-                        applyingPatternAndJoin(
-                            published, pattern: pattern, employeeLabels: employeeLabels),
+                        applyingPattern(
+                            published, pattern: pattern),
                         .segmentInfoLLM, audit)
                 }
             }
@@ -120,14 +119,14 @@ enum SegmentBreakdownResolver {
             labelsByTag: labelsByTag, pattern: pattern, xbrlDir: xbrlDir)
         {
             return (
-                applyingPatternAndJoin(oneRow, pattern: pattern, employeeLabels: employeeLabels),
+                applyingPattern(oneRow, pattern: pattern),
                 .xbrlFacts, nil)
         }
 
         if let factsSnapshot, factsSnapshot.rows.contains(where: { $0.rowKind == "segment" }) {
             return (
-                applyingPatternAndJoin(
-                    factsSnapshot, pattern: pattern, employeeLabels: employeeLabels),
+                applyingPattern(
+                    factsSnapshot, pattern: pattern),
                 .xbrlFacts, nil)
         }
 
@@ -138,9 +137,8 @@ enum SegmentBreakdownResolver {
                 tables: reportable.tables, labelsByTag: labelsByTag)
         {
             return (
-                applyingPatternAndJoin(
-                    BreakdownNormalizer.publishingAsSegment(note), pattern: pattern,
-                    employeeLabels: employeeLabels),
+                applyingPattern(
+                    BreakdownNormalizer.publishingAsSegment(note), pattern: pattern),
                 .xbrlFacts, nil)
         }
 
@@ -271,10 +269,9 @@ enum SegmentBreakdownResolver {
             sourceKind: breakdownSourceXbrlFacts, needsReview: false, warnings: [])
     }
 
-    static func applyingPatternAndJoin(
+    static func applyingPattern(
         _ snapshot: BreakdownSnapshot,
-        pattern: SegmentNotePatternOutcome?,
-        employeeLabels: Set<String>
+        pattern: SegmentNotePatternOutcome?
     ) -> BreakdownSnapshot {
         var copy = snapshot
         copy.axis = breakdownAxisSegment
@@ -289,17 +286,6 @@ enum SegmentBreakdownResolver {
                     row.disclosureBasis = breakdownDisclosureBasisDominant90pct
                 }
                 return row
-            }
-        }
-        let segmentLabels = Set(
-            copy.rows.filter { $0.rowKind == "segment" }.compactMap { $0.label ?? $0.labelRaw }
-        )
-        if SegmentNotePatternClassifier.employeesJoinUnavailable(
-            segmentLabels: segmentLabels, employeeLabels: employeeLabels)
-        {
-            copy.employeesJoin = breakdownEmployeesJoinUnavailable
-            if !copy.warnings.contains(breakdownWarningEmployeesJoinUnavailable) {
-                copy.warnings.append(breakdownWarningEmployeesJoinUnavailable)
             }
         }
         return copy

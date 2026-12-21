@@ -107,7 +107,7 @@ public func runFactsIngestCommand(
         }
         let cachedDocIDs = await context.cachedXbrlDocIDs()
         let publicBreakdownListed = codes ?? listed
-        // 決定論指標軸（employees/rd・報告セグメント別指標）・statement-notes の対象母集団。
+        // 決定論指標軸（interest_bearing_debt）・statement-notes の対象母集団。
         // 2026-09: 日経225限定を廃止し上場全体へ拡大（`priority` は処理順の先頭寄せとして残す）。
         let deterministicMetricsListed = codes ?? listed
         let needsListedFilings =
@@ -293,14 +293,6 @@ public func runFactsIngestCommand(
                     candidateSets: publicBreakdownSets
                 ) { docID in
                     await context.resolveGeographyBreakdown(
-                        docID: docID, correctionDocIDs: correctionIDsByOriginal[docID] ?? [])
-                },
-                BreakdownStage(
-                    axis: breakdownAxisEmployees, target: "breakdowns-employees",
-                    listedCodes: deterministicMetricsListed, limit: unpublishedLimit,
-                    candidateSets: unpublishedSets
-                ) { docID in
-                    await context.resolveEmployeesBreakdown(
                         docID: docID, correctionDocIDs: correctionIDsByOriginal[docID] ?? [])
                 },
                 BreakdownStage(
