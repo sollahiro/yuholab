@@ -655,6 +655,11 @@ enum InterestBearingDebtBreakdown {
         let classifiedDebtSum = bsDebt.reduce(0) { $0 + ($1.closing ?? 0) }
         let classifiedLeaseSum = bsLease.reduce(0) { $0 + ($1.closing ?? 0) }
         let bsUnresolved = bsClassified.classes.contains(nil)
+        // BS が債務・リース科目を明示的に 0（返済済み）と報告し、未分類行も無いとき。分母は作れない
+        // （0 以下は coverage を測れない）が、合計も 0 なら確認済みのゼロ債務で、要確認にしない。
+        let bsZeroDebtConfirmed = !bsUnresolved
+            && !(bsDebt + bsLease).isEmpty
+            && (bsDebt + bsLease).allSatisfy { $0.closing == 0 }
         // リース込みの BS 債務科目: BondsBorrowingsAndLeaseLiabilities* のような合算タグ、
         // ラベルにリース負債を含む債務科目、または BS に別建てのリース科目が無いときの
         // 「有利子負債」集約（InterestBearingLiabilities*。トヨタ・RIZAP 等は注記でリースを内訳に含む）。
@@ -847,8 +852,10 @@ enum InterestBearingDebtBreakdown {
             } else {
                 primary = ibdRowSourceBorrowingsSchedule
                 leaseRows = picked
-                needsReview = true
-                warnings.append(breakdownWarningIBDCoverageUnavailable)
+                if !(bsZeroDebtConfirmed && schedTotal == 0) {
+                    needsReview = true
+                    warnings.append(breakdownWarningIBDCoverageUnavailable)
+                }
             }
         } else if !bsDebt.isEmpty || !bsLease.isEmpty || !noteRows.isEmpty {
             primary = ibdRowSourceBalanceSheet
@@ -960,7 +967,7 @@ enum InterestBearingDebtBreakdown {
                 needsReview = true
                 warnings.append(breakdownWarningIBDCoverageOutOfBand)
             }
-        } else if !warnings.contains(breakdownWarningIBDCoverageUnavailable) {
+        } else if !(bsZeroDebtConfirmed && total == 0), !warnings.contains(breakdownWarningIBDCoverageUnavailable) {
             needsReview = true
             warnings.append(breakdownWarningIBDCoverageUnavailable)
         }

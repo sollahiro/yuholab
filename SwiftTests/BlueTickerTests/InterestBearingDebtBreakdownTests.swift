@@ -505,8 +505,9 @@ private struct StubIBDDecider: InterestBearingDebtDeciding {
         #expect(payload.denominator == 300)
     }
 
-    @Test func zeroDenominatorIsCoverageUnavailable() async throws {
-        // BS の有利子負債が 0 だけのとき 0/0 を帯内にしない
+    @Test func explicitZeroBalanceSheetIsConfirmedZeroDebt() async throws {
+        // BS が債務科目を明示的に 0（返済済み）と報告しているときは、0/0 を帯内にはしないが
+        // 確認済みのゼロ債務として要確認にしない（分母は作れない）。
         let inputs = IBDInputs(
             consolidated: true,
             balanceSheet: [
@@ -517,9 +518,26 @@ private struct StubIBDDecider: InterestBearingDebtDeciding {
             schedule: [], leaseNote: nil)
         let payload = try resolved(
             await InterestBearingDebtBreakdown.resolve(inputs: inputs, decider: nil))
+        #expect(payload.needsReview == false)
+        #expect(payload.rows.last?.closing == 0)
+        #expect(!payload.warnings.contains(breakdownWarningIBDCoverageUnavailable))
+        #expect(!payload.warnings.contains(breakdownWarningIBDCoverageOutOfBand))
+    }
+
+    @Test func missingClosingZeroDenominatorIsCoverageUnavailable() async throws {
+        // 期末値が無い（0 と確認できない）ときは従来どおり要確認
+        let inputs = IBDInputs(
+            consolidated: true,
+            balanceSheet: [
+                candidate(
+                    "リース債務", tag: "LeaseObligationsCL", closing: nil,
+                    source: ibdRowSourceBalanceSheet, preset: .leaseLiability),
+            ],
+            schedule: [], leaseNote: nil)
+        let payload = try resolved(
+            await InterestBearingDebtBreakdown.resolve(inputs: inputs, decider: nil))
         #expect(payload.needsReview == true)
         #expect(payload.warnings.contains(breakdownWarningIBDCoverageUnavailable))
-        #expect(!payload.warnings.contains(breakdownWarningIBDCoverageOutOfBand))
     }
 
     @Test func balanceSheetWithoutLeaseLineUsesScheduleLeaseRows() async throws {
@@ -918,7 +936,7 @@ private struct StubIBDDecider: InterestBearingDebtDeciding {
     }
 
     private func candidate(
-        _ label: String, tag: String? = nil, closing: Double, source: String,
+        _ label: String, tag: String? = nil, closing: Double?, source: String,
         preset: IBDRowClass?, maturity: String? = nil,
         opening: Double? = nil
     ) -> IBDCandidate {
