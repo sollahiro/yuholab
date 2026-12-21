@@ -103,9 +103,8 @@ public func listedTickerCode(fromSecCode secCode: String?) -> String? {
 }
 
 /// 書類の発行体 4 桁コード。secCode が上場形式ならそれを使い、空のときだけ
-/// master の EDINETコード→5 桁証券コードで補う。`00000`（EDINET の未割当プレースホルダ。
-/// 上場前に出した有報など）も空と同じに扱い、後から上場した発行体に寄せる。それ以外の
-/// 非空で上場形式でない secCode（末尾 0 以外など）は従来どおり対象外（上書きしない）。
+/// master の EDINETコード→5 桁証券コードで補う。非空だが上場形式でない secCode
+/// （末尾 0 以外など）は従来どおり対象外（上書きしない）。
 public func listedIssuerCode(
     secCode: String?,
     edinetCode: String?,
@@ -113,7 +112,7 @@ public func listedIssuerCode(
 ) -> String? {
     if let code = listedTickerCode(fromSecCode: secCode) { return code }
     let trimmedSec = secCode?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    guard trimmedSec.isEmpty || trimmedSec == "00000" else { return nil }
+    guard trimmedSec.isEmpty else { return nil }
     let edinet = edinetCode?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     guard !edinet.isEmpty else { return nil }
     return listedTickerCode(fromSecCode: listedSecCodeByEdinetCode[edinet])

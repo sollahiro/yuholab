@@ -89,17 +89,6 @@ private func rec(
                 secCode: "542A0", edinetCode: "E00000", listedSecCodeByEdinetCode: map) == "542A")
     }
 
-    @Test func listedIssuerCodeFillsUnassigned00000FromEdinetMap() {
-        // 上場前に出した有報は secCode が 00000。後から上場した発行体（646A クラサスケミカル）へ寄せる。
-        let map = ["E42126": "646A0"]
-        #expect(
-            listedIssuerCode(
-                secCode: "00000", edinetCode: "E42126", listedSecCodeByEdinetCode: map) == "646A")
-        #expect(
-            listedIssuerCode(
-                secCode: "00000", edinetCode: "E99999", listedSecCodeByEdinetCode: map) == nil)
-    }
-
     @Test func listedIssuerCodeDoesNotOverrideNonEmptyInvalidSecCode() {
         let map = ["E41361": "542A0"]
         #expect(
