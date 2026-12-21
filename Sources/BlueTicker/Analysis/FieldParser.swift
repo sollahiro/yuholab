@@ -89,6 +89,12 @@ func fieldSetFromInstant(
     return fieldSet
 }
 
+/// XbrlTagElements から非連結 Instant コンテキストのみを正規化して FieldSet を返す。
+/// 連結の当期値が空（xsi:nil）で前期値だけ残る提出者の非連結フォールバック（従業員数）に使用する。
+func fieldSetFromNonConsolidatedInstant(_ tagElements: XbrlTagElements) -> FieldSet {
+    normalizeNonConsolidatedInstant(tagElements)
+}
+
 /// XbrlTagElements から非連結 Duration コンテキストのみを正規化して FieldSet を返す。
 /// 自己株式取得の非連結フォールバック解決に使用する。
 func fieldSetFromNonConsolidatedDuration(_ tagElements: XbrlTagElements) -> FieldSet {

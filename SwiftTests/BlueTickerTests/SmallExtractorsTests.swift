@@ -48,6 +48,21 @@ import Foundation
         #expect(result.scope == "consolidated")
     }
 
+    /// 6016 ジャパンエンジン 2023/03: 連結の当期は nil、前期だけ連結値があり、当期は非連結のみ開示。
+    @Test func testEmployeesNonConsolidatedWhenConsolidatedCurrentNilButPriorPresent() {
+        let tagElements: XbrlTagElements = [
+            "NumberOfEmployees": [
+                "Prior1YearInstant": 345.0,
+                "CurrentYearInstant_NonConsolidatedMember": 355.0,
+                "Prior1YearInstant_NonConsolidatedMember": 333.0,
+            ]
+        ]
+        let fs = fieldSetFromInstant(tagElements)
+        let result = EmployeesExtractor.extract(fieldSet: fs, tagElements: tagElements)
+        #expect(result.current == 355.0)
+        #expect(result.scope == "nonconsolidated")
+    }
+
     // MARK: - RDExtractor
 
     @Test func testRdCommonTagFound() {
