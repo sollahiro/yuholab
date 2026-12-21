@@ -44,7 +44,7 @@ struct StatementFinancialsValues {
     var leaseRepayment: Double? = nil
     /// リース返済の取り方（`standard_tag` / `label`）。
     var leaseRepaymentBasis: String? = nil
-    /// 資金配分（waterfall の現金増減ブリッジ）の材料。US-GAAP は nil（HTML 本表の区分が揃わないため）。
+    /// waterfall の現金増減ブリッジの材料。
     var cashAllocation: CashAllocationValues? = nil
     var pretaxIncome: Double?
     var incomeTax: Double?
@@ -87,12 +87,10 @@ enum StatementFinancialsResolver {
     }
 
     /// タグ経路が nil のときだけ Jev に既存 PL 行を選ばせる。銀行・保険・US-GAAP は呼ばない。
-    /// 資金配分の財務CF行も、決定論で区分できない行だけ Jev に区分を選ばせる（銀行・US-GAAP は呼ばない）。
     static func resolve(
         xbrlDir: URL, edinetIndustry: String? = nil,
         sgaTagPolicy: SgaTagPolicy = .all,
-        sgaLineDecider: (any SgaLineDeciding)?,
-        cashFlowFinancingDecider: (any CashFlowFinancingRowDeciding)? = nil
+        sgaLineDecider: (any SgaLineDeciding)?
     ) async -> StatementFinancialsValues? {
         guard var bundle = resolveBundle(
             xbrlDir: xbrlDir, edinetIndustry: edinetIndustry, sgaTagPolicy: sgaTagPolicy)
@@ -104,11 +102,6 @@ enum StatementFinancialsResolver {
             skip: bundle.skipSgaJev,
             decider: sgaLineDecider,
             docID: docID)
-        if bundle.values.cashAllocation != nil, let cashFlow = bundle.cashFlow {
-            bundle.values.cashAllocation = await CashAllocationResolver.resolve(
-                cashFlow: cashFlow, cfo: bundle.values.cfo, cfi: bundle.values.cfi,
-                isBank: bundle.isBank, decider: cashFlowFinancingDecider, docID: docID)
-        }
         return bundle.values
     }
 
@@ -143,9 +136,19 @@ enum StatementFinancialsResolver {
         var values: StatementFinancialsValues
         var incomeStatement: [StatementLineItem]
         var skipSgaJev: Bool
-        /// 資金配分の CF 本表行。US-GAAP は nil。
-        var cashFlow: [StatementLineItem]? = nil
-        var isBank: Bool = false
+    }
+
+    /// CF 本表の行から現金増減の材料を組み、配当・自己株式取得が標準タグで取れなかったときは行の和で埋める。
+    /// 行の和が支出（負）のときだけ使う（純額の行が処分超過で正なら取得ではない）。
+    private static func applyCashFlowRows(
+        _ cashFlow: [StatementLineItem], to values: inout StatementFinancialsValues
+    ) {
+        let allocation = CashAllocationResolver.resolve(
+            cashFlow: cashFlow, cfo: values.cfo, cfi: values.cfi)
+        values.cashAllocation = allocation
+        func paid(_ signed: Double?) -> Double? { signed.flatMap { $0 < 0 ? -$0 : nil } }
+        values.dividendPaidCF = values.dividendPaidCF ?? paid(allocation.dividendsParent)
+        values.cfTreasuryStock = values.cfTreasuryStock ?? paid(allocation.buyback)
     }
 
     private static func docIDFromXbrlDir(_ xbrlDir: URL) -> String {
@@ -168,13 +171,7 @@ enum StatementFinancialsResolver {
         var bundle: ResolveBundle
         if accountingStandard == "US-GAAP" {
             var values = resolveFromUSGAAPStatement(year, tagElements: tagElements)
-            // 資金配分は決定論（標準タグ → ラベル規則）だけで組む。US-GAAP は Jev を呼ばないので、
-            // bundle.cashFlow は渡さない（resolve の Jev 段をスキップする）。
-            // 銀行・証券・保険は預金等を有利子負債に含めない既存の扱いに揃え、
-            // 債務・配当・自己株式・その他の財務CFの内訳は出さない（cff・換算差額・現金増減は出す）。
-            values.cashAllocation = CashAllocationResolver.resolve(
-                cashFlow: year.cashFlow, cfo: values.cfo, cfi: values.cfi,
-                isBank: Xbrl.isFinancialEdinetIndustry(edinetIndustry))
+            applyCashFlowRows(year.cashFlow, to: &values)
             bundle = ResolveBundle(
                 values: values,
                 incomeStatement: year.incomeStatement,
@@ -366,14 +363,11 @@ enum StatementFinancialsResolver {
             values.geographyCoverageSales = revenue
             values.geographyCoverageSalesLabel = salesLabel
         }
-        values.cashAllocation = CashAllocationResolver.resolve(
-            cashFlow: year.cashFlow, cfo: values.cfo, cfi: values.cfi, isBank: isBank)
+        applyCashFlowRows(year.cashFlow, to: &values)
         return ResolveBundle(
             values: values,
             incomeStatement: year.incomeStatement,
-            skipSgaJev: isBank || isInsurance,
-            cashFlow: year.cashFlow,
-            isBank: isBank)
+            skipSgaJev: isBank || isInsurance)
     }
 
     /// 期末の親会社持分。本表に親会社持分の行（IFRS / US-GAAP）があればそれ、無ければ
