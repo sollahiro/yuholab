@@ -26,6 +26,12 @@ public enum FinancialsPatchField: String, CaseIterable, Sendable, Comparable {
     case domesticCapitalRatio = "domestic_capital_ratio"
     /// 従業員数（書類の全社合計、人）。
     case employees
+    /// 自己株式の取得（株主資本等変動計算書）。
+    case buybackSS = "buyback_ss"
+    /// 自己株式の取得（CF 本表）。
+    case buybackCF = "buyback_cf"
+    /// 配当金の支払額（CF 本表）。
+    case dividendPaidCF = "dividend_paid_cf"
 
     public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 }
@@ -60,7 +66,7 @@ func financialsPatchFields(
     return fields
 }
 
-/// `--fields capex,depreciation,lease_repayment,equity_ratio,cet1_ratio,domestic_capital_ratio,employees` を読む。空・知らない項目を含めば nil。
+/// `--fields capex,depreciation,lease_repayment,equity_ratio,cet1_ratio,domestic_capital_ratio,employees,buyback_ss,buyback_cf,dividend_paid_cf` を読む。空・知らない項目を含めば nil。
 public func parseFinancialsPatchFields(_ csv: String?) -> Set<FinancialsPatchField>? {
     guard let csv else { return nil }
     var result = Set<FinancialsPatchField>()
@@ -81,6 +87,7 @@ struct FinancialsPatchDocument {
     private var cashFlowValues: (
         capex: Double?, depreciation: Double?, leaseRepayment: Double?, leaseRepaymentBasis: String?
     )?
+    private var shareholderReturnValues: (buybackSS: Double?, buybackCF: Double?, dividendPaidCF: Double?)?
     private var bankCapital: (isBank: Bool, capital: BankRiskWeightedAssets.Capital?)?
 
     init(xbrlDir: URL, edinetIndustry: String? = nil) {
@@ -97,6 +104,15 @@ struct FinancialsPatchDocument {
         let capital = isBank ? BankRiskWeightedAssets.capital(xbrlDir: xbrlDir) : nil
         bankCapital = (isBank, capital)
         return capital
+    }
+
+    /// 自己株式の取得（SS / CF）と配当金の支払額（円）。
+    mutating func shareholderReturns() -> (buybackSS: Double?, buybackCF: Double?, dividendPaidCF: Double?) {
+        if let cached = shareholderReturnValues { return cached }
+        let values = StatementFinancialsResolver.shareholderReturnValues(
+            xbrlDir: xbrlDir, edinetIndustry: edinetIndustry)
+        shareholderReturnValues = values
+        return values
     }
 
     /// CF 本表の設備投資と減価償却費（円）。
@@ -134,6 +150,12 @@ extension FinancialsPatchField {
             return document.bankCapitalTable()?.domesticCapitalRatio
         case .employees:
             return BreakdownFinancialsResolver.financialsCanonicalEmployees(xbrlDir: document.xbrlDir)
+        case .buybackSS:
+            return document.shareholderReturns().buybackSS.map { $0 / Financial.millionYen }
+        case .buybackCF:
+            return document.shareholderReturns().buybackCF.map { $0 / Financial.millionYen }
+        case .dividendPaidCF:
+            return document.shareholderReturns().dividendPaidCF.map { $0 / Financial.millionYen }
         }
     }
 
@@ -147,6 +169,9 @@ extension FinancialsPatchField {
         case .cet1Ratio: year.cet1Ratio = value
         case .domesticCapitalRatio: year.domesticCapitalRatio = value
         case .employees: year.employees = value.map { Int($0) }
+        case .buybackSS: year.buybackSS = value
+        case .buybackCF: year.buybackCF = value
+        case .dividendPaidCF: year.dividendPaidCf = value
         }
     }
 
@@ -159,12 +184,12 @@ extension FinancialsPatchField {
     }
 
     /// 書き換えた項目から計算する値を作り直す。`years` は新しい順の格納年度。
-    /// 設備投資・減価償却費・自己資本比率・銀行の規制比率・従業員数から計算する値は無い（cfc は営業CF＋投資CF）。
+    /// 設備投資・減価償却費・自己資本比率・銀行の規制比率・従業員数・自己株式の取得・配当金の支払額から計算する値は無い。
     static func recomputeDependents(of fields: Set<FinancialsPatchField>, in years: inout [FinancialsYear]) {
         for field in fields {
             switch field {
             case .capex, .depreciation, .leaseRepayment, .equityRatio, .cet1Ratio, .domesticCapitalRatio,
-                .employees:
+                .employees, .buybackSS, .buybackCF, .dividendPaidCF:
                 break
             }
         }

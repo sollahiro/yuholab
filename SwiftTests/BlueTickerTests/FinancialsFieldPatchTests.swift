@@ -168,6 +168,20 @@ import Testing
         #expect(parseFinancialsPatchFields("employees") == [.employees])
     }
 
+    @Test func assignWritesShareholderReturnFields() {
+        var patched = year(2025)
+        FinancialsPatchField.buybackSS.assign(12, to: &patched)
+        FinancialsPatchField.buybackCF.assign(11, to: &patched)
+        FinancialsPatchField.dividendPaidCF.assign(30, to: &patched)
+        #expect(patched.buybackSS == 12)
+        #expect(patched.buybackCF == 11)
+        #expect(patched.dividendPaidCf == 30)
+        FinancialsPatchField.buybackSS.assign(nil, to: &patched)
+        #expect(patched.buybackSS == nil)
+        #expect(parseFinancialsPatchFields("buyback_ss,buyback_cf,dividend_paid_cf")
+            == [.buybackSS, .buybackCF, .dividendPaidCF])
+    }
+
     @Test func capexAndDepreciationHaveNoDependents() throws {
         let stored = (2021...2025).reversed().map { year($0, capex: 10) }
         var years = stored
