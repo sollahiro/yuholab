@@ -88,6 +88,13 @@ struct LongPressDragBridge: UIViewRepresentable {
         var parent: LongPressDragBridge
         private let recognizer = UILongPressGestureRecognizer()
         private weak var scrollView: UIScrollView?
+        /// ドラッグ中の指の位置（スクロール領域の座標）。端でのスクロール量を決める。
+        private var fingerInScroll: CGPoint?
+        private var displayLink: CADisplayLink?
+        /// 端からこの距離の内側に指が入るとスクロールを始める。
+        private static let edgeZone: CGFloat = 72
+        /// 端に触れたときの 1 秒あたりの最大スクロール量（pt）。
+        private static let maxSpeed: CGFloat = 900
 
         init(_ parent: LongPressDragBridge) {
             self.parent = parent
@@ -105,6 +112,7 @@ struct LongPressDragBridge: UIViewRepresentable {
         }
 
         func detach() {
+            stopAutoScroll()
             scrollView?.removeGestureRecognizer(recognizer)
             scrollView = nil
         }
@@ -114,13 +122,63 @@ struct LongPressDragBridge: UIViewRepresentable {
             switch gesture.state {
             case .began:
                 parent.onBegan(point)
+                fingerInScroll = scrollView.map { gesture.location(in: $0) }
+                startAutoScroll()
             case .changed:
+                fingerInScroll = scrollView.map { gesture.location(in: $0) }
                 parent.onMoved(point)
             case .ended, .cancelled, .failed:
+                stopAutoScroll()
                 parent.onEnded()
             default:
                 break
             }
+        }
+
+        // MARK: 端での自動スクロール
+
+        private func startAutoScroll() {
+            guard displayLink == nil else { return }
+            let link = CADisplayLink(target: self, selector: #selector(autoScrollTick(_:)))
+            link.add(to: .main, forMode: .common)
+            displayLink = link
+        }
+
+        private func stopAutoScroll() {
+            displayLink?.invalidate()
+            displayLink = nil
+            fingerInScroll = nil
+        }
+
+        /// 指がリストの上端・下端に近いあいだ、近いほど速くスクロールする。動かさずに押さえたままでも続く。
+        /// 下端は、下のバー（検索ボタン・ゴミ箱）の上までを範囲とし、バーの上へ入ったら止める（ゴミ箱へ運べるように）。
+        @objc private func autoScrollTick(_ link: CADisplayLink) {
+            guard let scrollView, let finger = fingerInScroll else { return }
+            let bounds = scrollView.bounds
+            let inset = scrollView.adjustedContentInset
+            let visibleTop = bounds.minY + inset.top
+            let visibleBottom = bounds.maxY - inset.bottom
+            let minOffset = -inset.top
+            let maxOffset = max(minOffset, scrollView.contentSize.height - bounds.height + inset.bottom)
+            guard maxOffset > minOffset else { return }
+
+            var velocity: CGFloat = 0
+            if finger.y < visibleTop + Self.edgeZone {
+                let depth = min(1, (visibleTop + Self.edgeZone - finger.y) / Self.edgeZone)
+                velocity = -Self.maxSpeed * depth * depth
+            } else if finger.y > visibleBottom - Self.edgeZone, finger.y <= visibleBottom {
+                let depth = min(1, (finger.y - (visibleBottom - Self.edgeZone)) / Self.edgeZone)
+                velocity = Self.maxSpeed * depth * depth
+            }
+            guard velocity != 0 else { return }
+
+            let delta = velocity * CGFloat(link.targetTimestamp - link.timestamp)
+            let next = min(max(scrollView.contentOffset.y + delta, minOffset), maxOffset)
+            guard next != scrollView.contentOffset.y else { return }
+            scrollView.contentOffset.y = next
+            // 指は動いていなくても、下に来たタイルと入れ替える。
+            let window = scrollView.convert(finger, to: nil)
+            parent.onMoved(window)
         }
 
         nonisolated func gestureRecognizer(
