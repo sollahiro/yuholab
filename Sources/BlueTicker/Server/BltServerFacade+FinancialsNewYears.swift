@@ -22,8 +22,7 @@ public extension BltServerContext {
         let stock = await masterDataManager.getByCode(code)
         let analyzer = IndividualAnalyzer(
             edinetClient: edinetClient, cacheManager: cacheManager,
-            edinetIndustry: stock?.s33nm, sgaLineDecider: sgaLineDecider,
-            cashFlowFinancingDecider: cashFlowFinancingDecider)
+            edinetIndustry: stock?.s33nm, sgaLineDecider: sgaLineDecider)
         switch await analyzer.appendNewYears(code: code, analysisYears: years, stored: stored.years) {
         case .fullRebuild(let reason):
             return .needsFullRebuild(reason: reason)
@@ -59,10 +58,7 @@ func appendedFinancialsResponse(
         return copy
     }
     let newSga = newEntries.compactMap(\.calculatedData.sgaJevAudit).map(withCode)
-    let newCash = newEntries.compactMap(\.calculatedData.cashAllocationJevAudit).map(withCode)
     response.sgaJevAudits = newSga
         + (storedAudit?.sgaJev ?? []).filter { !dropped.contains($0.docID) }
-    response.cashAllocationJevAudits = newCash
-        + (storedAudit?.cashAllocationJev ?? []).filter { !dropped.contains($0.docID) }
     return response
 }

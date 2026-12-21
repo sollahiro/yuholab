@@ -53,7 +53,6 @@ enum ShareBuybackExtractor {
         }
 
         let ssTags = accountingStandard == "J-GAAP" ? Xbrl.shareBuybackSSJGAAPTags : Xbrl.shareBuybackSSIFRSTags
-        let cfTags = accountingStandard == "J-GAAP" ? Xbrl.shareBuybackCFJGAAPTags : Xbrl.shareBuybackCFIFRSTags
 
         // 1. 株主資本等変動計算書（IFRS は親会社帰属持分コンテキストを優先）
         let ssFieldSet = accountingStandard == "IFRS" ? equityAttributableFieldSet : fieldSet
@@ -62,13 +61,7 @@ enum ShareBuybackExtractor {
             return ShareBuybackResult(current: -v, method: accountingStandard == "IFRS" ? "ss_equity_parent" : "ss_consolidated")
         }
 
-        // 2. CF計算書・財務活動
-        let cfItem = resolveItem(fieldSet, tags: cfTags)
-        if cfItem.tag != nil {
-            return ShareBuybackResult(current: cfItem.current.map { -$0 }, method: "cf_financing")
-        }
-
-        // 3. 株主資本等変動計算書・非連結（単独決算企業のフォールバック）
+        // 2. 株主資本等変動計算書・非連結（単独決算企業のフォールバック）
         let ncItem = resolveItem(ncFieldSet, tags: ssTags)
         if ncItem.tag != nil, let v = ncItem.current {
             return ShareBuybackResult(current: -v, method: "ss_nonconsolidated")

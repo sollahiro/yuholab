@@ -88,7 +88,7 @@ import Testing
         y.capex = capex
         y.cfo = 90
         y.cfi = -40
-        y.cfc = 50
+        y.cff = 50
         return y
     }
 
@@ -189,7 +189,7 @@ import Testing
         #expect(response.years.map(\.capex) == Array(repeating: 77, count: 5))
         #expect(response.years[0].h1DocId == "H2025")
         #expect(response.years.map(\.sales) == storedYears.map(\.sales))
-        #expect(response.years.map(\.cfc) == storedYears.map(\.cfc))
+        #expect(response.years.map(\.cff) == storedYears.map(\.cff))
     }
 
     private func json(_ years: [FinancialsYear]) throws -> String {

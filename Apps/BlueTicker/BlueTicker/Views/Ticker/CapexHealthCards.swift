@@ -10,7 +10,6 @@ extension FinancialsYear {
     var leaseRepaymentForFreeCF: Double { leaseRepayment ?? 0 }
 
     /// フリーCF ＝ 営業CF − 設備投資 − リース返済（財務CF）。営業CFか設備投資が無い年は nil。
-    /// 旧 `cfc`（営業CF＋投資CF）は使わない（サーバーには残してある）。
     var freeCashFlow: Double? {
         guard let cfo, let capex else { return nil }
         return cfo - capex - leaseRepaymentForFreeCF

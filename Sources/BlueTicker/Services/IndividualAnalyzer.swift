@@ -30,7 +30,6 @@ struct IndividualAnalyzer {
     /// Summary `sga` の Jev フォールバック。キー未設定なら nil（タグ経路が空のまま）。
     var sgaLineDecider: (any SgaLineDeciding)? = nil
     /// 資金配分の財務CF行の Jev 区分。キー未設定なら nil（決定論で区分できない行があれば内訳は null）。
-    var cashFlowFinancingDecider: (any CashFlowFinancingRowDeciding)? = nil
 
     // MARK: - Public Entry Point
 
@@ -143,8 +142,7 @@ struct IndividualAnalyzer {
         // フィールド単位フォールバックはしない。US-GAAP は USGAAPStatementHtml。
         let statementMain = await StatementFinancialsResolver.resolve(
             xbrlDir: xbrlDir, edinetIndustry: edinetIndustry,
-            sgaLineDecider: sgaLineDecider,
-            cashFlowFinancingDecider: cashFlowFinancingDecider)
+            sgaLineDecider: sgaLineDecider)
         let ibd = await BreakdownFinancialsResolver.financialsCanonicalInterestBearingDebt(
             xbrlDir: xbrlDir, edinetIndustry: edinetIndustry)
         let interestExpense = statementMain?.interestExpense
@@ -224,14 +222,9 @@ struct IndividualAnalyzer {
         calc.dividendPaidCF = statementMain?.dividendPaidCF.map { $0 / millionYen }
         if let allocation = statementMain?.cashAllocation {
             calc.cff = allocation.cff.map { $0 / millionYen }
-            calc.cfDebtChange = allocation.debtChange.map { $0 / millionYen }
-            calc.cfDividendsParent = allocation.dividendsParent.map { $0 / millionYen }
-            calc.cfBuyback = allocation.buyback.map { $0 / millionYen }
-            calc.cfOtherFinancing = allocation.otherFinancing.map { $0 / millionYen }
             calc.cfFxEffect = allocation.fxEffect.map { $0 / millionYen }
             calc.cfCashChange = allocation.cashChange.map { $0 / millionYen }
             calc.cfOtherCashChange = allocation.otherCashChange.map { $0 / millionYen }
-            calc.cashAllocationJevAudit = allocation.jevAudit
         }
         calc.accountsReceivable = statementMain?.accountsReceivable.map { $0 / millionYen }
         calc.inventory = statementMain?.inventory.map { $0 / millionYen }
@@ -253,7 +246,6 @@ struct IndividualAnalyzer {
 
         // FCF
         if let cfo = raw.cfo, let cfi = raw.cfi {
-            calc.cfc = cfo + cfi
         }
 
         // ROE（親会社株主に帰属する当期純利益 ÷ 期末の親会社持分）

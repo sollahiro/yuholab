@@ -74,7 +74,6 @@ struct RawData: Codable {
 
 struct CalculatedData: Codable {
     // 収益性
-    var cfc: Double?
     var roe: Double?
     var cfcvr: Double?
     // 粗利
@@ -142,15 +141,10 @@ struct CalculatedData: Codable {
     var dividendPaidCF: Double?
     // 資金配分（現金増減ブリッジ）。CF の符号（収入が正、支出が負）、百万円。
     var cff: Double?
-    var cfDebtChange: Double?
-    var cfDividendsParent: Double?
-    var cfBuyback: Double?
-    var cfOtherFinancing: Double?
     var cfFxEffect: Double?
     var cfCashChange: Double?
     var cfOtherCashChange: Double?
     /// 資金配分の財務CF行を Jev で区分した非公開監査。CodingKeys に出さない。
-    var cashAllocationJevAudit: SegmentNoteJevAuditPayload? = nil
     // BS運転資本
     var accountsReceivable: Double?
     var inventory: Double?
@@ -163,7 +157,7 @@ struct CalculatedData: Codable {
     var ccc: Double?
 
     enum CodingKeys: String, CodingKey {
-        case cfc = "CFC"; case roe = "ROE"; case cfcvr = "CFCVR"
+        case roe = "ROE"; case cfcvr = "CFCVR"
         case grossProfit = "GrossProfit"; case grossProfitMargin = "GrossProfitMargin"
         case grossProfitMethod = "GrossProfitMethod"; case grossProfitLabel = "GrossProfitLabel"
         case interestBearingDebt = "InterestBearingDebt"; case ibdComponents = "IBDComponents"
@@ -193,9 +187,9 @@ struct CalculatedData: Codable {
         case financialLeverage = "FinancialLeverage"
         case cfTreasuryStock = "CFTreasuryStock"
         case dividendSS = "DividendSS"; case dividendPaidCF = "DividendPaidCF"
-        case cff = "CFF"; case cfDebtChange = "CFDebtChange"
-        case cfDividendsParent = "CFDividendsParent"; case cfBuyback = "CFBuyback"
-        case cfOtherFinancing = "CFOtherFinancing"
+        case cff = "CFF"
+        
+        
         case cfFxEffect = "CFFxEffect"; case cfCashChange = "CFCashChange"
         case cfOtherCashChange = "CFOtherCashChange"
         case accountsReceivable = "AccountsReceivable"
