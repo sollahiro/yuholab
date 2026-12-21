@@ -113,8 +113,9 @@ struct IngestAxesTests {
     func selectsAxes() {
         #expect(parseIngestAxes("segment") == ["segment"])
         #expect(
-            parseIngestAxes("segment, employees")
-                == ["segment", "employees"])
+            parseIngestAxes("segment, interest_bearing_debt")
+                == ["segment", "interest_bearing_debt"])
+        #expect(parseIngestAxes("employees") == nil)
         #expect(parseIngestAxes("capex") == nil)
         #expect(parseIngestAxes("research_and_development") == nil)
     }

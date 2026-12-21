@@ -223,23 +223,6 @@ enum SegmentNotePatternClassifier {
         }
         return names.last
     }
-
-    /// 従業員行のラベルが segment 行と接合できないとき true。
-    static func employeesJoinUnavailable(
-        segmentLabels: Set<String>, employeeLabels: Set<String>
-    ) -> Bool {
-        let segment = normalizedJoinKeys(segmentLabels)
-        let employees = normalizedJoinKeys(employeeLabels)
-        guard !segment.isEmpty, !employees.isEmpty else { return false }
-        if segment.count == 1, employees.count > 1, employees != segment {
-            return true
-        }
-        return false
-    }
-
-    static func normalizedJoinKeys(_ labels: Set<String>) -> Set<String> {
-        Set(labels.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
-    }
 }
 
 extension OpenRouterSegmentNoteDecider: SegmentNotePatternDeciding {

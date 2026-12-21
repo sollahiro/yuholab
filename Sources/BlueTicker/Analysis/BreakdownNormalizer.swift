@@ -583,22 +583,9 @@ enum BreakdownNormalizer {
         return !(c.contains("売上") || c.contains("収益") || c.contains("資産") || c.contains("負債"))
     }
 
-    /// 従業員数のセグメント別内訳（内訳取り込み employees 軸）。`normalizeCountBasis` 参照。
-    /// `memberParents` は presentation の報告セグメント直親（`operatingSegmentMemberParents`）。
-    /// 「うち」の子を `subtotal` に落とすために使う。空なら従来どおり花王型の親落としだけ。
-    /// うち落としとタグ付き合計列の subtotal 化は employees 限定（RD / goodwill / セグメント指標には付けない）。
-    static func normalizeEmployees(
-        facts: [BreakdownFact], total: Double?, axis: String, labelsByTag: [String: String] = [:],
-        memberParents: [String: String] = [:]
-    ) -> BreakdownSnapshot? {
-        normalizeCountBasis(
-            facts: facts, amountTags: Xbrl.employeeTags, total: total, axis: axis,
-            warningPrefix: "employees", labelsByTag: labelsByTag, memberParents: memberParents,
-            applyOfWhichNestedChildDemotion: true, applyTaggedTotalEqualToDenominator: true)
-    }
-
     /// 従業員数・研究開発費など「セグメント dimension 付き fact ＋ 別途取得済みの全社合計値」から
-    /// 内訳スナップショットを組み立てる共通処理（内訳取り込み employees / research_and_development 軸）。
+    /// 内訳スナップショットを組み立てる共通処理（employees / research_and_development 軸は 2026 年に廃止。
+    /// 下の定数と `buildCountBasisSnapshot` は報告セグメント別指標が使う）。
     ///
     /// 当初 `normalizeInternalSubtotalBasis`（銀行・保険の売上/粗利益向け）をそのまま転用したが、
     /// 実データ検証（S100TSIJ・S100VXJA、2026-08-01）で誤りが発覚したため専用実装にした。
@@ -632,26 +619,6 @@ enum BreakdownNormalizer {
     private static let countBasisReportableSegmentsMemberName = "ReportableSegmentsMember"
     /// 人数は整数。タグ付き「合計」列と分母の一致判定に 5% は使わない。
     private static let countBasisPeopleEqualityEpsilon = 0.5
-
-    private static func normalizeCountBasis(
-        facts: [BreakdownFact], amountTags: [String], total: Double?, axis: String, warningPrefix: String,
-        labelsByTag: [String: String] = [:], memberParents: [String: String] = [:],
-        applyOfWhichNestedChildDemotion: Bool = false,
-        applyTaggedTotalEqualToDenominator: Bool = false
-    ) -> BreakdownSnapshot? {
-        guard let amountTag = amountTags.first(where: { tag in
-            facts.contains(where: { $0.tag == tag })
-        }) else { return nil }
-
-        let perMember = resolvePerMember(facts: facts, tag: amountTag)
-        guard !perMember.isEmpty else { return nil }
-
-        return buildCountBasisSnapshot(
-            perMember: perMember, amountTag: amountTag, total: total, axis: axis,
-            warningPrefix: warningPrefix, labelsByTag: labelsByTag, memberParents: memberParents,
-            applyOfWhichNestedChildDemotion: applyOfWhichNestedChildDemotion,
-            applyTaggedTotalEqualToDenominator: applyTaggedTotalEqualToDenominator)
-    }
 
     /// 「報告セグメントごとの情報」に載る数値指標を、指標ごとの breakdown 軸へ正規化する。
     ///
