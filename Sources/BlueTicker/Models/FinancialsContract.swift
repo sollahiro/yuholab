@@ -123,7 +123,7 @@ public func isFieldPatchableFinancialsAssemblyFingerprint(
 // | cet1_ratio, domestic_capital_ratio | 銀行だけ（RORA と同じ判定）。MD&A の自己資本比率の表（RORA の分母と同じ表。RWA が検算に通った表だけ）。国際統一基準の表の連結普通株式等 Tier1 比率は `cet1_ratio`（資本の額 ÷ RWA で検算）、国内基準の表の連結自己資本比率（連結なしは単体）は `domestic_capital_ratio`。銀行ごとにどちらか一方だけ値、もう一方は null。タグは無い（主要な経営指標等に規制比率のタグは使われていない）。`--fields cet1_ratio,domestic_capital_ratio` で項目だけ取り込める（2026-12-15） | BankRiskWeightedAssets.capital | done |
 // | esr | 保険会社の連結規制ESR（％）。有報からは取らず、開示資料からの手入力（company_solvency_ratios）を読み出し時に fy_end で重ねる。保険10社以外と値のない年は null | StoredSolvencyRatios / withSolvencyRatios | done |
 // | dividend_ss | statement SS 行（US-GAAP も HTML SS 合計列。減少額は負 → キャッシュアウト正） | StatementFinancialsResolver（#5c） | done |
-// | employees | breakdown `employees` 分母 | BreakdownFinancialsResolver.financialsCanonicalEmployees | done |
+// | employees | 有報の従業員数（連結。連結の当期が空のときは提出会社の非連結の当期値）。breakdown は経由しない（`employees` 軸は 2026-12 に廃止） | BreakdownFinancialsResolver.financialsCanonicalEmployees → EmployeesExtractor | done |
 // | rd | breakdown `research_and_development` 分母 | BreakdownFinancialsResolver.financialsCanonicalRd | done |
 // | interest_bearing_debt | breakdown `interest_bearing_debt` 軸の合計（decider 無し。銀行は bank components 行）。軸が needs_review / not_found / 解決不能なら既存 IBDExtractor.extractCanonical 値をそのまま使い、内部 method `legacy_ibd_extractor_fallback` と warnings に理由を残す（公開フィールドは増やさない。null へ退行させない）。無借金の 0 は旧 Extractor の zero_debt のまま | BreakdownFinancialsResolver.financialsCanonicalInterestBearingDebt | done |
 // | interest_expense | statement PL 行（US-GAAP は △ を絶対値）。無ければ IFRS notes の支払利息タグ / TextBlock（PL の FinanceCostsIFRS は使わない） | StatementFinancialsResolver / StatementNotesResolver.financialsCanonicalInterestExpense | done |
