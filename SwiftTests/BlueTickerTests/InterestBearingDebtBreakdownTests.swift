@@ -505,23 +505,49 @@ private struct StubIBDDecider: InterestBearingDebtDeciding {
         #expect(payload.denominator == 300)
     }
 
-    @Test func ratedPayableScheduleRowIsDebtByCode() {
+    @Test func scheduleOnlyPayableRowIsDebtByCodeWithoutRate() {
         typealias B = InterestBearingDebtBreakdown
-        #expect(
-            B.scheduleRowPreset("長期未払金", stackHeading: nil, averageInterestRatePercent: 1.3)
-                == .interestBearingDebt)
-        #expect(
-            B.scheduleRowPreset("建設協力金（１年超）", stackHeading: nil, averageInterestRatePercent: 2.3)
-                == .interestBearingDebt)
-        // 利率が無い・0 の行はコードで決めない
-        #expect(B.scheduleRowPreset("長期未払金", stackHeading: nil, averageInterestRatePercent: nil) == nil)
-        #expect(B.scheduleRowPreset("長期未払金", stackHeading: nil, averageInterestRatePercent: 0) == nil)
-        // 対象の語でない行は利率があっても決めない
-        #expect(B.scheduleRowPreset("売現先勘定", stackHeading: nil, averageInterestRatePercent: 0.5) == nil)
-        // 預り保証金の明示除外は利率より先
-        #expect(
-            B.scheduleRowPreset("預り保証金", stackHeading: nil, averageInterestRatePercent: 1.0)
-                == .notInterestBearing)
+        #expect(B.scheduleRowPreset("長期未払金", stackHeading: nil) == .interestBearingDebt)
+        #expect(B.scheduleRowPreset("建設協力金（１年超）", stackHeading: nil) == .interestBearingDebt)
+        // 明細表以外（会社拡張の BS 科目）のラベル規則は変えない
+        #expect(B.scheduleRowPreset("長期未払金") == nil)
+        // 対象の語でない行は決めない・預り保証金の明示除外が先
+        #expect(B.scheduleRowPreset("売現先勘定", stackHeading: nil) == nil)
+        #expect(B.scheduleRowPreset("預り保証金", stackHeading: nil) == .notInterestBearing)
+    }
+
+    @Test func separateBalanceSheetLoanLineIsNotNestedUnderPlainLoans() {
+        let result = InterestBearingDebtBreakdown.reconcileScheduleDebt(
+            schedule: [
+                schedule("短期借入金", closing: 54_000_000_000),
+                schedule("１年以内に返済予定の長期借入金", closing: 21_000_000_000),
+                schedule("１年以内に返済予定のノンリコース借入金", closing: 8_000_000_000),
+                schedule("ノンリコース借入金", closing: 56_000_000_000),
+                schedule("長期借入金（１年以内に返済予定のものを除く。）", closing: 144_000_000_000),
+            ],
+            balanceSheet: [
+                bs("短期借入金", tag: "ShortTermLoansPayable", closing: 75_000_000_000),
+                bs("１年内返済予定のノンリコース借入金", tag: "CurrentPortionOfNonrecourseLoansCL", closing: 8_000_000_000),
+                bs("長期借入金", tag: "LongTermLoansPayable", closing: 144_000_000_000),
+                bs("ノンリコース借入金", tag: "NonrecourseLoansNCL", closing: 56_000_000_000),
+            ])
+        #expect(result.included.reduce(0) { $0 + ($1.closing ?? 0) } == 283_000_000_000)
+    }
+
+    @Test func currentPortionLineIsCountedWhenScheduleHasNoSuchRow() {
+        // 明細表が1年内返済分も「長期借入金」と書き、流動の行は短期借入金だけ（S100YF7X 型）
+        let result = InterestBearingDebtBreakdown.reconcileScheduleDebt(
+            schedule: [
+                schedule("短期借入金", closing: 4_600_000_000),
+                schedule("長期借入金", closing: 1_300_000_000),
+                schedule("長期借入金(１年以内に返済予定のものを除く。)", closing: 1_050_000_000),
+            ],
+            balanceSheet: [
+                bs("短期借入金", tag: "ShortTermLoansPayable", closing: 4_600_000_000),
+                bs("１年内返済予定の長期借入金", tag: "CurrentPortionOfLongTermLoansPayable", closing: 1_300_000_000),
+                bs("長期借入金", tag: "LongTermLoansPayable", closing: 1_050_000_000),
+            ])
+        #expect(result.included.reduce(0) { $0 + ($1.closing ?? 0) } == 6_950_000_000)
     }
 
     @Test func explicitZeroBalanceSheetIsConfirmedZeroDebt() async throws {

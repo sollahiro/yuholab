@@ -418,9 +418,7 @@ enum InterestBearingDebtBreakdown {
             let securities = isSecuritiesBusinessBorrowingLabel(labelRaw)
             let preset: IBDRowClass? = securities
                 ? .notInterestBearing
-                : scheduleRowPreset(
-                    labelRaw, stackHeading: row.stackHeading,
-                    averageInterestRatePercent: row.averageInterestRatePercent)
+                : scheduleRowPreset(labelRaw, stackHeading: row.stackHeading)
             return IBDCandidate(
                 labelRaw: labelRaw, label: row.label, tag: nil,
                 opening: row.prior, closing: row.current,
@@ -470,18 +468,11 @@ enum InterestBearingDebtBreakdown {
     /// 縦積みセルの内訳行（`stackHeading` あり）は、ラベルだけで決まらなければ見出しで決める。
     /// 会社が「その他有利子負債」見出しの下に平均利率つきで載せた内訳（ニッスイ「関係会社預り金」、
     /// 王子・東京ガスの CP）は有利子負債。受入保証金・預り保証金の明示除外はラベル側が先に勝つ。
-    static func scheduleRowPreset(
-        _ label: String, stackHeading: String?, averageInterestRatePercent: Double? = nil
-    ) -> IBDRowClass? {
+    static func scheduleRowPreset(_ label: String, stackHeading: String?) -> IBDRowClass? {
         if let preset = scheduleRowPreset(label) { return preset }
-        // 割賦・設備・鉄道施設の未払金や建設協力金は、会社が明細表に平均利率を載せていれば
-        // 利息を払う負債。利率が無い（「－」・0）行は従来どおり見出しか Jev で決める。
-        // 利率だけでは決めない（証券業の現先・貸株の受入金など営業上の負債も利率を持つ）。
-        if let rate = averageInterestRatePercent, rate > 0,
-            ratedScheduleDebtWords.contains(where: { label.contains($0) })
-        {
-            return .interestBearingDebt
-        }
+        // 借入金等明細表は金利の負担を伴う負債を載せる表（財務諸表等規則の様式の記載上の注意）。
+        // 割賦・設備・鉄道施設の未払金や建設協力金は、平均利率の記載が無くても債務。
+        if scheduleOnlyDebtWords.contains(where: { label.contains($0) }) { return .interestBearingDebt }
         guard let stackHeading, stackHeading.contains("有利子負債") else { return nil }
         return .interestBearingDebt
     }
@@ -531,8 +522,8 @@ enum InterestBearingDebtBreakdown {
         "有利子負債", "長期債務", "短期債務",
     ]
 
-    /// 平均利率が開示されていれば債務と確定する語（`scheduleDebtWords` に当たらないもの）。
-    private static let ratedScheduleDebtWords = ["未払金", "建設協力金", "支払委託", "債権流動化"]
+    /// 明細表に載っていれば債務と確定する語（BS の科目には使わない。`scheduleDebtWords` に当たらないもの）。
+    private static let scheduleOnlyDebtWords = ["未払金", "建設協力金", "支払委託", "債権流動化"]
 
     /// 証券業の営業上の借入（信用取引・有価証券担保・現先）のラベルか。
     static func isSecuritiesBusinessBorrowingLabel(_ label: String) -> Bool {
@@ -1067,6 +1058,36 @@ enum InterestBearingDebtBreakdown {
         case loansCurrent, loansNonCurrent, commercialPaper
     }
 
+    /// BS の一般の借入金科目（`balanceSheetGroup`）に当たらない借入科目と、金額が一致する明細行。
+    /// 候補が複数あるときは、別建てを示す語がラベルに共通する行がただ1つのときだけ採る。
+    static func separateLoanRows(
+        schedule: [IBDCandidate], balanceSheet: [IBDCandidate]
+    ) -> [IBDCandidate] {
+        func isLoanLabel(_ label: String) -> Bool {
+            (label.contains("借入") || label.contains("借用") || label.contains("ローン"))
+                && !label.contains("社債") && !label.contains("リース")
+        }
+        let markers = ["ノンリコース", "関係会社", "子会社", "劣後", "建設", "流動化"]
+        var matched: [IBDCandidate] = []
+        for bsRow in balanceSheet where balanceSheetGroup(bsRow) == nil && (bsRow.closing ?? 0) != 0 {
+            let bsLabel = cleanedLabel(bsRow.labelRaw)
+            let tag = bsRow.tag ?? ""
+            guard isLoanLabel(bsLabel), !tag.contains("InterestBearing"), !tag.contains("Bonds") else { continue }
+            var rows = schedule.filter {
+                !matched.contains($0) && isLoanLabel(cleanedLabel($0.labelRaw))
+                    && sameAmount($0.closing, bsRow.closing, rows: 2)
+            }
+            if rows.count > 1 {
+                rows = rows.filter { row in
+                    let label = cleanedLabel(row.labelRaw)
+                    return markers.contains { bsLabel.contains($0) && label.contains($0) }
+                }
+            }
+            if rows.count == 1 { matched.append(rows[0]) }
+        }
+        return matched
+    }
+
     /// 同じ科目とみなす金額差。表示単位（百万円）の端数を行ごとに 0.5 まで許す。
     static func sameAmount(_ a: Double?, _ b: Double?, rows: Int) -> Bool {
         guard let a, let b else { return false }
@@ -1151,11 +1172,18 @@ enum InterestBearingDebtBreakdown {
         var parentUnresolved = false
         let bsLoans = balanceSheet.filter { balanceSheetGroup($0) != nil }
         guard !bsLoans.isEmpty else { return (included, excluded, false, sentences) }
+        // BS に別建ての借入科目（ノンリコース・関係会社・劣後・建設借入金等）と同額の明細行は、
+        // その科目そのもの。一般の借入金科目の内訳にせず、明細行のまま合計に入れる。
+        let separate = separateLoanRows(schedule: schedule, balanceSheet: balanceSheet)
+        let loanSchedule = schedule.filter { !separate.contains($0) }
+        if !separate.isEmpty {
+            sentences.append("separate_balance_sheet_loans \(separate.map(\.labelRaw).joined(separator: "+"))")
+        }
         func bs(_ group: LineGroup, short: Bool) -> [IBDCandidate] {
             bsLoans.filter { balanceSheetGroup($0)?.group == group && balanceSheetGroup($0)?.shortTermKind == short }
         }
         func closingSum(_ rows: [IBDCandidate]) -> Double { rows.reduce(0) { $0 + ($1.closing ?? 0) } }
-        let schedShortLoans = schedule.filter {
+        let schedShortLoans = loanSchedule.filter {
             scheduleGroup($0)?.group == .loansCurrent && scheduleGroup($0)?.shortTermKind == true
         }
         // 流動の借入金を1科目にまとめた BS 行（IFRS「借入金」BorrowingsCLIFRS。短期・1年内・CP を含み得る）
@@ -1164,7 +1192,7 @@ enum InterestBearingDebtBreakdown {
         var children: [(parent: IBDCandidate, row: IBDCandidate)] = []
         var spanning: [IBDCandidate] = []
         var pendingCP: [IBDCandidate] = []
-        for row in schedule {
+        for row in loanSchedule {
             let group = scheduleGroup(row)
             let label = cleanedLabel(row.labelRaw)
             let spansMaturities = label.contains("借入金")
@@ -1225,7 +1253,7 @@ enum InterestBearingDebtBreakdown {
         // その差が BS の流動の合算科目（社債及び借入金 等。区分外）と一致するときは、その合算科目も
         // 親とする（区分を跨ぐ内訳。S100Y2PC: 15,208 + 5,837 = 21,045）。
         var coParents: [(rows: [IBDCandidate], parents: [IBDCandidate])] = []
-        let scheduleHasCurrentPortion = schedule.contains {
+        let scheduleHasCurrentPortion = loanSchedule.contains {
             scheduleGroup($0)?.group == .loansCurrent && scheduleGroup($0)?.shortTermKind == false
         }
         if !scheduleHasCurrentPortion {
@@ -1255,13 +1283,17 @@ enum InterestBearingDebtBreakdown {
             if children.contains(where: { $0.parent == bsRow }) || spanningParents.contains(bsRow)
                 || coParents.contains(where: { $0.parents.contains(bsRow) }) { return true }
             if bsGroup.shortTermKind { return true }
-            return !schedule.contains { scheduleGroup($0)?.group == bsGroup.group }
+            // 流動でも短期借入金と1年内返済分は別の科目。明細表に同じ種類の行が無ければ数える
+            return !loanSchedule.contains {
+                scheduleGroup($0)?.group == bsGroup.group
+                    && scheduleGroup($0)?.shortTermKind == bsGroup.shortTermKind
+            }
         }
         // 足し戻す BS 行（内訳なし）と同額の、どの科目にも入らない明細行（J-GAAP 明細表の
         // 「その他有利子負債」に CP を載せる会社。S100YJ8J / S100YJRS / S100YL2M）は同じ負債の内訳。
         for bsRow in countedBS where !children.contains(where: { $0.parent == bsRow }) && !spanningParents.contains(bsRow) {
             guard (bsRow.closing ?? 0) != 0 else { continue }
-            let matches = schedule.filter { row in
+            let matches = loanSchedule.filter { row in
                 scheduleGroup(row) == nil && !spanning.contains(row)
                     && !children.contains(where: { $0.row == row })
                     && !cleanedLabel(row.labelRaw).contains("社債")
