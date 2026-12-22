@@ -66,10 +66,13 @@ struct IBDInputs: Sendable {
     var balanceSheet: [IBDCandidate]
     var schedule: [IBDCandidate]
     var leaseNote: IBDLeaseNote?
+    /// 借入金等明細表が開示している合計（当期末・円）。合計行の無い表は nil。
+    var scheduleStatedTotal: Double?
 
     init(
         consolidated: Bool, isBank: Bool = false, bankComponents: [IBDCandidate] = [],
-        balanceSheet: [IBDCandidate], schedule: [IBDCandidate], leaseNote: IBDLeaseNote?
+        balanceSheet: [IBDCandidate], schedule: [IBDCandidate], leaseNote: IBDLeaseNote?,
+        scheduleStatedTotal: Double? = nil
     ) {
         self.consolidated = consolidated
         self.isBank = isBank
@@ -77,6 +80,7 @@ struct IBDInputs: Sendable {
         self.balanceSheet = balanceSheet
         self.schedule = schedule
         self.leaseNote = leaseNote
+        self.scheduleStatedTotal = scheduleStatedTotal
     }
 }
 
@@ -169,7 +173,8 @@ enum InterestBearingDebtBreakdown {
             leaseNote: isBank
                 ? leaseNote(from: notesLeaseCandidates(
                     xbrlDir: xbrlDir, accountingStandard: accountingStandard))
-                : leaseNoteCandidates(xbrlDir: xbrlDir))
+                : leaseNoteCandidates(xbrlDir: xbrlDir),
+            scheduleStatedTotal: isBank ? nil : scheduleStatedTotal(xbrlDir: xbrlDir))
     }
 
     /// 銀行の BS コンポーネント。`Xbrl.bankIBDComponents` を `resolveItem` で先勝ちし、
@@ -431,6 +436,14 @@ enum InterestBearingDebtBreakdown {
                 otherInterestBearing: preset == .interestBearingDebt
                     && isOtherInterestBearingScheduleLabel(labelRaw))
         }
+    }
+
+    /// 明細表が開示している当期末の合計。全行が合計行のある表から来たときだけ返す。
+    private static func scheduleStatedTotal(xbrlDir: URL) -> Double? {
+        guard let extracted = BorrowingsSchedule.extractRows(xbrlDir: xbrlDir),
+              !extracted.rows.isEmpty, extracted.rows.allSatisfy(\.hasStatedTotal)
+        else { return nil }
+        return extracted.totalCurrent
     }
 
     /// IFRS リース注記の行。TextBlock が無い書類では nil。区分行が無く合計だけあるときは
@@ -844,6 +857,16 @@ enum InterestBearingDebtBreakdown {
                 "schedule_bonds_from_balance_sheet " + bsBondRows.map { "\($0.labelRaw)=\($0.closing.map(yen) ?? "null")" }.joined(separator: ", "))
         }
         let schedDebt = schedDebtRows + bsBondRows
+        // 明細表の全行が分類でき、行の和が明細表自身の合計と一致する。貸借対照表側に照合先が
+        // 足りない書類は、この合計を検算にする。
+        let scheduleStatedTotal: Double? = inputs.scheduleStatedTotal.flatMap { stated in
+            guard stated > 0, !bsUnresolved, !schedClassified.classes.contains(nil) else { return nil }
+            let sum = inputs.schedule.reduce(0.0) { $0 + ($1.closing ?? 0) }
+            return abs(sum - stated) <= statedTotalTolerance(stated, rows: inputs.schedule.count)
+                ? stated : nil
+        }
+        // BS の債務・リース科目が無いか、すべて 0（分母を作れない）。
+        let bsHasNoDebtAmount = (bsDebt + bsLease).allSatisfy { ($0.closing ?? 0) == 0 }
         // BS のリース科目（コード分類）があれば、明細表・注記のリースより BS を合計に入れる。
         // 満期区分ごとに見て、BS に無い区分の明細表リース行（例: 流動分が BS「その他」に含まれる）は残す。
         let bsLeaseCode = bsLease.filter { $0.presetClass != nil }
@@ -863,7 +886,9 @@ enum InterestBearingDebtBreakdown {
             let schedTotal = (schedDebt + picked).reduce(0) { $0 + ($1.closing ?? 0) }
             if let selectionDenominator {
                 let ratio = schedTotal / selectionDenominator
-                if coverageBand.contains(ratio) {
+                if coverageBand.contains(ratio)
+                    || (scheduleStatedTotal != nil && bsHasNoDebtAmount)
+                {
                     primary = ibdRowSourceBorrowingsSchedule
                     leaseRows = picked
                 } else if !bsUnresolved, !bsDebt.isEmpty {
@@ -881,7 +906,9 @@ enum InterestBearingDebtBreakdown {
             } else {
                 primary = ibdRowSourceBorrowingsSchedule
                 leaseRows = picked
-                if !(bsZeroDebtConfirmed && schedTotal == 0) {
+                if !(bsZeroDebtConfirmed && schedTotal == 0)
+                    && !(scheduleStatedTotal != nil && bsHasNoDebtAmount)
+                {
                     needsReview = true
                     warnings.append(breakdownWarningIBDCoverageUnavailable)
                 }
@@ -991,7 +1018,30 @@ enum InterestBearingDebtBreakdown {
         // 7. 合計と coverage は in_total 行だけ（Jev の判断で帯判定は覆らない）。
         let includedRows = ledger.entries.filter(\.inTotal).map(\.row)
         let total = includedRows.reduce(0) { $0 + ($1.closing ?? 0) }
-        if let denominator {
+        // 明細表の合計による検算: 合計に入れた行が「明細表の合計 − 非有利子の行 ＋ BS の社債行」と
+        // 一致し、BS に債務額が無いか BS の方が小さい（照合先の科目が足りない）ときは帯判定に代える。
+        let verifiedByScheduleTotal: Bool = {
+            // 明細表がリースだけのときは主データ源が BS（0 円）になるが、行は明細表から来る。
+            guard let stated = scheduleStatedTotal,
+                  primary == ibdRowSourceBorrowingsSchedule || (schedDebt.isEmpty && bsHasNoDebtAmount)
+            else { return false }
+            if let denominator {
+                guard total > denominator * coverageBand.upperBound else { return false }
+            } else {
+                guard bsHasNoDebtAmount else { return false }
+            }
+            let nonDebt = rows(inputs.schedule, schedClassified.classes, .notInterestBearing)
+                .reduce(0.0) { $0 + ($1.closing ?? 0) }
+            let bonds = bsBondRows.reduce(0.0) { $0 + ($1.closing ?? 0) }
+            return abs((total - bonds) - (stated - nonDebt))
+                <= statedTotalTolerance(stated, rows: inputs.schedule.count)
+        }()
+        // 検算できた書類の公開分母は行の合計（BS の小さい値は分母にしない）。
+        let publishedDenominator = verifiedByScheduleTotal ? nil : denominator
+        if verifiedByScheduleTotal {
+            sentences.append(
+                "verified_by_schedule_total stated=\(yen(scheduleStatedTotal ?? 0)) balance_sheet=\(denominator.map(yen) ?? "null")")
+        } else if let denominator {
             if !coverageBand.contains(total / denominator) {
                 needsReview = true
                 warnings.append(breakdownWarningIBDCoverageOutOfBand)
@@ -1059,9 +1109,11 @@ enum InterestBearingDebtBreakdown {
                 opening: openingTotal, closing: total))
         let payload = BreakdownSnapshotPayload(
             axis: breakdownAxisInterestBearingDebt,
-            denominator: denominator ?? total,
-            denominatorTag: denominator == nil
-                ? "interest_bearing_debt.rows_total" : "balance_sheet.interest_bearing_debt",
+            denominator: publishedDenominator ?? total,
+            denominatorTag: verifiedByScheduleTotal
+                ? "borrowings_schedule.total"
+                : denominator == nil
+                    ? "interest_bearing_debt.rows_total" : "balance_sheet.interest_bearing_debt",
             rows: payloadRows, sourceKind: breakdownSourceXbrlFacts,
             needsReview: needsReview, warnings: warnings)
         let audit = SegmentNoteJevAuditPayload(
@@ -1616,6 +1668,11 @@ enum InterestBearingDebtBreakdown {
             sentences: ["bank_components", "rows_total=\(String(format: "%.0f", total))"],
             calls: [], decisionSource: "interest_bearing_debt_bank_components")
         return .resolved(payload: payload, audit: audit)
+    }
+
+    /// 表示単位の端数の許容（行あたり 0.5 百万円）と合計の 0.5% の大きい方。
+    private static func statedTotalTolerance(_ stated: Double, rows: Int) -> Double {
+        max(stated * 0.005, Double(rows) * 500_000)
     }
 
     private static func coverageText(_ ratio: Double) -> String {

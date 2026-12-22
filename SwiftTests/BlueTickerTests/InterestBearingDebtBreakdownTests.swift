@@ -54,6 +54,77 @@ private struct StubIBDDecider: InterestBearingDebtDeciding {
         #expect(InterestBearingDebtBreakdown.maturityClass(fromTag: "InterestBearingDebt") == nil)
     }
 
+    @Test func scheduleTotalVerifiesWhenBalanceSheetHasNoDebtAmount() async throws {
+        // BS は短期借入金 0 だけで、リースは「その他」に含まれる（明細表にだけ残高がある）。
+        let inputs = IBDInputs(
+            consolidated: true,
+            balanceSheet: [bs("短期借入金", tag: "ShortTermLoansPayable", closing: 0)],
+            schedule: [
+                schedule("長期借入金（１年以内に返済予定のものを除く。）", closing: 148_000_000),
+                schedule("１年以内に返済予定の長期借入金", closing: 58_000_000),
+            ],
+            leaseNote: nil, scheduleStatedTotal: 206_000_000)
+        let payload = try resolved(
+            await InterestBearingDebtBreakdown.resolve(inputs: inputs, decider: nil))
+        #expect(payload.needsReview == false)
+        #expect(payload.warnings.isEmpty)
+        #expect(payload.denominatorTag == "borrowings_schedule.total")
+        #expect(payload.rows.last?.closing == 206_000_000)
+    }
+
+    @Test func scheduleTotalVerifiesLeaseOnlySchedule() async throws {
+        let inputs = IBDInputs(
+            consolidated: true,
+            balanceSheet: [bs("長期借入金", tag: "LongTermLoansPayable", closing: 0)],
+            schedule: [
+                candidate(
+                    "リース債務", closing: 750_000_000, source: ibdRowSourceBorrowingsSchedule,
+                    preset: .leaseLiability),
+            ],
+            leaseNote: nil, scheduleStatedTotal: 750_000_000)
+        let payload = try resolved(
+            await InterestBearingDebtBreakdown.resolve(inputs: inputs, decider: nil))
+        #expect(payload.needsReview == false)
+        #expect(payload.denominatorTag == "borrowings_schedule.total")
+    }
+
+    @Test func scheduleTotalVerifiesWhenBalanceSheetLacksLines() async throws {
+        // BS はリース債務だけで、借入金の科目が無い。
+        let inputs = IBDInputs(
+            consolidated: true,
+            balanceSheet: [
+                candidate(
+                    "リース債務", tag: "LeaseObligationsNCL", closing: 900_000_000,
+                    source: ibdRowSourceBalanceSheet, preset: .leaseLiability),
+            ],
+            schedule: [
+                candidate(
+                    "リース債務", closing: 900_000_000, source: ibdRowSourceBorrowingsSchedule,
+                    preset: .leaseLiability),
+                schedule("短期借入金", closing: 3_000_000_000),
+            ],
+            leaseNote: nil, scheduleStatedTotal: 3_900_000_000)
+        let payload = try resolved(
+            await InterestBearingDebtBreakdown.resolve(inputs: inputs, decider: nil))
+        #expect(payload.needsReview == false)
+        #expect(payload.denominator == 3_900_000_000)
+        #expect(payload.denominatorTag == "borrowings_schedule.total")
+    }
+
+    @Test func scheduleWithoutMatchingStatedTotalStaysUnderReview() async throws {
+        // 合計行が無い表、行の和が合計と合わない表は検算に使わない。
+        for stated in [nil, 500_000_000.0] as [Double?] {
+            let inputs = IBDInputs(
+                consolidated: true,
+                balanceSheet: [bs("短期借入金", tag: "ShortTermLoansPayable", closing: 0)],
+                schedule: [schedule("長期借入金", closing: 206_000_000)],
+                leaseNote: nil, scheduleStatedTotal: stated)
+            let payload = try resolved(
+                await InterestBearingDebtBreakdown.resolve(inputs: inputs, decider: nil))
+            #expect(payload.needsReview == true)
+        }
+    }
+
     @Test func scheduleRowPreset() {
         #expect(InterestBearingDebtBreakdown.scheduleRowPreset("短期借入金") == .interestBearingDebt)
         // 非有利子の典型はコードで確定せず Jev に回す
