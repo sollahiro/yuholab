@@ -1408,7 +1408,7 @@ enum BreakdownExtractor {
                 dropOfWhichRegionColumns: true
             ).map { table in
                 var copy = table
-                copy.markdown = narrowingToRegionMarketSection(table.markdown)
+                copy.markdown = trimAfterRegionSection(narrowingToRegionMarketSection(table.markdown))
                 return copy
             }.filter(tableHasGeographyRegionLabels)
             // 報告セグメントが地域区分で、収益分解の地域の行がセグメントより細かくないときは、セグメントがそのまま
@@ -1659,6 +1659,25 @@ enum BreakdownExtractor {
             column < row.count ? [row[0], row[column]] : [row[0]]
         }
         return gridToMarkdown(narrowed)
+    }
+
+    /// 収益分解の表で、行ラベル「地域別」の節（日本・海外…）のあとに続く別の節（「財又はサービスの移転時期」の一時点・
+    /// 一定の期間、顧客との契約から生じる収益の合計など）を落とす。地域の行に時期の行が混ざり、地域の和が合わなくなるため
+    /// （7438 S100YEX8: 日本・海外の後に一時点・一定の期間）。「地域別」の行が無い表、節の後に区切りが無い表はそのまま返す。
+    static func trimAfterRegionSection(_ markdown: String) -> String {
+        let grid = markdownToGrid(markdown)
+        func label(_ row: [String]) -> String {
+            (row.first ?? "").filter { !$0.isWhitespace }
+        }
+        guard let section = grid.indices.first(where: { label(grid[$0]) == "地域別" }),
+            let stop = grid.indices.first(where: { index in
+                guard index > section else { return false }
+                let name = label(grid[index])
+                return ["財又は", "財または", "収益認識の時期", "顧客との契約から生じる収益", "その他の収益", "外部顧客への売上"]
+                    .contains { name.hasPrefix($0) }
+            })
+        else { return markdown }
+        return gridToMarkdown(Array(grid[..<stop]))
     }
 
     /// セグメント注記の表の、売上の節の後に続く「セグメント利益」「セグメント資産」「その他の項目（減価償却費…）」の
