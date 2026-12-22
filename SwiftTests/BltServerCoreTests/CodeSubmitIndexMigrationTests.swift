@@ -17,7 +17,7 @@ private func withMigratedApp(
 ) async throws {
     let app = try await Application.make(.testing)
     do {
-        app.databases.use(.sqlite(.memory), as: .sqlite)
+        app.databases.use(.sqlite(.testMemory), as: .sqlite)
         app.migrations.add(CreateCompanyStatements())
         app.migrations.add(CreateCompanyFilingSections())
         app.migrations.add(CreateCompanyStatementNotes())

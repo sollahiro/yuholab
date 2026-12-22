@@ -16,7 +16,7 @@ import Vapor
 private func withMigratedApp(_ body: (Application) async throws -> Void) async throws {
     let app = try await Application.make(.testing)
     do {
-        app.databases.use(.sqlite(.memory), as: .sqlite)
+        app.databases.use(.sqlite(.testMemory), as: .sqlite)
         app.migrations.add(CreateEdinetDocument())
         app.migrations.add(AddParentDocIDToEdinetDocuments())
         app.migrations.add(AddFeedQueryIndexesToEdinetDocuments())

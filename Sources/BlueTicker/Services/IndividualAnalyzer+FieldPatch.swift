@@ -39,11 +39,13 @@ extension IndividualAnalyzer {
             guard let docID = years[index].docId, documentsByDocID[docID] != nil else {
                 return .fullRebuild(reason: "stored_year_without_doc")
             }
-            guard let xbrlDir = await resolveAnnualXbrlDirectory(
+            guard let annual = await resolveAnnualXbrlDirectory(
                 originalDocID: docID,
                 correctionDocIDs: correctionIDsByOriginal[docID] ?? [],
                 download: { await edinetClient.downloadDocument($0) }
             ) else { return .fullRebuild(reason: "xbrl_unavailable") }
+            defer { annual.removeTemporaryCopy() }
+            let xbrlDir = annual.url
             var document = FinancialsPatchDocument(xbrlDir: xbrlDir, edinetIndustry: edinetIndustry)
             for field in ordered {
                 field.assign(field.read(from: &document), to: &years[index])

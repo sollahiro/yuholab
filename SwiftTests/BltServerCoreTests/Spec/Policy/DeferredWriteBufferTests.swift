@@ -27,7 +27,7 @@ private final class TestClock: @unchecked Sendable {
 private func withApp(_ body: (Application) async throws -> Void) async throws {
     let app = try await Application.make(.testing)
     do {
-        app.databases.use(.sqlite(.memory), as: .sqlite)
+        app.databases.use(.sqlite(.testMemory), as: .sqlite)
         try await body(app)
     } catch {
         try? await app.asyncShutdown()

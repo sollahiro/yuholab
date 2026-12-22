@@ -24,7 +24,7 @@ private func tableExists(_ name: String, on sql: SQLDatabase) async throws -> Bo
     @Test func dropRemovesCreatedTableAndIsIdempotent() async throws {
         let app = try await Application.make(.testing)
         do {
-            app.databases.use(.sqlite(.memory), as: .sqlite)
+            app.databases.use(.sqlite(.testMemory), as: .sqlite)
             app.migrations.add(CreateCompanySegmentTransitions())
             try await app.autoMigrate()
             let sql = try #require(app.db as? SQLDatabase)
@@ -45,7 +45,7 @@ private func tableExists(_ name: String, on sql: SQLDatabase) async throws -> Bo
     @Test func registeredMigrationsLeaveNoSegmentTransitionsTable() async throws {
         let app = try await Application.make(.testing)
         do {
-            app.databases.use(.sqlite(.memory), as: .sqlite)
+            app.databases.use(.sqlite(.testMemory), as: .sqlite)
             registerBltMigrations(app.migrations)
             try await app.autoMigrate()
             let sql = try #require(app.db as? SQLDatabase)

@@ -14,7 +14,7 @@ import Vapor
 private func withSolvencyApp(_ body: (Application) async throws -> Void) async throws {
     let app = try await Application.make(.testing)
     do {
-        app.databases.use(.sqlite(.memory), as: .sqlite)
+        app.databases.use(.sqlite(.testMemory), as: .sqlite)
         app.migrations.add(CreateCompanySolvencyRatios())
         try await app.autoMigrate()
         try await body(app)
@@ -90,7 +90,7 @@ private func withSolvencyApp(_ body: (Application) async throws -> Void) async t
 
     @Test func missingTableReadsAsEmpty() async throws {
         let app = try await Application.make(.testing)
-        app.databases.use(.sqlite(.memory), as: .sqlite)
+        app.databases.use(.sqlite(.testMemory), as: .sqlite)
         #expect(await loadSolvencyRatios(code: "8766", db: app.db).isEmpty)
         try await app.asyncShutdown()
     }

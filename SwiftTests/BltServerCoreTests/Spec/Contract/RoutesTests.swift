@@ -36,7 +36,7 @@ private func withApp(
     let app = try await Application.make(.testing)
     do {
         if databases {
-            app.databases.use(.sqlite(.memory), as: .sqlite)
+            app.databases.use(.sqlite(.testMemory), as: .sqlite)
             app.migrations.add(CreateEdinetDocument())
             app.migrations.add(AddParentDocIDToEdinetDocuments())
             app.migrations.add(CreateCompanyFinancials())

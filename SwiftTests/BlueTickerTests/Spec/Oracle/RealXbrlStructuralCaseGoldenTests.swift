@@ -36,11 +36,13 @@ import Foundation
         for docID in [original, amendment] {
             guard StatementNotesOracleSupport.smokeCacheAvailable(docID) else { return }
         }
-        let merged = try #require(
+        let annual = try #require(
             await resolveAnnualXbrlDirectory(
                 originalDocID: original,
                 correctionDocIDs: [amendment],
                 download: { StatementNotesOracleSupport.smokeXbrlDir($0) }))
+        defer { annual.removeTemporaryCopy() }
+        let merged = annual.url
         #expect(readOverlayRegressions(in: merged).isEmpty)
         let facts = XBRLUtils.collectAllNumericFacts(in: merged, nilAsZero: false)
         #expect(

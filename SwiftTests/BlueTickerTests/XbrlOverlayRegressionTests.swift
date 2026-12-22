@@ -423,11 +423,13 @@ import Testing
         for docID in [original, amendment] {
             guard StatementNotesOracleSupport.smokeCacheAvailable(docID) else { return }
         }
-        let merged = try #require(
+        let annual = try #require(
             await resolveAnnualXbrlDirectory(
                 originalDocID: original,
                 correctionDocIDs: [amendment],
                 download: { StatementNotesOracleSupport.smokeXbrlDir($0) }))
+        defer { annual.removeTemporaryCopy() }
+        let merged = annual.url
         #expect(
             overlayDirectoryEntries(in: merged).compactMap(\.correctionDocID) == [amendment])
         let facts = XBRLUtils.collectAllNumericFacts(in: merged, nilAsZero: false)
@@ -450,11 +452,13 @@ import Testing
         for docID in [original, wrzh, x7dx] {
             guard StatementNotesOracleSupport.smokeCacheAvailable(docID) else { return }
         }
-        let merged = try #require(
+        let annual = try #require(
             await resolveAnnualXbrlDirectory(
                 originalDocID: original,
                 correctionDocIDs: [x7dx, wrzh],
                 download: { StatementNotesOracleSupport.smokeXbrlDir($0) }))
+        defer { annual.removeTemporaryCopy() }
+        let merged = annual.url
         #expect(
             overlayDirectoryEntries(in: merged).compactMap(\.correctionDocID) == [wrzh])
         let capexFacts = XBRLUtils.collectAllNumericFacts(in: merged, nilAsZero: false)
