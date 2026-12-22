@@ -125,6 +125,52 @@ private struct StubIBDDecider: InterestBearingDebtDeciding {
         }
     }
 
+    @Test func unclassifiedScheduleRowDoesNotReviewWhenTotalMatchesBalanceSheet() async throws {
+        // IFRS の金融負債表の「その他」は BS の借入科目に含まれない。
+        let inputs = IBDInputs(
+            consolidated: true,
+            balanceSheet: [bs("社債及び借入金", tag: "BondsAndBorrowingsNCLIFRS", closing: 900_000_000_000)],
+            schedule: [
+                schedule("長期借入金", closing: 900_000_000_000),
+                candidate(
+                    "その他", closing: 30_000_000_000, source: ibdRowSourceBorrowingsSchedule,
+                    preset: nil),
+            ],
+            leaseNote: nil)
+        let payload = try resolved(
+            await InterestBearingDebtBreakdown.resolve(inputs: inputs, decider: nil))
+        #expect(payload.needsReview == false)
+        #expect(payload.rows.last?.closing == 900_000_000_000)
+    }
+
+    @Test func scheduleTotalVerifiesWhenLeaseRowsComeFromBalanceSheet() async throws {
+        // 明細表は借入金だけ、BS はリースだけ。
+        let inputs = IBDInputs(
+            consolidated: true,
+            balanceSheet: [
+                candidate(
+                    "リース負債", tag: "LeaseLiabilitiesNCLIFRS", closing: 22_000_000_000,
+                    source: ibdRowSourceBalanceSheet, preset: .leaseLiability),
+            ],
+            schedule: [schedule("長期借入金", closing: 93_000_000_000)],
+            leaseNote: nil, scheduleStatedTotal: 93_000_000_000)
+        let payload = try resolved(
+            await InterestBearingDebtBreakdown.resolve(inputs: inputs, decider: nil))
+        #expect(payload.needsReview == false)
+        #expect(payload.rows.last?.closing == 115_000_000_000)
+    }
+
+    @Test func additionalBalanceSheetPreset() {
+        func preset(_ tag: String, _ label: String) -> IBDRowClass? {
+            InterestBearingDebtBreakdown.additionalBalanceSheetPreset(tag: tag, label: label)
+        }
+        #expect(preset("BorrowedMoneyLiabilitiesBNK", "借用金") == .interestBearingDebt)
+        #expect(preset("NonRecourseLoanPayableNCL", "長期ノンリコースローン") == .interestBearingDebt)
+        #expect(preset("RepaymentDebtIFRS", "返金負債") == .notInterestBearing)
+        #expect(preset("DebtRelatedToPaidPayment", "有償支給に係る負債") == .notInterestBearing)
+        #expect(preset("OtherCL", "その他") == nil)
+    }
+
     @Test func scheduleRowPreset() {
         #expect(InterestBearingDebtBreakdown.scheduleRowPreset("短期借入金") == .interestBearingDebt)
         // 非有利子の典型はコードで確定せず Jev に回す

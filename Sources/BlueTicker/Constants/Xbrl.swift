@@ -774,6 +774,22 @@ enum Xbrl {
     /// 有利子負債に入れない BS 科目（キーワード規則より先に判定する明示除外）。名前やラベルに
     /// Lease・Debt・借入・リース等を含むが利息を負担しない預り金・減損勘定・前受金・
     /// 有価証券貸借の担保受入金。行は in_total=false / non_interest_bearing で残す。
+    /// 標準ラベルや会社拡張の名前からは有利子負債と決まらないが、有利子負債として扱う BS 科目の要素。
+    /// 借用金（銀行子会社を持つ一般事業会社）・1年内返済分を含む短期負債・レポ取引。
+    static let ibdAdditionalInterestBearingBSTags: Set<String> = [
+        "BorrowedMoneyLiabilitiesBNK",
+        "ShortTermDebtIncludingCurrentPortionOfLongTermDebtCLIFRS",
+        "RepurchaseAgreementsAndSimilarSecuritiesLendingsLiabilitiesIFRS",
+        "RepurchaseAgreementsAndOtherSimilarSecuredBorrowingsLiabilitiesIFRS",
+        "RepoAndSimilarSecuritiesLendingLiabilitiesIFRS",
+    ]
+    /// 借入と分かる BS 科目のラベル語（ノンリコースローン・PFI 等のプロジェクトファイナンス）。
+    static let ibdProjectLoanBSLabelWords = ["ノンリコースローン", "ノンリコース借入", "プロジェクトファイナンス"]
+    /// 「その他」で始まらないが、有利子負債の受け皿以外と分かる明細表の行のラベル語。
+    static let ibdResidualScheduleLabelWords = ["内部取引の消去", "株式買取", "伐採権"]
+    /// 「借入」「負債」「リース」を含むが利息の付かない BS 科目のラベル語。
+    static let ibdNonDebtBSLabelWords = ["返金負債", "金融保証", "有償支給", "未経過リース料引当金"]
+
     static let ibdNonInterestBearingBSTags: Set<String> = [
         "LongTermLeaseAndGuaranteeDeposited",
         "LongTermLeaseDeposited",
