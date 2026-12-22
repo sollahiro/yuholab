@@ -29,6 +29,9 @@ enum BorrowingsSchedule {
         /// 「…有利子負債」見出し行の下の行の見出し。見出しの無い行は nil。
         /// 内訳のラベルだけでは分類が決まらないとき、会社が見出しで示した区分を使う。
         var stackHeading: String? = nil
+        /// 表の合計行（開示された総額）と照合できる表から読んだ行。合計行が無く内訳を足しただけの
+        /// 経路は false。interest_bearing_debt 軸が明細表自身の合計で検算できるかに使う。
+        var hasStatedTotal: Bool = false
     }
 
     typealias Parsed = (rows: [Row], totalCurrent: Double?, totalPrior: Double?)
@@ -448,6 +451,10 @@ enum BorrowingsSchedule {
                 sourceLabel: r.label,
                 stackHeading: r.stackHeading
             ))
+        }
+
+        if totalCurrent != nil {
+            for i in components.indices { components[i].hasStatedTotal = true }
         }
 
         // 合計行が無い様式ではコンポーネントを合算する。
@@ -908,6 +915,10 @@ enum BorrowingsSchedule {
                 sourceLabel: label,
                 sectionMaturity: section
             ))
+        }
+
+        if totalCurrent != nil {
+            for i in components.indices { components[i].hasStatedTotal = true }
         }
 
         if totalCurrent == nil && totalPrior == nil {
