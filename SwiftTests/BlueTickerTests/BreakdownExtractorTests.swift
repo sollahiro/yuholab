@@ -1619,6 +1619,27 @@ import Foundation
         #expect(BreakdownExtractor.tableHasGeographyRegionLabels(geographyRows))
     }
 
+    /// 7438: 「地域別」の節（日本・海外）のあとの「財又はサービスの移転時期」の節は落とす。
+    @Test func trimAfterRegionSectionDropsTimingRows() {
+        let markdown = """
+            |     | 産業資材 | 合計 |
+            |-----|------|----|
+            | 地域別 |      |    |
+            | 日本  | 38,997 | 82,583 |
+            | 海外  | 287  | 287 |
+            | 財又はサービスの移転時期 |      |    |
+            | 一時点 | 39,283 | 81,164 |
+            | 一定の期間 | 1 | 1,706 |
+            | 顧客との契約から生じる収益 | 39,284 | 82,871 |
+            """
+        let trimmed = BreakdownExtractor.trimAfterRegionSection(markdown)
+        let labels = BreakdownExtractor.markdownToGrid(trimmed).map { $0.first ?? "" }
+        #expect(labels == ["", "地域別", "日本", "海外"])
+        // 「地域別」の行が無い表は変えない。
+        let plain = "| | 合計 |\n|---|---|\n| 日本 | 1 |\n| 一時点 | 1 |"
+        #expect(BreakdownExtractor.trimAfterRegionSection(plain) == plain)
+    }
+
     /// 3388 / 3553 / 7438: 地域が列に並ぶ1行表、日本・海外の2行。事業の行が複数ある転置形は従来どおり落とす。
     @Test func tableHasGeographyRegionLabelsAcceptsSingleRowHorizontalAndDomesticOverseas() {
         let labeled = BreakdownTable(
