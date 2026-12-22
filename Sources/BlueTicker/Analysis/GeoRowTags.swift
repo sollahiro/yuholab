@@ -75,7 +75,7 @@ public struct GeoRowTag: Codable, Sendable, Equatable {
 
 public enum GeoRowTagging {
     /// 解釈ロジックの版。規則を変えたら上げる。
-    public static let parserVersion = "p2"
+    public static let parserVersion = "p3"
 
     /// 保存する版。解釈ロジックの版と、辞書・マスタの内容（seed）から決まる。辞書を更新すると変わり、
     /// 次の定期処理で再計算される。
@@ -102,7 +102,7 @@ public enum GeoRowTagging {
         }
         // 1 回目は文脈なしで解き、各行のキーを集める。2 回目は他の行のキーを文脈にして解く
         // （「アジア・中国他」は、中国が別の行にあればアジアから中国を除いた範囲）。
-        let firstPass = targets.map { index, row in (index, row, GeoTags.resolve(row.category ?? row.labelRaw)) }
+        let firstPass = targets.map { index, row in (index, row, resolve(row, siblings: [])) }
         var out: [GeoRowTag] = []
         for (position, entry) in firstPass.enumerated() {
             let (index, row, _) = entry
@@ -110,10 +110,22 @@ public enum GeoRowTagging {
             for (other, item) in firstPass.enumerated() where other != position {
                 if item.2.kind == .keys { siblings.formUnion(item.2.keys) }
             }
-            let contextual = GeoTags.resolve(row.category ?? row.labelRaw, siblings: siblings)
+            let contextual = resolve(row, siblings: siblings)
             out.append(tag(for: row, index: index, resolution: contextual))
         }
         return out.isEmpty ? nil : out
+    }
+
+    /// 行の表記から解く。XBRL 由来の行は `labelRaw` が要素名（JapanReportableSegmentsMember など）なので、
+    /// 解けなければ表示名 `label` でもう一度解く。
+    private static func resolve(_ row: BreakdownRowPayload, siblings: Set<String>) -> GeoResolution {
+        let primary = row.category ?? row.labelRaw
+        let result = GeoTags.resolve(primary, siblings: siblings)
+        if result.kind == .unresolved, row.category == nil, row.label != row.labelRaw {
+            let alt = GeoTags.resolve(row.label, siblings: siblings)
+            if alt.kind != .unresolved { return alt }
+        }
+        return result
     }
 
     private static func tag(for row: BreakdownRowPayload, index: Int, resolution initial: GeoResolution) -> GeoRowTag {

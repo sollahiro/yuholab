@@ -52,6 +52,13 @@ import Testing
         #expect(GeoRowTagging.tags(for: payload("employees", [row("日本")])) == nil)
     }
 
+    @Test func xbrlMemberLabelFallsBackToDisplayLabel() throws {
+        var r = row("日本", basis: "geographic")
+        r.labelRaw = "JapanReportableSegmentsMember"
+        let tags = try #require(GeoRowTagging.tags(for: payload(breakdownAxisSegment, [r])))
+        #expect(tags[0].kind == "KEYS" && tags[0].keys == ["JP"])
+    }
+
     @Test func nestedRowUsesTheChildAndTheGroupHeadingAsParent() throws {
         let rows = [row("タイ", group: "アジア", category: "タイ")]
         let tags = try #require(GeoRowTagging.tags(for: payload(breakdownAxisGeography, rows)))
