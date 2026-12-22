@@ -865,7 +865,7 @@ enum BreakdownExtractor {
     private static let productHeadingPattern = try! NSRegularExpression(
         pattern: "^" + relatedInfoNumberPrefix + "製品(及び|および|・)サービス(ごと|別)?(の|に関する)?情報")
     private static let geographyHeadingPattern = try! NSRegularExpression(
-        pattern: "^" + relatedInfoNumberPrefix + "地域(ごと|別|に関する)(の|に関する)?情報")
+        pattern: "^" + relatedInfoNumberPrefix + "地域(ごと|毎|別|に関する)(の|に関する)?情報")
     private static let customersHeadingPattern = try! NSRegularExpression(
         pattern: "^" + relatedInfoNumberPrefix + "主要な顧客(ごと|別)?(の|に関する)?情報")
     private static let geographyAssetsSubheadingPattern = try! NSRegularExpression(
@@ -1001,6 +1001,16 @@ enum BreakdownExtractor {
         "(本邦以外|日本以外|海外|国外)[^。]{0,40}(売上|収益|収入)[^。]{0,40}(10|１０)\\s*(％|%|パーセント)\\s*(未満|以下)[^。]{0,30}省略",
         "(本邦以外|日本以外|海外|国外)[^。]{0,40}(売上|収益|収入)[^。]{0,30}(僅少|わずか|軽微|重要性が(乏しい|低い|小さい))[^。]{0,30}省略",
     ].map { try! NSRegularExpression(pattern: $0) }
+    /// 本邦以外の顧客・所在資産がない（PKSHA 25/09期「本邦以外の顧客、所在資産がないため、記載を省略」）。
+    /// 売上の語が無い言い回しなので別に持つ。海外売上なしと同じ扱い。
+    private static let geographyNoOverseasCustomersAndAssetsPattern = try! NSRegularExpression(
+        pattern: "(本邦以外|日本以外|海外|国外)(の|に)?(外部)?顧客[^。]{0,10}(所在)?資産[^。]{0,6}(が|は)(ない|無い|なく|ありません|存在しない|存在しません)[^。]{0,30}省略")
+    /// 国内の顧客への売上収益だけのため地域毎の売上収益を省略（7354「日本国内の顧客への売上収益によるものであることから」）。
+    private static let geographyDomesticCustomersOnlyPattern = try! NSRegularExpression(
+        pattern: "(本邦|日本|国内)[^。]{0,6}の顧客への(売上|収益|収入)[^。]{0,20}によるものである[^。]{0,40}省略")
+    /// 本邦以外の顧客・所在資産に重要性が乏しいための省略（PKSHA 26/09期）。割合が無いので専用の理由にする。
+    private static let geographyOverseasImmaterialPattern = try! NSRegularExpression(
+        pattern: "(本邦以外|日本以外|海外|国外)(の|に)?(外部)?顧客[^。]{0,10}(所在)?資産[^。]{0,6}(に)?重要性が(乏しい|低い|小さい)[^。]{0,30}省略")
     /// 国内が売上のすべてを占めるための省略（海外売上なしと同じ扱い）。
     private static let geographyDomesticAllPattern = try! NSRegularExpression(
         pattern: "(本邦(?!以外)|日本(?!以外)|国内(?!外))[^。]{0,40}(売上|収益|収入)[^。]{0,60}(?<!ほぼ)(?<!ほとんど)(全て|すべて|全額)を占め[^。]{0,40}省略")
@@ -1035,7 +1045,7 @@ enum BreakdownExtractor {
     }
 
     private static let geographyInfoHeaderPattern = try! NSRegularExpression(
-        pattern: "地域(ごと|別|に関する)(の|に関する)?情報")
+        pattern: "地域(ごと|毎|別|に関する)(の|に関する)?情報")
     private static let geographySameAsReferencePattern = try! NSRegularExpression(
         pattern: "(セグメント情報|報告セグメント|セグメント表)[^。]{0,80}?(同様|同一|同じ|記載|開示|参照)")
 
@@ -1108,6 +1118,7 @@ enum BreakdownExtractor {
         reason == breakdownNotApplicableDomesticDominant90pct
             || reason == breakdownNotApplicableNoOverseasSales
             || reason == breakdownNotApplicableRegionNotDisclosed
+            || reason == breakdownNotApplicableDomesticImmaterialOverseas
     }
 
     /// 省略理由を文だけから分類する（テスト可能な純関数）。海外売上なしを 90% 超より優先する。
@@ -1124,6 +1135,8 @@ enum BreakdownExtractor {
         }
         if normalized.contains(where: { s in
             geographyNoOverseasSalesPatterns.contains { matches($0, s) } || matches(geographyDomesticAllPattern, s)
+                || matches(geographyNoOverseasCustomersAndAssetsPattern, s)
+                || matches(geographyDomesticCustomersOnlyPattern, s)
         }) {
             return breakdownNotApplicableNoOverseasSales
         }
@@ -1133,6 +1146,9 @@ enum BreakdownExtractor {
                 || geographyOverseasSmallPatterns.contains { matches($0, s) }
         }) {
             return breakdownNotApplicableDomesticDominant90pct
+        }
+        if normalized.contains(where: { matches(geographyOverseasImmaterialPattern, $0) }) {
+            return breakdownNotApplicableDomesticImmaterialOverseas
         }
         if normalized.contains(where: { matches(geographyNotTrackableByRegionPattern, $0) || matches(geographyCustomerNotTrackablePattern, $0) }) {
             return breakdownNotApplicableRegionNotDisclosed
@@ -1380,6 +1396,7 @@ enum BreakdownExtractor {
         if tables.isEmpty,
             hasDedicatedGeographyTextBlock(xbrlDir: xbrlDir)
                 || hasGeographyRevenueOmissionMarker(xbrlDir: xbrlDir)
+                || segmentNoteHasGeographyHeading(xbrlDir: xbrlDir)
         {
             let revenueDecomp = extractFromTextBlocks(
                 xbrlDir: xbrlDir,
@@ -1670,11 +1687,29 @@ enum BreakdownExtractor {
         let labels = rowLabelsFromMarkdown(table.markdown).map {
             $0.filter { !$0.isWhitespace }
         }
-        let hits = labels.filter { label in
+        func isRegionName(_ label: String) -> Bool {
             Xbrl.segmentSpecificGeographyLabelKeywordsJa.contains(where: label.contains)
                 || Xbrl.geographyRegionTableExtraRowLabelKeywordsJa.contains(where: label.contains)
         }
-        return hits.count >= 2
+        let hits = labels.filter(isRegionName)
+        if hits.count >= 2 { return true }
+        // 日本と海外の2行だけの地域分解（7438: 事業の列に日本・海外の行）。「海外」は単独では地域名にしない。
+        if hits.count == 1, hits.contains(where: { $0.contains("日本") || $0.contains("本邦") }),
+            labels.contains(where: { $0.contains("海外") })
+        {
+            return true
+        }
+        // 地域が列に並ぶ横並びの1行表（3388: 日本・北米・その他、3553: 日本・中国・アメリカ・その他）。
+        // 行が事業の転置形は従来どおり落とす（行ラベルが売上・収益の合計行だけの表に限る）。
+        let onlyTotalRow = labels.isEmpty
+            || (labels.count == 1 && ["収益", "売上", "外部顧客"].contains(where: labels[0].contains))
+        if onlyTotalRow, let header = markdownToGrid(table.markdown).first {
+            let headerHits = header.dropFirst().filter { cell in
+                isRegionName(cell.filter { !$0.isWhitespace })
+            }
+            return headerHits.count >= 2
+        }
+        return false
     }
 
     /// Prior コンテキストの比較表に「当連結会計年度」行があるか（1887 / 4568）。
@@ -1695,6 +1730,36 @@ enum BreakdownExtractor {
             parser.delegate = collector
             parser.parse()
             if !collector.blocks.isEmpty { return true }
+            }
+        }
+        return false
+    }
+
+    /// J-GAAP のセグメント注記に「地域ごとの情報」の見出しがあるか（3388・7438: 地域専用の TextBlock は無く、
+    /// 関連情報の「地域ごとの情報」は収益認識関係への参照・該当なしで、地域別売上は収益分解の表にある）。
+    /// 見出しだけの判定。表は後段の `tableHasGeographyRegionLabels` が地域名の行・列で絞る。
+    private static func segmentNoteHasGeographyHeading(xbrlDir: URL) -> Bool {
+        for root in XBRLUtils.xbrlSearchRoots(in: xbrlDir) {
+            for file in XBRLUtils.findXbrlFiles(in: root) {
+                guard let data = try? Data(contentsOf: file) else { continue }
+                let collector = TextBlockSAXCollector(
+                    targetTags: Xbrl.jgaapSegmentNoteGeographyFallbackTextBlockTags)
+                let parser = XMLParser(data: data)
+                parser.delegate = collector
+                parser.parse()
+                for block in collector.blocks {
+                    for source in omissionSentenceSources(in: block.content) {
+                        for sentence in splitSentences(source) {
+                            let s = sentence.filter { !$0.isWhitespace }
+                            if s.count <= 40, !s.contains("。"),
+                                geographyHeadingPattern.firstMatch(
+                                    in: s, range: NSRange(s.startIndex..., in: s)) != nil
+                            {
+                                return true
+                            }
+                        }
+                    }
+                }
             }
         }
         return false

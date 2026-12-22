@@ -218,6 +218,8 @@ import Testing
         #expect(over.items.map(\.shareText) == ["90%+", "<10%"] && over.fit == "JP" && over.fills == ["JP": 0])
         let all = RegionMapModel.domesticDominant(over90: false)
         #expect(all.items.map(\.shareText) == ["100%"])
+        let immaterial = RegionMapModel.domesticDominant(share: .upTo100)
+        #expect(immaterial.items.map(\.shareText) == ["≤100%"] && immaterial.fills == ["JP": 0])
     }
 
     @Test func regionMapModelIsNilWhenARowCannotBePainted() throws {

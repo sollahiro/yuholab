@@ -1254,6 +1254,7 @@ enum Xbrl {
     ]
     static let geographyHeadingKeywords: [String] = [
         "地域ごとの情報",
+        "地域毎の情報",
         "地域に関する情報",
         "地域別",
         "所在地別",

@@ -448,6 +448,8 @@ private struct RegionOmittedCard: View {
             return "地域別の集計が難しいため開示なし。"
         case "no_country_over_10pct":
             return "売上の1割を超える国がないため開示なし。"
+        case "domestic_immaterial_overseas":
+            return "海外は重要性が乏しいため、地域別の内訳は開示されていません。"
         default:
             return "海外売上がないため開示なし。"
         }
@@ -463,9 +465,13 @@ private struct RegionOmittedCard: View {
 
     var body: some View {
         AnalysisCard(title: "地域別売上高") {
-            if reason == "domestic_dominant_90pct" || reason == "no_overseas_sales" {
-                // 国内だけの会社は、地図の日本だけを大きく塗り、「90%+」「100%」を載せる（切り替えボタンは出さない）。
-                RegionMapPanel(model: .domesticDominant(over90: reason == "domestic_dominant_90pct"))
+            if reason == "domestic_dominant_90pct" || reason == "no_overseas_sales"
+                || reason == "domestic_immaterial_overseas"
+            {
+                // 国内だけの会社は、地図の日本だけを大きく塗り、「90%+」「≤100%」「100%」を載せる（切り替えボタンは出さない）。
+                RegionMapPanel(model: .domesticDominant(
+                    share: reason == "domestic_dominant_90pct" ? .over90
+                        : reason == "domestic_immaterial_overseas" ? .upTo100 : .all))
                 AnalysisNote(text: note)
             } else {
                 Text(headline)
