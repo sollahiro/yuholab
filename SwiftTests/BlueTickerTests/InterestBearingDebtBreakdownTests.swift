@@ -89,12 +89,19 @@ private struct StubIBDDecider: InterestBearingDebtDeciding {
     }
 
     @Test func scheduleTotalVerifiesWhenBalanceSheetLacksLines() async throws {
+        // BS はリース債務だけで、借入金の科目が無い。
         let inputs = IBDInputs(
             consolidated: true,
-            balanceSheet: [bs("短期借入金", tag: "ShortTermLoansPayable", closing: 900_000_000)],
+            balanceSheet: [
+                candidate(
+                    "リース債務", tag: "LeaseObligationsNCL", closing: 900_000_000,
+                    source: ibdRowSourceBalanceSheet, preset: .leaseLiability),
+            ],
             schedule: [
-                schedule("短期借入金", closing: 900_000_000),
-                schedule("その他有利子負債", closing: 3_000_000_000),
+                candidate(
+                    "リース債務", closing: 900_000_000, source: ibdRowSourceBorrowingsSchedule,
+                    preset: .leaseLiability),
+                schedule("短期借入金", closing: 3_000_000_000),
             ],
             leaseNote: nil, scheduleStatedTotal: 3_900_000_000)
         let payload = try resolved(
