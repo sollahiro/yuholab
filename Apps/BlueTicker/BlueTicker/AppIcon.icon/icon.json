@@ -1,17 +1,15 @@
 {
-  "fill" : {
-    "linear-gradient" : [
-      "extended-gray:1.00000,1.00000",
-      "display-p3:0.82255,0.87660,0.88877,1.00000"
-    ]
-  },
+  "fill" : "automatic",
   "groups" : [
     {
       "layers" : [
         {
+          "blend-mode" : "normal",
           "fill-specializations" : [
             {
-              "value" : "automatic"
+              "value" : {
+                "solid" : "srgb:0.01680,0.19835,1.00000,1.00000"
+              }
             },
             {
               "appearance" : "dark",
@@ -39,7 +37,7 @@
               }
             }
           ],
-          "glass" : false,
+          "glass" : true,
           "image-name" : "Frame 20.png",
           "name" : "Frame 20",
           "position-specializations" : [
