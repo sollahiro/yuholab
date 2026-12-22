@@ -785,6 +785,8 @@ enum Xbrl {
     ]
     /// 借入と分かる BS 科目のラベル語（ノンリコースローン・PFI 等のプロジェクトファイナンス）。
     static let ibdProjectLoanBSLabelWords = ["ノンリコースローン", "ノンリコース借入", "プロジェクトファイナンス"]
+    /// 「その他」で始まらないが、有利子負債の受け皿以外と分かる明細表の行のラベル語。
+    static let ibdResidualScheduleLabelWords = ["内部取引の消去", "株式買取", "伐採権"]
     /// 「借入」「負債」「リース」を含むが利息の付かない BS 科目のラベル語。
     static let ibdNonDebtBSLabelWords = ["返金負債", "金融保証", "有償支給", "未経過リース料引当金"]
 
