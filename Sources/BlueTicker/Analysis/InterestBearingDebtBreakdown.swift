@@ -373,12 +373,17 @@ enum InterestBearingDebtBreakdown {
             // 明細表と同じラベル規則（決まらなければ Jev）。
             var preset: IBDRowClass?
             var excludedReason: String?
-            if Xbrl.ibdNonInterestBearingBSTags.contains(tag) {
+            let additional = additionalBalanceSheetPreset(tag: tag, label: label)
+            if Xbrl.ibdNonInterestBearingBSTags.contains(tag)
+                || additional == .notInterestBearing
+                    && (debtTagKeywords.contains(where: { tag.contains($0) })
+                        || debtLabelKeywords.contains(where: { label.contains($0) }))
+            {
                 preset = .notInterestBearing
             } else if Xbrl.ibdSecuritiesBusinessBorrowingTags.contains(tag) || isInKindBorrowingLabel(label) {
                 preset = .notInterestBearing
                 excludedReason = ibdExcludedReasonScopeDiffers
-            } else if knownDebtTags.contains(tag) {
+            } else if knownDebtTags.contains(tag) || additional == .interestBearingDebt {
                 preset = .interestBearingDebt
             } else if Xbrl.leaseLiabilitiesBSTags.contains(tag) {
                 preset = .leaseLiability
@@ -564,6 +569,22 @@ enum InterestBearingDebtBreakdown {
     static func isInKindBorrowingLabel(_ label: String) -> Bool {
         let cleaned = cleanedLabel(label)
         return Xbrl.ibdInKindBorrowingLabelWords.contains { cleaned.contains($0) }
+    }
+
+    /// 要素・ラベルから追加で確定する BS 科目（標準要素・会社拡張要素とも）。
+    /// 利息の付かない「返金負債」等と、借用金・レポ取引・ノンリコースローン等の借入。
+    static func additionalBalanceSheetPreset(tag: String, label: String) -> IBDRowClass? {
+        let cleaned = cleanedLabel(label)
+        if Xbrl.ibdNonDebtBSLabelWords.contains(where: { cleaned.contains($0) }) {
+            return .notInterestBearing
+        }
+        if Xbrl.ibdAdditionalInterestBearingBSTags.contains(tag)
+            || Xbrl.ibdProjectLoanBSLabelWords.contains(where: { cleaned.contains($0) })
+                && !cleaned.contains("社債")
+        {
+            return .interestBearingDebt
+        }
+        return nil
     }
 
     /// 会社拡張要素の BS 科目の分類（標準要素は使わない）。明細表と同じラベル規則に、
@@ -1032,8 +1053,11 @@ enum InterestBearingDebtBreakdown {
             }
             let nonDebt = rows(inputs.schedule, schedClassified.classes, .notInterestBearing)
                 .reduce(0.0) { $0 + ($1.closing ?? 0) }
-            let bonds = bsBondRows.reduce(0.0) { $0 + ($1.closing ?? 0) }
-            return abs((total - bonds) - (stated - nonDebt))
+            // 明細表に無く BS から足した行（社債、明細表にリースが無いときのリース）は差し引いて比べる。
+            let fromBalanceSheet = includedRows
+                .filter { bsBondRows.contains($0) || (schedLease.isEmpty && bsLease.contains($0)) }
+                .reduce(0.0) { $0 + ($1.closing ?? 0) }
+            return abs((total - fromBalanceSheet) - (stated - nonDebt))
                 <= statedTotalTolerance(stated, rows: inputs.schedule.count)
         }()
         // 検算できた書類の公開分母は行の合計（BS の小さい値は分母にしない）。
@@ -1053,7 +1077,12 @@ enum InterestBearingDebtBreakdown {
         // BS の未解決行（分母が不完全）、または明細表の未解決行は needs_review。
         // 明細表の行は BS 主でも有利子負債の可能性がある（割賦未払金等）。帯外で
         // 退けた明細表だけは対象外。
-        if bsUnresolved || (schedClassified.classes.contains(nil) && !scheduleRejected) {
+        // 入れた行の合計が BS の合計と一致（差 0.5% 以内）していれば、明細表の未解決行
+        // （IFRS の金融負債表の「その他」等）は BS の有利子負債に含まれないので要確認にしない。
+        let matchesBalanceSheet = publishedDenominator.map { abs(total / $0 - 1) <= 0.005 } ?? false
+        if bsUnresolved
+            || (schedClassified.classes.contains(nil) && !scheduleRejected && !matchesBalanceSheet)
+        {
             needsReview = true
             warnings.append(breakdownWarningIBDRowUnclassified)
         }
