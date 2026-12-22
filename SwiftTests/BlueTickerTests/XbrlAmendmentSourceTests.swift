@@ -157,10 +157,10 @@ import Testing
             parses: { _ in false },
             materialize: { original, overlays in
                 Issue.record("parse失敗の訂正を materialize してはいけない: \(overlays)")
-                return original
+                return AnnualXbrlDirectory(url: original)
             },
             numericFacts: { _ in [:] })
-        #expect(chosen == originalURL)
+        #expect(chosen?.url == originalURL)
     }
 
     @Test func resolveAnnualXbrlDirectoryAppliesParseableCorrectionsOldestFirst() async {
@@ -183,10 +183,10 @@ import Testing
             materialize: { original, overlays in
                 box.overlays = overlays
                 #expect(original == originalURL)
-                return merged
+                return AnnualXbrlDirectory(url: merged)
             },
             numericFacts: { _ in [:] })
-        #expect(chosen == merged)
+        #expect(chosen?.url == merged)
         #expect(box.overlays == [wrzh, x7dx])
     }
 
@@ -208,10 +208,10 @@ import Testing
             parses: { $0 == wrzh || $0 == originalURL },
             materialize: { _, overlays in
                 box.overlays = overlays
-                return merged
+                return AnnualXbrlDirectory(url: merged)
             },
             numericFacts: { _ in [:] })
-        #expect(chosen == merged)
+        #expect(chosen?.url == merged)
         #expect(box.overlays == [wrzh])
     }
 
@@ -224,10 +224,10 @@ import Testing
             parses: { _ in true },
             materialize: { original, overlays in
                 #expect(overlays.isEmpty)
-                return original
+                return AnnualXbrlDirectory(url: original)
             },
             numericFacts: { _ in [:] })
-        #expect(chosen == originalURL)
+        #expect(chosen?.url == originalURL)
     }
 
     @Test func periodEndFromDocDescriptionTakesLastWesternDate() {
@@ -276,10 +276,10 @@ import Testing
             parses: { _ in true },
             materialize: { _, overlays in
                 box.overlays = overlays
-                return merged
+                return AnnualXbrlDirectory(url: merged)
             },
             numericFacts: { facts[$0.path] ?? [:] })
-        #expect(chosen == merged)
+        #expect(chosen?.url == merged)
         #expect(box.overlays == [wrzh])
     }
 }

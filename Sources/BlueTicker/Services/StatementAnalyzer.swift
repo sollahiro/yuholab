@@ -16,11 +16,13 @@ struct StatementAnalyzer {
         docID: String, statementTypes: Set<StatementSectionType>,
         correctionDocIDs: [String] = []
     ) async -> StatementDocResolveResult {
-        guard let xbrlDir = await resolveAnnualXbrlDirectory(
+        guard let annual = await resolveAnnualXbrlDirectory(
             originalDocID: docID,
             correctionDocIDs: correctionDocIDs,
             download: { await edinetClient.downloadDocument($0) }
         ) else { return .failed }
+        defer { annual.removeTemporaryCopy() }
+        let xbrlDir = annual.url
         return Self.resolveFromXBRL(xbrlDir: xbrlDir, docID: docID, statementTypes: statementTypes)
     }
 

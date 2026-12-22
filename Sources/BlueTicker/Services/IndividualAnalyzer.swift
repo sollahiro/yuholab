@@ -120,11 +120,13 @@ struct IndividualAnalyzer {
         guard let docID = doc["docID"] as? String,
               let fyEnd = doc["edinet_fy_end"] as? String else { return nil }
 
-        guard let xbrlDir = await resolveAnnualXbrlDirectory(
+        guard let annual = await resolveAnnualXbrlDirectory(
             originalDocID: docID,
             correctionDocIDs: correctionDocIDs,
             download: { await edinetClient.downloadDocument($0) }
         ) else { return nil }
+        defer { annual.removeTemporaryCopy() }
+        let xbrlDir = annual.url
         for regression in readOverlayRegressions(in: xbrlDir) {
             printError(
                 xbrlOverlayRegressionLogMessage(

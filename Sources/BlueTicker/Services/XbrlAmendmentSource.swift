@@ -67,7 +67,33 @@ public func preferredCorrectionDocIDsByOriginal(
     return result
 }
 
+/// 有報 1 件分の展開ディレクトリ。訂正を重ねたときは一時コピーを所有する。
+/// 使い終わった側が `removeTemporaryCopy()` を呼ぶ（受け取った直後に `defer`）。
+public struct AnnualXbrlDirectory: Equatable, Sendable {
+    public let url: URL
+    /// `materializeOverlaidXbrlDirectory` が作った一時コピー。原本（取得キャッシュ）を指すときは nil。
+    let temporaryCopy: URL?
+
+    init(url: URL, temporaryCopy: URL? = nil) {
+        self.url = url
+        self.temporaryCopy = temporaryCopy
+    }
+
+    /// 一時コピーだけを消す。原本を指すときは何もしない。
+    public func removeTemporaryCopy() {
+        guard let temporaryCopy else { return }
+        do {
+            try FileManager.default.removeItem(at: temporaryCopy)
+        } catch CocoaError.fileNoSuchFile {
+            return
+        } catch {
+            printError("XBRL overlay の一時コピーを削除できません: \(temporaryCopy.path): \(error)\n")
+        }
+    }
+}
+
 /// 原本 ZIP を土台に、パースできる訂正を提出が古い順へ overlay した展開ディレクトリを返す。
+/// 訂正を重ねた場合は一時コピーなので、呼び出し側が `removeTemporaryCopy()` で消す。
 /// 訂正の取得失敗・パース失敗はその件だけ飛ばす。適格な訂正が無ければ原本。
 /// `correctionDocIDs` は新しい順（`matchingXbrlCorrections` と同じ）。
 /// 回帰したレイヤは overlay に載せない（直前の良い状態を残す）。
@@ -76,9 +102,9 @@ public func resolveAnnualXbrlDirectory(
     correctionDocIDs: [String],
     download: @Sendable (String) async -> URL?,
     parses: @Sendable (URL) -> Bool = { xbrlPackageParses($0) },
-    materialize: (@Sendable (URL, [URL]) -> URL?)? = nil,
+    materialize: (@Sendable (URL, [URL]) -> AnnualXbrlDirectory?)? = nil,
     numericFacts: (@Sendable (URL) -> [String: [String: Double]])? = nil
-) async -> URL? {
+) async -> AnnualXbrlDirectory? {
     guard let originalDir = await download(originalDocID) else { return nil }
     let factsOf = numericFacts ?? {
         overlayFactValues(XBRLUtils.collectAllNumericFacts(in: $0, nilAsZero: false))
@@ -99,16 +125,16 @@ public func resolveAnnualXbrlDirectory(
     let applied = zip(overlayDocIDs, overlayDirs).filter { !skippedIDs.contains($0.0) }
     let appliedDocIDs = applied.map(\.0)
     let appliedDirs = applied.map(\.1)
-    if appliedDirs.isEmpty, skippedRegressions.isEmpty { return originalDir }
+    if appliedDirs.isEmpty, skippedRegressions.isEmpty { return AnnualXbrlDirectory(url: originalDir) }
     let merged = (materialize ?? {
         materializeOverlaidXbrlDirectory(
             original: $0, overlayDirs: $1, originalDocID: originalDocID,
             regressions: skippedRegressions, overlayDocIDs: appliedDocIDs)
     })(originalDir, appliedDirs)
     if let merged {
-        writeOverlayRegressions(skippedRegressions, originalDocID: originalDocID, to: merged)
+        writeOverlayRegressions(skippedRegressions, originalDocID: originalDocID, to: merged.url)
     }
-    return merged ?? originalDir
+    return merged ?? AnnualXbrlDirectory(url: originalDir)
 }
 
 /// 展開済み XBRL に数値 fact が1件でもあればパース成功とみなす。
@@ -117,12 +143,14 @@ public func xbrlPackageParses(_ dir: URL) -> Bool {
 }
 
 /// 原本をコピーし、訂正ディレクトリへのマニフェストを書く。収集側が fact / TextBlock を overlay する。
+/// 途中で失敗したら作りかけのコピーを消し、原本を返す。
 func materializeOverlaidXbrlDirectory(
     original: URL, overlayDirs: [URL], originalDocID: String = "",
-    regressions: [XbrlOverlayRegression] = [], overlayDocIDs: [String] = []
-) -> URL? {
-    if overlayDirs.isEmpty, regressions.isEmpty { return original }
-    let merged = FileManager.default.temporaryDirectory
+    regressions: [XbrlOverlayRegression] = [], overlayDocIDs: [String] = [],
+    temporaryRoot: URL = FileManager.default.temporaryDirectory
+) -> AnnualXbrlDirectory {
+    if overlayDirs.isEmpty, regressions.isEmpty { return AnnualXbrlDirectory(url: original) }
+    let merged = temporaryRoot
         .appendingPathComponent("blt-xbrl-overlay-\(UUID().uuidString)", isDirectory: true)
     do {
         try FileManager.default.copyItem(at: original, to: merged)
@@ -140,9 +168,10 @@ func materializeOverlaidXbrlDirectory(
                 atomically: true, encoding: .utf8)
         }
         writeOverlayRegressions(regressions, originalDocID: originalDocID, to: merged)
-        return merged
+        return AnnualXbrlDirectory(url: merged, temporaryCopy: merged)
     } catch {
-        return original
+        try? FileManager.default.removeItem(at: merged)
+        return AnnualXbrlDirectory(url: original)
     }
 }
 

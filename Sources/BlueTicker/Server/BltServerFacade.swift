@@ -351,9 +351,11 @@ public extension BltServerContext {
     func resolvePerShareInformationNote(docID: String, correctionDocIDs: [String] = [])
         async -> StatementNoteResolveResult
     {
-        guard let xbrlDir = await downloadAnnualFilingXbrl(
+        guard let annual = await downloadAnnualFilingXbrl(
             docID: docID, correctionDocIDs: correctionDocIDs
         ) else { return .failed }
+        defer { annual.removeTemporaryCopy() }
+        let xbrlDir = annual.url
         return statementNoteByRecordingOverlayRegressions(
             StatementNotesResolver.resolvePerShareInformation(xbrlDir: xbrlDir), xbrlDir: xbrlDir)
     }
@@ -364,15 +366,20 @@ public extension BltServerContext {
     func resolveIssuedSharesAndCapitalNote(docID: String, correctionDocIDs: [String] = [])
         async -> StatementNoteResolveResult
     {
-        guard let xbrlDir = await downloadAnnualFilingXbrl(
+        guard let annual = await downloadAnnualFilingXbrl(
             docID: docID, correctionDocIDs: correctionDocIDs
         ) else { return .failed }
+        defer { annual.removeTemporaryCopy() }
+        let xbrlDir = annual.url
         return statementNoteByRecordingOverlayRegressions(
             StatementNotesResolver.resolveIssuedSharesAndCapital(xbrlDir: xbrlDir), xbrlDir: xbrlDir)
     }
 
     /// 有報(120)の XBRL。同一 FY の訂正(130)があれば、パースできるものを提出順に overlay する。
-    func downloadAnnualFilingXbrl(docID: String, correctionDocIDs: [String] = []) async -> URL? {
+    /// 受け取った側が `removeTemporaryCopy()` で一時コピーを消す。
+    func downloadAnnualFilingXbrl(
+        docID: String, correctionDocIDs: [String] = []
+    ) async -> AnnualXbrlDirectory? {
         await resolveAnnualXbrlDirectory(
             originalDocID: docID,
             correctionDocIDs: correctionDocIDs,
@@ -431,9 +438,11 @@ public extension BltServerContext {
         correctionDocIDs: [String] = [])
         async -> CompanyOverviewResolveResult
     {
-        guard let xbrlDir = await downloadAnnualFilingXbrl(
+        guard let annual = await downloadAnnualFilingXbrl(
             docID: docID, correctionDocIDs: correctionDocIDs
         ) else { return .failed }
+        defer { annual.removeTemporaryCopy() }
+        let xbrlDir = annual.url
         let businessText = DescriptionOfBusinessExtractor.extract(in: xbrlDir)
         var sourceText = businessText
         var input = CompanyOverviewInput(
@@ -617,9 +626,11 @@ public extension BltServerContext {
     /// 報告セグメント軸。出典はセグメント情報の報告セグメント表と XBRL ReportableSegment facts。
     /// 製品表・地域別関連情報からは作らない。単一セグメント / 90%省略は連結売上の1行（単一セグメントで売上が無い年は金額 0）。
     func resolveSegmentBreakdown(docID: String, correctionDocIDs: [String] = []) async -> BreakdownResolveResult {
-        guard let xbrlDir = await downloadAnnualFilingXbrl(
+        guard let annual = await downloadAnnualFilingXbrl(
             docID: docID, correctionDocIDs: correctionDocIDs
         ) else { return .failed }
+        defer { annual.removeTemporaryCopy() }
+        let xbrlDir = annual.url
         let reportable = BreakdownExtractor.extractReportableSegmentInfo(xbrlDir: xbrlDir)
         let financials = StatementFinancialsResolver.resolve(xbrlDir: xbrlDir)
         let consolidatedSales = financials?.geographyCoverageSales ?? financials?.sales
@@ -697,9 +708,11 @@ public extension BltServerContext {
     /// none_of_these）は `not_applicable` / `not_found`、正規化・列選択失敗は
     /// `unknown`（要再試行）。売上分母は同一 XBRL パスで直接解決する。
     func resolveGeographyBreakdown(docID: String, correctionDocIDs: [String] = []) async -> BreakdownResolveResult {
-        guard let xbrlDir = await downloadAnnualFilingXbrl(
+        guard let annual = await downloadAnnualFilingXbrl(
             docID: docID, correctionDocIDs: correctionDocIDs
         ) else { return .failed }
+        defer { annual.removeTemporaryCopy() }
+        let xbrlDir = annual.url
         let financials = StatementFinancialsResolver.resolve(xbrlDir: xbrlDir)
         let consolidatedSales = financials?.sales
         if consolidatedSales == nil || consolidatedSales == 0 {
@@ -791,11 +804,13 @@ public extension BltServerContext {
         _ body: @Sendable () async -> BreakdownResolveResult
     ) async -> BreakdownResolveResult {
         guard segmentMemberRoleDecider != nil,
-              let xbrlDir = await downloadAnnualFilingXbrl(docID: docID, correctionDocIDs: correctionDocIDs)
+              let annual = await downloadAnnualFilingXbrl(docID: docID, correctionDocIDs: correctionDocIDs)
         else { return await body() }
-        guard let roles = await businessSegmentDimensionCache.reconcilingMembers(
-            docID: docID, xbrlDir: xbrlDir, decider: segmentMemberRoleDecider)
-        else {
+        let picked = await businessSegmentDimensionCache.reconcilingMembers(
+            docID: docID, xbrlDir: annual.url, decider: segmentMemberRoleDecider)
+        // body は自分で書類を取り直すので、待たせずにここで消す。
+        annual.removeTemporaryCopy()
+        guard let roles = picked else {
             // Jev に届かなかった。調整 member なしの行として確定させず、次回に再試行する。
             return .failed
         }
@@ -809,9 +824,11 @@ private extension BltServerContext {
     func resolveInterestBearingDebtBreakdownImpl(
         docID: String, correctionDocIDs: [String] = []
     ) async -> BreakdownResolveResult {
-        guard let xbrlDir = await downloadAnnualFilingXbrl(
+        guard let annual = await downloadAnnualFilingXbrl(
             docID: docID, correctionDocIDs: correctionDocIDs)
         else { return .failed }
+        defer { annual.removeTemporaryCopy() }
+        let xbrlDir = annual.url
         // 銀行判定に EDINET 提出者業種を渡す（financials の IBD と同じ判定にする）。
         // 内訳取り込みは docID だけなので、DEI の EDINET コードから master を引く。
         let edinetIndustry = await edinetIndustry(xbrlDir: xbrlDir)

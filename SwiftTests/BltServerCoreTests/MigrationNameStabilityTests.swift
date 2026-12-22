@@ -15,7 +15,7 @@ import Vapor
     @Test func everyMigrationKeepsItsAppliedName() async throws {
         let app = try await Application.make(.testing)
         do {
-            app.databases.use(.sqlite(.memory), as: .sqlite)
+            app.databases.use(.sqlite(.testMemory), as: .sqlite)
             registerBltMigrations(app.migrations)
             // 実行はせず、未適用として並ぶマイグレーション（= 登録された全件）を取り出す。
             try await app.migrator.setupIfNeeded().get()
