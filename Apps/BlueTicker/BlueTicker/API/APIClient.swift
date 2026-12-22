@@ -141,7 +141,7 @@ actor APIClient {
     private static func geographyMissingReason(forStatus status: String) -> String? {
         switch status {
         case "ok": return nil
-        case "domestic_dominant_90pct", "no_overseas_sales", "region_not_disclosed", "no_country_over_10pct", "same_as_segment": return status
+        case "domestic_dominant_90pct", "no_overseas_sales", "region_not_disclosed", "no_country_over_10pct", "domestic_immaterial_overseas", "same_as_segment": return status
         default: return "unavailable"
         }
     }
@@ -163,6 +163,7 @@ actor APIClient {
                 let reason = notFoundReasons[url.absoluteString],
                 reason == "domestic_dominant_90pct" || reason == "no_overseas_sales"
                     || reason == "region_not_disclosed" || reason == "no_country_over_10pct"
+                    || reason == "domestic_immaterial_overseas"
             else { return "unavailable" }
             return reason
         } catch {

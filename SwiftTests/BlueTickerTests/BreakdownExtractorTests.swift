@@ -1619,6 +1619,48 @@ import Foundation
         #expect(BreakdownExtractor.tableHasGeographyRegionLabels(geographyRows))
     }
 
+    /// 3388 / 3553 / 7438: 地域が列に並ぶ1行表、日本・海外の2行。事業の行が複数ある転置形は従来どおり落とす。
+    @Test func tableHasGeographyRegionLabelsAcceptsSingleRowHorizontalAndDomesticOverseas() {
+        let labeled = BreakdownTable(
+            heading: "収益の分解",
+            markdown: """
+                |     | 日本 | 北米 | その他 | 合計 |
+                |-----|----|----|-----|----|
+                | 顧客との契約から生じる収益 | 64,944,057 | 7,054,071 | 4,361,876 | 76,360,006 |
+                """,
+            period: nil)
+        #expect(BreakdownExtractor.tableHasGeographyRegionLabels(labeled))
+        let unlabeled = BreakdownTable(
+            heading: "収益の分解",
+            markdown: """
+                | 日本 | 中国 | アメリカ | その他 | 合計 |
+                |----|----|------|-----|----|
+                | 30,900 | 16,049 | 5,049 | 3,818 | 55,816 |
+                """,
+            period: nil)
+        #expect(BreakdownExtractor.tableHasGeographyRegionLabels(unlabeled))
+        let domesticOverseas = BreakdownTable(
+            heading: "収益の分解",
+            markdown: """
+                |     | 産業資材 | 合計 |
+                |-----|------|----|
+                | 日本  | 38,997 | 82,583 |
+                | 海外  | 287  | 287 |
+                """,
+            period: nil)
+        #expect(BreakdownExtractor.tableHasGeographyRegionLabels(domesticOverseas))
+        let overseasOnly = BreakdownTable(
+            heading: "収益の分解",
+            markdown: """
+                |     | 産業資材 | 合計 |
+                |-----|------|----|
+                | 海外  | 287  | 287 |
+                | 国内  | 100  | 100 |
+                """,
+            period: nil)
+        #expect(!BreakdownExtractor.tableHasGeographyRegionLabels(overseasOnly))
+    }
+
     @Test func segmentInfoPrefersDimensionFactsOverTableWhenBothPresent() throws {
         // 実データ検証の回帰（東京海上・キッコーマン・第一三共、issue調査 2026-07-21）:
         // 専用 TextBlock タグ（`NotesSegmentInformationConsolidatedFinancialStatementsIFRSTextBlock`

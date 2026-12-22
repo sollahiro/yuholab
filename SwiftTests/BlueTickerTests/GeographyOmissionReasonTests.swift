@@ -225,6 +225,22 @@ import Testing
         #expect(classify(["海外売上高の割合は10％未満です。"]) == nil)
     }
 
+    /// 3993 PKSHA: 25/09期は「本邦以外の顧客、所在資産がない」、26/09期は「重要性が乏しい」（割合の記載なし）。
+    /// 7354: 国内の顧客への売上収益だけで「地域毎」の情報を省略。
+    @Test func overseasCustomersAndAssetsWordings() {
+        #expect(classify(["本邦以外の顧客、所在資産がないため、記載を省略しております。"])
+            == breakdownNotApplicableNoOverseasSales)
+        #expect(classify(["本邦以外の顧客、所在資産に重要性が乏しいため、記載を省略しております。"])
+            == breakdownNotApplicableDomesticImmaterialOverseas)
+        #expect(isDeterministicBreakdownNotApplicableReason(breakdownNotApplicableDomesticImmaterialOverseas))
+        #expect(BreakdownExtractor.geographyOmissionTakesPriority(
+            overSameAs: breakdownNotApplicableDomesticImmaterialOverseas))
+        #expect(classify(["連結損益計算書の売上収益は、日本国内の顧客への売上収益によるものであることから、地域毎の売上収益の記載を省略しています。"])
+            == breakdownNotApplicableNoOverseasSales)
+        // 有形固定資産だけの重要性文は拾わない。
+        #expect(classify(["本邦に所在している有形固定資産に重要性が乏しいため、記載を省略しております。"]) == nil)
+    }
+
     /// 一国で売上の10%を超える国がない（国内の割合は述べない）。source: code=1952 doc_id=S100W6DZ / S100YDMT、3627
     @Test func singleCountryUnderTenPercentIsNoCountryOver10pct() {
         let revenue = "外部顧客への売上高の一国に係る金額が連結損益計算書の売上高の10％を超える国はないため、記載を省略しています。"

@@ -193,8 +193,28 @@ struct RegionMapModel: Equatable {
     }
 
     /// 地域別の開示がない会社のうち、国内が9割超（「90%+」「<10%」）・海外売上なし（「100%」）。日本だけを塗る。
+    enum DomesticShare: Equatable, Sendable {
+        /// 国内が9割超（「90%+」「<10%」）。
+        case over90
+        /// 海外売上なし（「100%」）。
+        case all
+        /// 海外は重要性が乏しいと述べるだけで割合は書かれていない（「≤100%」）。
+        case upTo100
+    }
+
     static func domesticDominant(over90: Bool) -> RegionMapModel {
-        var items = [Item(id: 0, label: "日本", value: 0, share: over90 ? 0.9 : 1, shareText: over90 ? "90%+" : "100%")]
+        domesticDominant(share: over90 ? .over90 : .all)
+    }
+
+    static func domesticDominant(share: DomesticShare) -> RegionMapModel {
+        let over90 = share == .over90
+        let text: String
+        switch share {
+        case .over90: text = "90%+"
+        case .all: text = "100%"
+        case .upTo100: text = "≤100%"
+        }
+        var items = [Item(id: 0, label: "日本", value: 0, share: over90 ? 0.9 : 1, shareText: text)]
         if over90 {
             items.append(Item(id: 1, label: "海外", value: 0, share: 0.1, isOthers: true, shareText: "<10%"))
         }
