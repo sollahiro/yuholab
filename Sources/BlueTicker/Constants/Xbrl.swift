@@ -806,6 +806,12 @@ enum Xbrl {
         "信用取引借入金", "有価証券担保借入金", "現先取引借入金",
     ]
 
+    /// 営業活動のために現物を借りた負債（地金・暗号資産）のラベル語。資金調達ではないので
+    /// 有利子負債に含めない（明細表にも会社の有利子負債残高にも載らない。5714・2334・7177）。
+    static let ibdInKindBorrowingLabelWords: [String] = [
+        "借入地金", "地金借入", "借入暗号資産", "暗号資産借入",
+    ]
+
     /// 連結 BS のリース負債 構造化タグ（存在判定用。`lease_liabilities` note_type の
     /// `available_via_statement` 判定で使う。値の積み上げは `ibdCurrentComponents` 等側）。
     static let leaseLiabilitiesBSTags: [String] = [
