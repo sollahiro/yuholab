@@ -516,6 +516,19 @@ private struct StubIBDDecider: InterestBearingDebtDeciding {
         #expect(B.scheduleRowPreset("預り保証金", stackHeading: nil) == .notInterestBearing)
     }
 
+    @Test func annexedScheduleRowsAreDebtByDefault() {
+        typealias B = InterestBearingDebtBreakdown
+        let tag = Xbrl.borrowingsScheduleTextblockTag
+        #expect(B.annexedScheduleRowPreset("その他", sourceTag: tag) == .interestBearingDebt)
+        #expect(B.annexedScheduleRowPreset("社内預金", sourceTag: tag) == .interestBearingDebt)
+        #expect(B.annexedScheduleRowPreset("デリバティブ負債", sourceTag: tag) == nil)
+        #expect(B.annexedScheduleRowPreset("内部取引の消去", sourceTag: tag) == nil)
+        #expect(B.annexedScheduleRowPreset("銀行預金", sourceTag: tag) == nil)
+        #expect(B.annexedScheduleRowPreset("その他", sourceTag: Xbrl.ifrsBondsAndBorrowingsTextblockTag) == nil)
+        #expect(B.isSecuritiesBusinessBorrowingLabel("売現先勘定"))
+        #expect(B.isSecuritiesBusinessBorrowingLabel("有価証券貸借取引受入金"))
+    }
+
     @Test func inKindBorrowingsAreNotDebt() {
         typealias B = InterestBearingDebtBreakdown
         #expect(B.isInKindBorrowingLabel("借入地金"))

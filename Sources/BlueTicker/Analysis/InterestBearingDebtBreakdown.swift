@@ -419,6 +419,7 @@ enum InterestBearingDebtBreakdown {
             let preset: IBDRowClass? = operating
                 ? .notInterestBearing
                 : scheduleRowPreset(labelRaw, stackHeading: row.stackHeading)
+                    ?? annexedScheduleRowPreset(labelRaw, sourceTag: row.sourceTag)
             return IBDCandidate(
                 labelRaw: labelRaw, label: row.label, tag: nil,
                 opening: row.prior, closing: row.current,
@@ -474,6 +475,21 @@ enum InterestBearingDebtBreakdown {
         // 割賦・設備・鉄道施設の未払金や建設協力金は、平均利率の記載が無くても債務。
         if scheduleOnlyDebtWords.contains(where: { label.contains($0) }) { return .interestBearingDebt }
         guard let stackHeading, stackHeading.contains("有利子負債") else { return nil }
+        return .interestBearingDebt
+    }
+
+    /// 日本基準の借入金等明細表は金利の負担を伴う負債を載せる表なので、そこの行は原則として債務。
+    /// 語だけでは負債の性質が決まらないもの（デリバティブ・和解・引当・連結消去など）と
+    /// 社内預金以外の預金は Jev に残す。IFRS の注記表には使わない。
+    static func annexedScheduleRowPreset(_ label: String, sourceTag: String?) -> IBDRowClass? {
+        guard sourceTag == Xbrl.borrowingsScheduleTextblockTag
+            || sourceTag == Xbrl.borrowingsScheduleNonConsolidatedTextblockTag
+        else { return nil }
+        let cleaned = cleanedLabel(label)
+        let undecided = ["デリバティブ", "和解", "引当", "債務保証", "先渡", "条件付", "プット", "消去"]
+        if undecided.contains(where: { cleaned.contains($0) }) { return nil }
+        if cleaned.contains("預金"), !cleaned.contains("社内預金"), !cleaned.contains("従業員") { return nil }
+        if BorrowingsSchedule.isLeaseDebtScheduleRowLabel(cleaned) { return .leaseLiability }
         return .interestBearingDebt
     }
 
