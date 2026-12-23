@@ -670,7 +670,7 @@ enum NiceTicks {
     }
 }
 
-private extension Path {
+extension Path {
     /// 曲線の終点から軸まで下ろし、始点の真下まで戻って閉じた面にする。
     func addingFill(to end: CGPoint, from start: CGPoint) -> Path {
         var path = self
@@ -681,7 +681,7 @@ private extension Path {
     }
 }
 
-private enum ChartMath {
+enum ChartMath {
     static func linePoints(_ years: [FinancialsYear], value: (FinancialsYear) -> Double?) -> [LinePoint] {
         var run = 0
         var points: [LinePoint] = []
