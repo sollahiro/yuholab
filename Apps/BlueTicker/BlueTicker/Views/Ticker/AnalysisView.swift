@@ -1326,27 +1326,15 @@ struct BusinessProfitSection: View {
         }
         .chartBackground { proxy in
             // 面と線は同じ曲線から自前で描く。面は「線と 0% の間」だけを塗り、0% をまたぐ区間でも縁が線に重なる。
-            GeometryReader { geo in
-                if let plotFrame = proxy.plotFrame {
-                    let origin = geo[plotFrame].origin
-                    let zeroY = (proxy.position(forY: 0) ?? 0) + origin.y
-                    ForEach(layers) { layer in
-                        let runs = Dictionary(grouping: ChartMath.linePoints(years, value: layer.value), by: \.run)
-                        ForEach(runs.keys.sorted(), id: \.self) { run in
-                            let points: [CGPoint] = (runs[run] ?? []).compactMap { point in
-                                guard let x = proxy.position(forX: point.label),
-                                      let y = proxy.position(forY: min(point.value, Self.maxPercent)) else { return nil }
-                                return CGPoint(x: x + origin.x, y: y + origin.y)
-                            }
-                            let curve = Path.monotone(points)
-                            if points.count > 1, let first = points.first, let last = points.last {
-                                curve.addingFill(to: CGPoint(x: last.x, y: zeroY), from: CGPoint(x: first.x, y: zeroY))
-                                    .fill(layer.color.opacity(0.28))
-                                curve
-                                    .stroke(layer.color, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                            }
-                        }
-                    }
+            ZStack {
+                ForEach(layers) { layer in
+                    CurveFillLayer(
+                        proxy: proxy,
+                        runs: ChartMath.linePoints(years, value: layer.value).map {
+                            CurveSample(run: $0.run, label: $0.label, value: min($0.value, Self.maxPercent))
+                        },
+                        color: layer.color,
+                        lineWidth: 2)
                 }
             }
         }

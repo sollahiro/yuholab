@@ -441,26 +441,11 @@ struct FinancialHealthSection: View {
         .chartYScale(domain: (ticks.first ?? 0)...(upper ?? max(ticks.last ?? 1, 1)))
         .chartBackground { proxy in
             // 線と 0% の間を塗る。面と線は同じ曲線から自前で描き、縁を線に重ねる。
-            GeometryReader { geo in
-                if let plotFrame = proxy.plotFrame {
-                    let origin = geo[plotFrame].origin
-                    let zeroY = (proxy.position(forY: 0) ?? 0) + origin.y
-                    let runs = Dictionary(grouping: points, by: \.run)
-                    ForEach(runs.keys.sorted(), id: \.self) { run in
-                        let curvePoints: [CGPoint] = (runs[run] ?? []).compactMap { point in
-                            guard let x = proxy.position(forX: point.label),
-                                  let y = proxy.position(forY: plotted(point.value)) else { return nil }
-                            return CGPoint(x: x + origin.x, y: y + origin.y)
-                        }
-                        if curvePoints.count > 1, let first = curvePoints.first, let last = curvePoints.last {
-                            let curve = Path.monotone(curvePoints)
-                            curve.addingFill(to: CGPoint(x: last.x, y: zeroY), from: CGPoint(x: first.x, y: zeroY))
-                                .fill(ChartStyle.line.opacity(0.28))
-                            curve.stroke(ChartStyle.line, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-                        }
-                    }
-                }
-            }
+            CurveFillLayer(
+                proxy: proxy,
+                runs: points.map { CurveSample(run: $0.run, label: $0.label, value: plotted($0.value)) },
+                color: ChartStyle.line,
+                lineWidth: 2.5)
         }
         .chartXAxis {
             AxisMarks { _ in
