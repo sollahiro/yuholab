@@ -9,9 +9,9 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta name="theme-color" content="#1479d8">
   <title>有報LAB｜日本企業の財務データを、分かりやすく分析できる！</title>
-  <meta name="description" content="日本企業の財務データを、分かりやすく分析できる！有報LABは、EDINETの有価証券報告書から数字を抜き出し、利益の増減を要因に分けて見せる閲覧補助サービス。iOSアプリと、ClaudeなどのAIアシスタント向けコネクタで使えます。">
+  <meta name="description" content="日本企業の財務データを、分かりやすく分析できる！有報LABは、EDINETの有価証券報告書から数字を抜き出し、売上・利益・事業別・地域別・資本効率までカードでめくれる閲覧補助のiOSアプリです。">
   <meta property="og:title" content="有報LAB｜日本企業の財務データを、分かりやすく分析できる！">
-  <meta property="og:description" content="利益が増えた理由、減った理由が、有報から一目でわかる。iOSアプリとAIアシスタント向けコネクタ。">
+  <meta property="og:description" content="決算の中身が、カードをめくるだけでわかる。有報LABのiOSアプリ。">
   <meta property="og:image" content="https://yuholab.com/img/hero.avif">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://yuholab.com/">
@@ -48,8 +48,6 @@
     }
     .badge { display: inline-block; line-height: 0; border-radius: 10px; }
     .badge img { height: 60px; width: auto; display: block; }
-    .btn-icon { width: 24px; height: 24px; vertical-align: -6px; margin-right: .55rem; border-radius: 6px; }
-    .btn.ghost { background: transparent; color: #fff; border: 1.5px solid rgba(255,255,255,.55); }
     .badge:focus-visible, .btn:focus-visible, a:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
 
     header.hero {
@@ -82,13 +80,11 @@
     .phone .co span.ic { width: 34px; height: 34px; border-radius: 9px; background: var(--bg); display: grid; place-items: center; font-size: .8rem; color: var(--blue); }
     .phone .co small { display: block; font-weight: 400; color: var(--muted); font-size: .72rem; line-height: 1.2; }
     .phone h3 { font-size: .85rem; margin: 1.1rem 0 .5rem; color: var(--muted); font-weight: 600; }
-    .bar { display: grid; grid-template-columns: 6.2rem 1fr 3.4rem; gap: .5rem; align-items: center; font-size: .78rem; margin: .35rem 0; }
-    .bar .track { height: 12px; background: var(--bg); border-radius: 6px; position: relative; }
-    .bar .fill { position: absolute; top: 0; bottom: 0; border-radius: 6px; }
-    .bar .fill.pos { left: 50%; background: var(--green); }
-    .bar .fill.neg { right: 50%; background: var(--red); }
-    .bar b.pos { color: var(--green); text-align: right; }
-    .bar b.neg { color: var(--red); text-align: right; }
+    .cols { display: grid; grid-template-columns: repeat(5, 1fr); gap: .6rem; align-items: end; height: 8.5rem; margin-top: .4rem; }
+    .cols > div { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; text-align: center; font-size: .7rem; color: var(--muted); }
+    .cols i { display: flex; flex-direction: column; justify-content: flex-end; background: #bcd3f6; border-radius: 6px 6px 0 0; }
+    .cols i b { display: block; background: var(--blue); border-radius: 0; }
+    .cols span { margin-top: .25rem; }
     .phone p.say { font-size: .78rem; background: var(--bg); border-radius: 10px; padding: .6rem .75rem; margin: .9rem 0 0; color: #333; line-height: 1.55; }
 
     section { padding: 4.5rem 0; }
@@ -107,22 +103,7 @@
     .presets { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.4rem; }
     .presets span { font-weight: 700; font-size: .85rem; padding: .35rem .95rem; border-radius: 999px; color: #fff; }
 
-    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem; align-items: center; }
-    .chat { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 1.2rem; font-size: .92rem; }
-    .chat .q { background: var(--blue); color: #fff; border-radius: 14px 14px 4px 14px; padding: .7rem 1rem; margin-left: 15%; }
-    .chat .a { background: var(--bg); border-radius: 14px 14px 14px 4px; padding: .8rem 1rem; margin: .8rem 15% 0 0; color: #333; }
-    .chat-pair { min-height: 11.5rem; opacity: 1; transition: opacity .7s ease; }
-    .chat-pair.out { opacity: 0; }
-    .chat-note { display: block; margin-top: .8rem; color: var(--muted); font-size: .75rem; }
-    @media (prefers-reduced-motion: reduce) { .chat-pair { transition: none; } }
     code { background: #eceefb; padding: .1rem .4rem; border-radius: 6px; font-size: .85em; word-break: break-all; }
-    ul.plain { padding-left: 1.2rem; }
-    ul.plain li { margin: .35rem 0; }
-    ul.benefits { list-style: none; padding-left: 0; margin: 0 0 1.2rem; }
-    ul.benefits li { margin: .7rem 0; padding-left: 1.4rem; position: relative; }
-    ul.benefits li::before { content: "✓"; position: absolute; left: 0; color: var(--green); font-weight: 700; }
-    ul.benefits strong { display: block; }
-    .connector-cta { margin: 1.4rem 0 0; }
 
     .trust { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1.1rem; }
     .trust .card h3::before { content: "✓ "; color: var(--green); }
@@ -151,7 +132,7 @@
     footer p { margin: .4rem 0; line-height: 1.7; }
 
     @media (max-width: 760px) {
-      .hero-grid, .two { grid-template-columns: 1fr; }
+      .hero-grid { grid-template-columns: 1fr; }
       .phone { margin: 0 auto; }
       section { padding: 3.2rem 0; }
     }
@@ -162,27 +143,31 @@
     <div class="wrap">
       <nav class="nav" aria-label="メイン">
         <img src="/logo-white.svg" alt="有報LAB" width="121" height="34">
-        <a class="link" href="#connector">AIアシスタントから使う</a>
+        <a class="link" href="#features">アプリの機能</a>
       </nav>
       <div class="hero-grid">
         <div>
           <h1>日本企業の財務データを、<br><em>分かりやすく分析</em>できる！</h1>
-          <p class="lead">上場企業が提出する有価証券報告書から財務の数字を抜き出し、「利益が増えたのか、減ったのか」を分かりやすく見せるサービスです。<br>専門用語に詳しくなくても、決算の中身をつかめます。</p>
+          <p class="lead">上場企業が提出する有価証券報告書から財務の数字を抜き出し、売上や利益の推移、事業別・地域別の内訳、資本効率までを、カードをめくる感覚で見られるiOSアプリです。<br>専門用語に詳しくなくても、決算の中身をつかめます。</p>
           <div class="cta">
             <a class="badge" href="https://apps.apple.com/jp/app/id6807425773"><img src="/img/app-store-badge.svg" alt="App Storeからダウンロード" width="163" height="60"></a>
-            <a class="btn ghost" href="https://claude.ai/directory/yuholab" target="_blank" rel="noopener"><img class="btn-icon" src="/img/claude-icon.png" alt="" width="24" height="24">Claudeで使う</a>
           </div>
-          <p class="note">iPhone向け。Claude などのAIアシスタントからも使えます。</p>
+          <p class="note">iPhone向けのアプリです。</p>
         </div>
-        <div class="phone" role="img" aria-label="利益の増減を要因ごとに棒で示すアプリ画面のイメージ">
-          <div class="co"><span class="ic">LAB</span><div>サンプル株式会社<small>利益の増減（前年差）</small></div></div>
-          <h3>事業利益の要因</h3>
-          <div class="bar"><span>売上要因</span><span class="track"><i class="fill pos" style="width:38%"></i></span><b class="pos">+</b></div>
-          <div class="bar"><span>利益率要因</span><span class="track"><i class="fill pos" style="width:22%"></i></span><b class="pos">+</b></div>
-          <div class="bar"><span>販管費要因</span><span class="track"><i class="fill neg" style="width:30%"></i></span><b class="neg">−</b></div>
-          <p class="say">前年に比べて、売上が増えて利益を押し上げました。経費は増え、利益を押し下げました。</p>
+        <div class="phone" role="img" aria-label="売上高の推移を上期と下期に分けて棒で示すアプリ画面のイメージ">
+          <div class="co"><span class="ic">LAB</span><div>サンプル株式会社<small>1234 · 食料品</small></div></div>
+          <h3>売上高（上期・下期）</h3>
+          <div class="cols">
+            <div><i style="height:52%"><b style="height:48%"></b></i><span>22</span></div>
+            <div><i style="height:60%"><b style="height:48%"></b></i><span>23</span></div>
+            <div><i style="height:68%"><b style="height:46%"></b></i><span>24</span></div>
+            <div><i style="height:74%"><b style="height:50%"></b></i><span>25</span></div>
+            <div><i style="height:86%"><b style="height:48%"></b></i><span>26</span></div>
+          </div>
+          <p class="say">年度ごとの売上を、上期（濃い）と下期（薄い）に分けて表示。上へ引き上げると数値の表も出せます。</p>
           <p style="font-size:.66rem;color:#8a8fa3;margin:.7rem 0 0">※イメージ図です。実際の画面・数値ではありません。</p>
         </div>
+</div>
       </div>
     </div>
   </header>
@@ -192,14 +177,16 @@
       <div class="wrap">
         <div class="eyebrow">できること</div>
         <h2>決算を「読む」から「つかむ」へ</h2>
-        <p class="sub">有報の数字を並べるだけでなく、変化の理由まで一画面でたどれます。</p>
+        <p class="sub">有報の数字を並べるだけでなく、1枚ずつカードをめくりながら、決算の中身をたどれます。</p>
         <div class="cards">
-          <div class="card"><h3>概要</h3><p>売上・営業利益・純利益など、年次の主要な数字を一覧。まず会社の輪郭をつかめます。</p></div>
-          <div class="card"><h3>分解（増減の要因）</h3><p>利益の増減を売上・利益率・販管費などの要因に分け、プラスかマイナスかを色で表示。ROIC・ROEの変化も追えます。</p></div>
-          <div class="card"><h3>内訳</h3><p>事業別・地域別の売上など、有報の注記にある内訳を見やすく整理します。</p></div>
-          <div class="card"><h3>条件で探す</h3><p>6つのプリセットから、気になる切り口で企業を絞り込めます。業種の指定もできます。</p></div>
-          <div class="card"><h3>最近有報を出した企業</h3><p>ホームに、直近で有価証券報告書を提出した企業を表示。決算の動きを見逃しません。</p></div>
-          <div class="card"><h3>リスト・Siri</h3><p>気になる企業をリストに追加。Siriやショートカットから、銘柄を呼び出せます。</p></div>
+          <div class="card"><h3>ホームのレールとストーリー</h3><p>直近で有報・半期報を出した企業がホームに並びます。アイコンを押すと、決算のカードをストーリーのようにめくれます。</p></div>
+          <div class="card"><h3>売上高・純利益</h3><p>5期分の推移を、上期と下期に分けて表示。赤字は赤で示します。</p></div>
+          <div class="card"><h3>事業別・地域別</h3><p>最新年度の事業別売上と利益率、地域別は世界地図とグラフを切り替えて見られます。</p></div>
+          <div class="card"><h3>利益率</h3><p>粗利率・事業利益率・純利益率を重ねた面グラフで、収益力の変化がひと目でわかります。</p></div>
+          <div class="card"><h3>資本効率・EPS</h3><p>ROE・ROICの推移に加え、EPSの伸びが利益の増加か株数の減少かを見比べられます。</p></div>
+          <div class="card"><h3>キャッシュフロー・財務の健全性・従業員数</h3><p>設備投資とフリーCF、自己資本比率（銀行・保険は専用の指標）、従業員数と従業員あたり売上高。</p></div>
+          <div class="card"><h3>数値の表</h3><p>グラフのカードは、上へ引き上げると直近5期の数値の表が下から出ます。</p></div>
+          <div class="card"><h3>条件で探す・リスト</h3><p>6つのプリセットと業種で企業を絞り込み。気になる企業はリストに入れ、iCloudで同じApple IDの端末に同期します。</p></div>
         </div>
         <div class="presets" aria-label="条件検索のプリセット">
           <span style="background:#2b6fe0">優良</span>
@@ -213,56 +200,8 @@
     </section>
 
     <div class="band" role="presentation">
-      <div class="wrap"><p>分厚い有報の中から、<span>いま知りたい数字</span>だけを。<br>変化の理由まで、一画面で。</p></div>
+      <div class="wrap"><p>分厚い有報の中から、<span>いま知りたい数字</span>だけを。<br>めくるだけで、決算の中身まで。</p></div>
     </div>
-
-    <section class="alt" id="connector">
-      <div class="wrap two">
-        <div>
-          <div class="eyebrow">AIアシスタント向けコネクタ</div>
-          <h2>Claudeに、有報のデータを渡す。</h2>
-          <p class="sub" style="margin-bottom:1.2rem">有報LABコネクタをつなぐと、AIアシスタントが有報LABのデータを読み出して答えます。銘柄の検索、財務サマリ、利益の増減要因、有報の本文まで。読み取り専用です。</p>
-          <ul class="plain benefits">
-            <li><strong>文章と数字を、まとめて読み解く。</strong>事業の説明や経営方針といった言葉の情報と、何年分もの財務の数字を、AIがひとつの流れで結びつけて整理します。</li>
-            <li><strong>気になったところを、そのまま掘り下げる。</strong>「なぜ減った？」「内訳は？」と会話を重ねるだけで、全体から細部へと分析を進められます。</li>
-            <li><strong>数字の山から、傾向が見えてくる。</strong>大量のデータを一つずつ追わなくても、変化の大きいところや、年ごとの動きを拾い上げてくれます。</li>
-          </ul>
-          <p class="connector-cta"><a class="btn" href="https://claude.ai/directory/yuholab" target="_blank" rel="noopener">Claudeのコネクタを見る</a></p>
-        </div>
-        <div class="chat" id="chat" role="img" aria-label="AIアシスタントとの会話イメージ（数パターンが切り替わります）">
-          <div class="chat-pair">
-            <div class="q"></div>
-            <div class="a"></div>
-          </div>
-          <small class="chat-note">※有報LABの2026年3月期のデータをもとにした会話のイメージです。回答の文面はAIアシスタントによって異なります。</small>
-        </div>
-        <script>
-          (function () {
-            var pairs = [
-              ["トヨタの直近の売上と営業利益は？", "2026年3月期は、売上収益が50兆6,850億円、営業利益が3兆7,662億円でした。売上は増えましたが、営業利益は前期の4兆7,956億円から減っています。（有報LABのデータより）"],
-              ["トヨタの営業利益が減った理由は？", "売上の増加が約6,906億円のプラスに働いた一方、粗利率の低下が約1兆6,736億円のマイナスに。販管費の減少は約849億円のプラスで、事業利益は約8,981億円減りました。（有報LABのデータより）"],
-              ["任天堂の売上は、地域別にどう分かれている？", "2026年3月期の売上2兆3,131億円のうち、米大陸が約40%、欧州が約24%、日本が約23%、その他が約13%です。（有報LABのデータより）"],
-              ["任天堂の営業利益とROEの推移は？", "営業利益は、2024年3月期が5,289億円、2025年3月期が2,826億円、2026年3月期が3,601億円。ROEは18.8%、10.2%、14.4%と動いています。（有報LABのデータより）"]
-            ];
-            var box = document.getElementById("chat");
-            var pair = box.querySelector(".chat-pair");
-            var q = pair.querySelector(".q"), a = pair.querySelector(".a");
-            var i = 0;
-            function show(n) { q.textContent = pairs[n][0]; a.textContent = pairs[n][1]; }
-            show(0);
-            if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-            setInterval(function () {
-              pair.classList.add("out");
-              setTimeout(function () {
-                i = (i + 1) % pairs.length;
-                show(i);
-                pair.classList.remove("out");
-              }, 700);
-            }, 5000);
-          })();
-        </script>
-      </div>
-    </section>
 
     <section id="trust">
       <div class="wrap">
@@ -274,6 +213,13 @@
           <div class="card"><h3>加工・再構成あり</h3><p>数字は抽出・正規化しており、原本や企業の公式科目名と一致しないことがあります。最終確認は原本で。</p></div>
           <div class="card"><h3>投資助言ではありません</h3><p>投資の勧誘・助言を目的としたものではありません。運営者は金融商品取引業者の登録を受けていません。</p></div>
         </div>
+      </div>
+    </section>
+
+    <section class="alt" id="connector" style="padding:2.6rem 0">
+      <div class="wrap">
+        <h2 style="font-size:1.1rem;margin-bottom:.4rem">AIアシスタント向けコネクタ</h2>
+        <p class="sub" style="margin:0;font-size:.92rem">有報LABのデータを、ClaudeなどのAIアシスタントから読み取り専用で使うコネクタも公開しています。詳しくは<a href="https://claude.ai/directory/yuholab" target="_blank" rel="noopener">Claudeのコネクタ</a>と<a href="/connector">説明ページ</a>をご覧ください。</p>
       </div>
     </section>
 

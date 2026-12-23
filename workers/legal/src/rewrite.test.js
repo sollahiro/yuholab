@@ -232,10 +232,11 @@ test("connector page lists only public read-only tools", () => {
   assert.match(en, /href="\/connector">日本語</);
 });
 
-test("landing page links to the Claude connector directory page", () => {
+test("landing page keeps the Claude connector low-key: one text link, no hero button", () => {
   const html = readFileSync(join(publicDir, "index.html"), "utf8");
   const links = html.match(/href="https:\/\/claude\.ai\/directory\/yuholab"/g) || [];
-  assert.equal(links.length, 2);
-  assert.match(html, /<img class="btn-icon" src="\/img\/claude-icon\.png" alt="" width="24" height="24">Claudeで使う/);
-  assert.match(html, /Claudeのコネクタを見る/);
+  assert.equal(links.length, 1);
+  assert.doesNotMatch(html, /claude-icon\.png/);
+  assert.ok(html.indexOf('id="connector"') > html.indexOf('id="trust"'));
+  assert.doesNotMatch(html, /Siri/);
 });
