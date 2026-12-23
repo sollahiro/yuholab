@@ -152,7 +152,7 @@ test("terms page is auxiliary to the original filing", () => {
   assert.match(html, /<h1>有報LAB 利用規約<\/h1>/);
   assert.match(html, /「本アプリ」：運営者が配布する iOS アプリケーション「有報LAB」をいいます/);
   assert.match(html, /本アプリは、運営者が運営する有報LAB API（YuhoLAB API）を利用して作られています/);
-  assert.match(html, /最終更新: 2026-11-08/);
+  assert.match(html, /最終更新: 2026-12-23/);
   assert.match(html, /第9条（データの利用および免責）/);
   assert.match(html, /個人的または商業的な目的を問わず、自由に利用、複製、加工、再配布および第三者への提供を行うことができます/);
   assert.match(html, /出典（「有報LAB」および EDINET）を表示し、加工されたものである旨を示すよう努めるものとします/);
@@ -190,7 +190,7 @@ test("English pages are translations of the Japanese pages", () => {
   assert.match(terms, /Osaka District Court/);
   assert.match(terms, /shall endeavor to credit the source/);
   assert.match(terms, /Article 9 \(Use of data and disclaimer\)/);
-  assert.match(terms, /Last updated: 2026-11-08/);
+  assert.match(terms, /Last updated: 2026-12-23/);
   assert.match(terms, /support@yuholab\.com/);
   assert.doesNotMatch(privacy, /OpenRouter|Sign in with Apple/);
   for (const html of [privacy, terms]) {
