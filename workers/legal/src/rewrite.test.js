@@ -152,7 +152,7 @@ test("terms page is auxiliary to the original filing", () => {
   assert.match(html, /<h1>有報LAB 利用規約<\/h1>/);
   assert.match(html, /「本アプリ」：運営者が配布する iOS アプリケーション「有報LAB」をいいます/);
   assert.match(html, /本アプリは、運営者が運営する有報LAB API（YuhoLAB API）を利用して作られています/);
-  assert.match(html, /最終更新: 2026-11-08/);
+  assert.match(html, /最終更新: 2026-12-23/);
   assert.match(html, /第9条（データの利用および免責）/);
   assert.match(html, /個人的または商業的な目的を問わず、自由に利用、複製、加工、再配布および第三者への提供を行うことができます/);
   assert.match(html, /出典（「有報LAB」および EDINET）を表示し、加工されたものである旨を示すよう努めるものとします/);
@@ -190,7 +190,7 @@ test("English pages are translations of the Japanese pages", () => {
   assert.match(terms, /Osaka District Court/);
   assert.match(terms, /shall endeavor to credit the source/);
   assert.match(terms, /Article 9 \(Use of data and disclaimer\)/);
-  assert.match(terms, /Last updated: 2026-11-08/);
+  assert.match(terms, /Last updated: 2026-12-23/);
   assert.match(terms, /support@yuholab\.com/);
   assert.doesNotMatch(privacy, /OpenRouter|Sign in with Apple/);
   for (const html of [privacy, terms]) {
@@ -232,10 +232,11 @@ test("connector page lists only public read-only tools", () => {
   assert.match(en, /href="\/connector">日本語</);
 });
 
-test("landing page links to the Claude connector directory page", () => {
+test("landing page keeps the Claude connector low-key: one text link, no hero button", () => {
   const html = readFileSync(join(publicDir, "index.html"), "utf8");
   const links = html.match(/href="https:\/\/claude\.ai\/directory\/yuholab"/g) || [];
-  assert.equal(links.length, 2);
-  assert.match(html, /<img class="btn-icon" src="\/img\/claude-icon\.png" alt="" width="24" height="24">Claudeで使う/);
-  assert.match(html, /Claudeのコネクタを見る/);
+  assert.equal(links.length, 1);
+  assert.doesNotMatch(html, /claude-icon\.png/);
+  assert.ok(html.indexOf('id="connector"') > html.indexOf('id="trust"'));
+  assert.doesNotMatch(html, /Siri/);
 });
