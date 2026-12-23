@@ -671,32 +671,8 @@ enum NiceTicks {
 }
 
 extension Path {
-    /// 曲線の終点から軸まで下ろし、始点の真下まで戻って閉じた面にする。
-    func addingFill(to end: CGPoint, from start: CGPoint) -> Path {
-        var path = self
-        path.addLine(to: end)
-        path.addLine(to: start)
-        path.closeSubpath()
-        return path
-    }
-}
-
-enum ChartMath {
-    static func linePoints(_ years: [FinancialsYear], value: (FinancialsYear) -> Double?) -> [LinePoint] {
-        var run = 0
-        var points: [LinePoint] = []
-        for year in years {
-            guard let number = value(year) else {
-                run += 1
-                continue
-            }
-            points.append(LinePoint(id: year.id, label: Format.fy(year.fyEnd), value: number, run: run))
-        }
-        return points
-    }
-
     /// 単調（Fritsch–Carlson）な三次補間の曲線。点が 1 つなら空、2 つなら直線。
-    static func monotonePath(_ points: [CGPoint]) -> Path {
+    static func monotone(_ points: [CGPoint]) -> Path {
         var path = Path()
         guard points.count > 1 else { return path }
         let n = points.count
@@ -737,6 +713,29 @@ enum ChartMath {
             )
         }
         return path
+    }
+    /// 曲線の終点から軸まで下ろし、始点の真下まで戻って閉じた面にする。
+    func addingFill(to end: CGPoint, from start: CGPoint) -> Path {
+        var path = self
+        path.addLine(to: end)
+        path.addLine(to: start)
+        path.closeSubpath()
+        return path
+    }
+}
+
+private enum ChartMath {
+    static func linePoints(_ years: [FinancialsYear], value: (FinancialsYear) -> Double?) -> [LinePoint] {
+        var run = 0
+        var points: [LinePoint] = []
+        for year in years {
+            guard let number = value(year) else {
+                run += 1
+                continue
+            }
+            points.append(LinePoint(id: year.id, label: Format.fy(year.fyEnd), value: number, run: run))
+        }
+        return points
     }
 
     /// 0 を含む、切りのよい目盛り。
@@ -1339,7 +1338,7 @@ struct BusinessProfitSection: View {
                                       let y = proxy.position(forY: min(point.value, Self.maxPercent)) else { return nil }
                                 return CGPoint(x: x + origin.x, y: y + origin.y)
                             }
-                            let curve = ChartMath.monotonePath(points)
+                            let curve = Path.monotone(points)
                             if points.count > 1, let first = points.first, let last = points.last {
                                 curve.addingFill(to: CGPoint(x: last.x, y: zeroY), from: CGPoint(x: first.x, y: zeroY))
                                     .fill(layer.color.opacity(0.28))

@@ -453,7 +453,7 @@ struct FinancialHealthSection: View {
                             return CGPoint(x: x + origin.x, y: y + origin.y)
                         }
                         if curvePoints.count > 1, let first = curvePoints.first, let last = curvePoints.last {
-                            let curve = ChartMath.monotonePath(curvePoints)
+                            let curve = Path.monotone(curvePoints)
                             curve.addingFill(to: CGPoint(x: last.x, y: zeroY), from: CGPoint(x: first.x, y: zeroY))
                                 .fill(ChartStyle.line.opacity(0.28))
                             curve.stroke(ChartStyle.line, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
