@@ -670,6 +670,17 @@ enum NiceTicks {
     }
 }
 
+private extension Path {
+    /// 曲線の終点から軸まで下ろし、始点の真下まで戻って閉じた面にする。
+    func addingFill(to end: CGPoint, from start: CGPoint) -> Path {
+        var path = self
+        path.addLine(to: end)
+        path.addLine(to: start)
+        path.closeSubpath()
+        return path
+    }
+}
+
 private enum ChartMath {
     static func linePoints(_ years: [FinancialsYear], value: (FinancialsYear) -> Double?) -> [LinePoint] {
         var run = 0
@@ -682,6 +693,50 @@ private enum ChartMath {
             points.append(LinePoint(id: year.id, label: Format.fy(year.fyEnd), value: number, run: run))
         }
         return points
+    }
+
+    /// 単調（Fritsch–Carlson）な三次補間の曲線。点が 1 つなら空、2 つなら直線。
+    static func monotonePath(_ points: [CGPoint]) -> Path {
+        var path = Path()
+        guard points.count > 1 else { return path }
+        let n = points.count
+        var delta = [CGFloat](repeating: 0, count: n - 1)
+        for i in 0..<(n - 1) {
+            let dx = points[i + 1].x - points[i].x
+            delta[i] = dx == 0 ? 0 : (points[i + 1].y - points[i].y) / dx
+        }
+        var m = [CGFloat](repeating: 0, count: n)
+        m[0] = delta[0]
+        m[n - 1] = delta[n - 2]
+        if n > 2 {
+            for i in 1..<(n - 1) {
+                m[i] = delta[i - 1] * delta[i] <= 0 ? 0 : (delta[i - 1] + delta[i]) / 2
+            }
+        }
+        for i in 0..<(n - 1) where delta[i] == 0 {
+            m[i] = 0
+            m[i + 1] = 0
+        }
+        for i in 0..<(n - 1) where delta[i] != 0 {
+            let a = m[i] / delta[i]
+            let b = m[i + 1] / delta[i]
+            let h = a * a + b * b
+            if h > 9 {
+                let t = 3 / h.squareRoot()
+                m[i] = t * a * delta[i]
+                m[i + 1] = t * b * delta[i]
+            }
+        }
+        path.move(to: points[0])
+        for i in 0..<(n - 1) {
+            let dx = (points[i + 1].x - points[i].x) / 3
+            path.addCurve(
+                to: points[i + 1],
+                control1: CGPoint(x: points[i].x + dx, y: points[i].y + m[i] * dx),
+                control2: CGPoint(x: points[i + 1].x - dx, y: points[i + 1].y - m[i + 1] * dx)
+            )
+        }
+        return path
     }
 
     /// 0 を含む、切りのよい目盛り。
@@ -1217,26 +1272,6 @@ struct BusinessProfitSection: View {
         let lower = ticks.first ?? 0
         let upper = Self.maxPercent
         return Chart {
-            ForEach(layers) { layer in
-                ForEach(ChartMath.linePoints(years, value: layer.value)) { point in
-                    AreaMark(
-                        x: .value("年度", point.label),
-                        yStart: .value("基準", 0),
-                        yEnd: .value("比率", min(point.value, Self.maxPercent)),
-                        series: .value("面", "\(layer.id)-\(point.run)")
-                    )
-                    .foregroundStyle(layer.color.opacity(0.28))
-                    .interpolationMethod(.monotone)
-                    LineMark(
-                        x: .value("年度", point.label),
-                        y: .value("比率", min(point.value, Self.maxPercent)),
-                        series: .value("線", "\(layer.id)-\(point.run)")
-                    )
-                    .foregroundStyle(layer.color)
-                    .lineStyle(StrokeStyle(lineWidth: 2))
-                    .interpolationMethod(.monotone)
-                }
-            }
             RuleMark(y: .value("zero", 0))
                 .foregroundStyle(ChartStyle.zeroLine)
                 .lineStyle(ChartStyle.zeroLineStroke)
@@ -1286,6 +1321,32 @@ struct BusinessProfitSection: View {
                         Text(Format.percent(number, digits: 0))
                             .font(.caption2)
                             .foregroundStyle(Theme.textMuted)
+                    }
+                }
+            }
+        }
+        .chartBackground { proxy in
+            // 面と線は同じ曲線から自前で描く。面は「線と 0% の間」だけを塗り、0% をまたぐ区間でも縁が線に重なる。
+            GeometryReader { geo in
+                if let plotFrame = proxy.plotFrame {
+                    let origin = geo[plotFrame].origin
+                    let zeroY = (proxy.position(forY: 0) ?? 0) + origin.y
+                    ForEach(layers) { layer in
+                        let runs = Dictionary(grouping: ChartMath.linePoints(years, value: layer.value), by: \.run)
+                        ForEach(runs.keys.sorted(), id: \.self) { run in
+                            let points: [CGPoint] = (runs[run] ?? []).compactMap { point in
+                                guard let x = proxy.position(forX: point.label),
+                                      let y = proxy.position(forY: min(point.value, Self.maxPercent)) else { return nil }
+                                return CGPoint(x: x + origin.x, y: y + origin.y)
+                            }
+                            let curve = ChartMath.monotonePath(points)
+                            if points.count > 1, let first = points.first, let last = points.last {
+                                curve.addingFill(to: CGPoint(x: last.x, y: zeroY), from: CGPoint(x: first.x, y: zeroY))
+                                    .fill(layer.color.opacity(0.28))
+                                curve
+                                    .stroke(layer.color, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                            }
+                        }
                     }
                 }
             }
