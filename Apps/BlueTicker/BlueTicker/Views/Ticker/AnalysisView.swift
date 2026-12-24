@@ -670,6 +670,115 @@ enum NiceTicks {
     }
 }
 
+struct CurveSample {
+    var run: Int
+    var label: String
+    var value: Double
+}
+
+/// グラフの背面に、線と 0% の間を塗った面と、その縁の線を描く。点は欠けた年で別の区間に分ける。
+struct CurveFillLayer: View {
+    var proxy: ChartProxy
+    var runs: [CurveSample]
+    var color: Color
+    var lineWidth: CGFloat
+
+    var body: some View {
+        GeometryReader { geo in
+            content(geo)
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ geo: GeometryProxy) -> some View {
+        if let plotFrame = proxy.plotFrame {
+            let origin: CGPoint = geo[plotFrame].origin
+            let zeroY: CGFloat = (proxy.position(forY: 0.0) ?? 0) + origin.y
+            let segments = segmentPoints(origin: origin)
+            ForEach(0..<segments.count, id: \.self) { index in
+                segmentView(segments[index], zeroY: zeroY)
+            }
+        }
+    }
+
+    private func segmentPoints(origin: CGPoint) -> [[CGPoint]] {
+        let grouped = Dictionary(grouping: runs, by: { $0.run })
+        return grouped.keys.sorted().map { key in
+            var result: [CGPoint] = []
+            for sample in grouped[key] ?? [] {
+                guard let x = proxy.position(forX: sample.label),
+                      let y = proxy.position(forY: sample.value) else { continue }
+                result.append(CGPoint(x: x + origin.x, y: y + origin.y))
+            }
+            return result
+        }
+    }
+
+    @ViewBuilder
+    private func segmentView(_ points: [CGPoint], zeroY: CGFloat) -> some View {
+        if points.count > 1, let first = points.first, let last = points.last {
+            let curve = Path.monotone(points)
+            curve.addingFill(to: CGPoint(x: last.x, y: zeroY), from: CGPoint(x: first.x, y: zeroY))
+                .fill(color.opacity(0.28))
+            curve.stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+        }
+    }
+}
+
+extension Path {
+    /// 単調（Fritsch–Carlson）な三次補間の曲線。点が 1 つなら空、2 つなら直線。
+    static func monotone(_ points: [CGPoint]) -> Path {
+        var path = Path()
+        guard points.count > 1 else { return path }
+        let n = points.count
+        var delta = [CGFloat](repeating: 0, count: n - 1)
+        for i in 0..<(n - 1) {
+            let dx = points[i + 1].x - points[i].x
+            delta[i] = dx == 0 ? 0 : (points[i + 1].y - points[i].y) / dx
+        }
+        var m = [CGFloat](repeating: 0, count: n)
+        m[0] = delta[0]
+        m[n - 1] = delta[n - 2]
+        if n > 2 {
+            for i in 1..<(n - 1) {
+                m[i] = delta[i - 1] * delta[i] <= 0 ? 0 : (delta[i - 1] + delta[i]) / 2
+            }
+        }
+        for i in 0..<(n - 1) where delta[i] == 0 {
+            m[i] = 0
+            m[i + 1] = 0
+        }
+        for i in 0..<(n - 1) where delta[i] != 0 {
+            let a = m[i] / delta[i]
+            let b = m[i + 1] / delta[i]
+            let h = a * a + b * b
+            if h > 9 {
+                let t = 3 / h.squareRoot()
+                m[i] = t * a * delta[i]
+                m[i + 1] = t * b * delta[i]
+            }
+        }
+        path.move(to: points[0])
+        for i in 0..<(n - 1) {
+            let dx = (points[i + 1].x - points[i].x) / 3
+            path.addCurve(
+                to: points[i + 1],
+                control1: CGPoint(x: points[i].x + dx, y: points[i].y + m[i] * dx),
+                control2: CGPoint(x: points[i + 1].x - dx, y: points[i + 1].y - m[i + 1] * dx)
+            )
+        }
+        return path
+    }
+    /// 曲線の終点から軸まで下ろし、始点の真下まで戻って閉じた面にする。
+    func addingFill(to end: CGPoint, from start: CGPoint) -> Path {
+        var path = self
+        path.addLine(to: end)
+        path.addLine(to: start)
+        path.closeSubpath()
+        return path
+    }
+}
+
 private enum ChartMath {
     static func linePoints(_ years: [FinancialsYear], value: (FinancialsYear) -> Double?) -> [LinePoint] {
         var run = 0
@@ -1217,26 +1326,6 @@ struct BusinessProfitSection: View {
         let lower = ticks.first ?? 0
         let upper = Self.maxPercent
         return Chart {
-            ForEach(layers) { layer in
-                ForEach(ChartMath.linePoints(years, value: layer.value)) { point in
-                    AreaMark(
-                        x: .value("年度", point.label),
-                        yStart: .value("基準", 0),
-                        yEnd: .value("比率", min(point.value, Self.maxPercent)),
-                        series: .value("面", "\(layer.id)-\(point.run)")
-                    )
-                    .foregroundStyle(layer.color.opacity(0.28))
-                    .interpolationMethod(.monotone)
-                    LineMark(
-                        x: .value("年度", point.label),
-                        y: .value("比率", min(point.value, Self.maxPercent)),
-                        series: .value("線", "\(layer.id)-\(point.run)")
-                    )
-                    .foregroundStyle(layer.color)
-                    .lineStyle(StrokeStyle(lineWidth: 2))
-                    .interpolationMethod(.monotone)
-                }
-            }
             RuleMark(y: .value("zero", 0))
                 .foregroundStyle(ChartStyle.zeroLine)
                 .lineStyle(ChartStyle.zeroLineStroke)
@@ -1287,6 +1376,20 @@ struct BusinessProfitSection: View {
                             .font(.caption2)
                             .foregroundStyle(Theme.textMuted)
                     }
+                }
+            }
+        }
+        .chartBackground { proxy in
+            // 面と線は同じ曲線から自前で描く。面は「線と 0% の間」だけを塗り、0% をまたぐ区間でも縁が線に重なる。
+            ZStack {
+                ForEach(layers) { layer in
+                    CurveFillLayer(
+                        proxy: proxy,
+                        runs: ChartMath.linePoints(years, value: layer.value).map {
+                            CurveSample(run: $0.run, label: $0.label, value: min($0.value, Self.maxPercent))
+                        },
+                        color: layer.color,
+                        lineWidth: 2)
                 }
             }
         }
@@ -1375,22 +1478,27 @@ private struct PerShareCharts: View {
         }
     }
 
+    /// 分割・併合の補正をした年度の注記。補正した年度が無ければ nil。
+    private var splitAdjustmentNote: String? {
+        let adjusted = years.filter { $0.epsSplitFactor != nil }
+        guard !adjusted.isEmpty else { return nil }
+        let labels = adjusted.map { Format.fy($0.fyEnd) }.joined(separator: "・")
+        return "分割補正済み：\(labels)のEPSは、有報の推移表で株式分割・併合の修正が抜けていたため、純利益と1株純資産の推移から倍率を推定して直しています。"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if years.contains(where: { $0.eps != nil }) {
                 epsNetProfitChart
                 ChartLegend(items: [
                     LegendItem(
-                        title: "EPS（左軸）", color: ChartStyle.primaryBar, shape: .bar,
+                        title: "EPS", color: ChartStyle.primaryBar, shape: .bar,
                         detail: years.last { $0.eps != nil }.flatMap { $0.eps }.map {
                             Format.groupedNumber($0, fractionDigits: 2) + Format.currencyName(currency)
                         }),
-                ] + growthSeries.map { item in
-                    LegendItem(
-                        title: item.title + "（右軸）", color: item.color, shape: .line,
-                        detail: item.points.last.map { String(format: "%+.1f%%", $0.value) })
-                }, stacked: true)
+                ], stacked: true)
                 perShareFigures
+                if let note = splitAdjustmentNote { AnalysisNote(text: note) }
                 AnalysisExplainerNote(
                     title: "EPS（1株あたり純利益）",
                     text: "純利益を発行済み株式数で割った、1株あたりの利益です。純利益が増えるか、株数が減る（自社株買い・消却）と大きくなります。")
@@ -1410,66 +1518,6 @@ private struct PerShareCharts: View {
         }
     }
 
-    // MARK: 前年比（純利益＝分子・株数＝分母）
-
-    private struct GrowthPoint {
-        var label: String
-        /// 増減率（%）。株数は符号を反転した減少率（減ると正）。一番古い年度は基準の 0。
-        var value: Double
-        /// ±200% を超える値。軸の端に止めて、値を添える。
-        var clamped: Bool
-        /// 線が切れた回数（値の無い年度をまたいでつながないための系列名）。
-        var run: Int
-    }
-
-    private struct GrowthSeries: Identifiable {
-        var id: String
-        var title: String
-        var color: Color
-        var points: [GrowthPoint]
-    }
-
-    private static let growthClamp = 200.0
-
-    /// 前年比（%）= （当年 − 前年）÷ |前年|。赤字の縮小は上向き、拡大は下向き（赤字でも出す。前年が 0 か値の無い年度は切る）。
-    /// 一番古い年度は基準として 0 に点を置く（値があるとき）。`invert` は符号を反転する（株数の減少を上向きにする）。
-    private func growth(_ values: [Double?], invert: Bool = false) -> [GrowthPoint] {
-        var run = 0
-        var out: [GrowthPoint] = []
-        for index in values.indices {
-            let value: Double?
-            if index == 0 {
-                value = (values[0] ?? 0) != 0 ? 0 : nil
-            } else if let prev = values[index - 1], let cur = values[index], prev != 0 {
-                value = (cur - prev) / abs(prev) * 100 * (invert ? -1 : 1)
-            } else {
-                value = nil
-            }
-            guard let raw = value else {
-                run += 1
-                continue
-            }
-            out.append(GrowthPoint(label: Format.fy(years[index].fyEnd), value: raw, clamped: abs(raw) > Self.growthClamp, run: run))
-        }
-        return out
-    }
-
-    /// 純利益（分子）の前年比と、株数（分母）の減少率。株数は純利益 ÷ EPS で求める（EPS は分割・併合の遡及修正済みなので、
-    /// 分割の年に跳ねない。有報の発行済株式数そのものではない。純利益も EPS も赤字の年は求まる）。
-    /// EPS の増減は、おおむね「純利益の増減」と「株数の増減の逆向き」の合計になる。
-    private var growthSeries: [GrowthSeries] {
-        let eps = years.map(\.eps)
-        let net = years.map(\.netProfit)
-        let shares: [Double?] = zip(net, eps).map { n, e in
-            guard let n, let e, e != 0, n / e > 0 else { return nil }
-            return n / e
-        }
-        return [
-            GrowthSeries(id: "net", title: "純利益の前年比", color: ChartStyle.line, points: growth(net)),
-            GrowthSeries(id: "shares", title: "株数の減少率", color: Theme.growthTint, points: growth(shares, invert: true)),
-        ].filter { $0.points.count >= 2 }
-    }
-
     // MARK: EPS と純利益
 
     private var epsTicks: [Double] {
@@ -1477,43 +1525,15 @@ private struct PerShareCharts: View {
         return ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
     }
 
-    private var netTicks: [Double] {
-        let all = growthSeries.flatMap(\.points)
-        var values = all.filter { !$0.clamped }.map(\.value)
-        // 軸の端に止める点（±200% 超）の置き場を、目盛りに確保する。
-        if all.contains(where: { $0.clamped && $0.value > 0 }) { values.append(max(values.max() ?? 0, 50)) }
-        if all.contains(where: { $0.clamped && $0.value < 0 }) { values.append(min(values.min() ?? 0, -50)) }
-        return ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
-    }
-
-    /// 純利益を左軸（EPS）の目盛りへ重ねる倍率。0 は共通。両軸の上端・下端がそろう倍率の小さい方を使い、はみ出しを防ぐ。
-    private var netFactor: Double {
-        var ratios: [Double] = []
-        let epsUpper = epsTicks.max() ?? 0, epsLower = epsTicks.min() ?? 0
-        let netUpper = netTicks.max() ?? 0, netLower = netTicks.min() ?? 0
-        if epsUpper > 0, netUpper > 0 { ratios.append(epsUpper / netUpper) }
-        if epsLower < 0, netLower < 0 { ratios.append(epsLower / netLower) }
-        return ratios.min() ?? 1
-    }
-
     private var epsDomain: ClosedRange<Double> {
-        let factor = netFactor
-        let lower = min(epsTicks.min() ?? 0, (netTicks.min() ?? 0) * factor)
-        let upper = max(epsTicks.max() ?? 0, (netTicks.max() ?? 0) * factor)
+        let lower = epsTicks.min() ?? 0
+        let upper = epsTicks.max() ?? 0
         let pad = (upper - lower) * 0.05
         return (lower - (lower < 0 ? pad : 0))...(upper + pad)
     }
 
-    /// 軸の端に止める点（±200% 超）は、右軸の上端・下端に置く。
-    private func growthPlotValue(_ point: GrowthPoint) -> Double {
-        guard point.clamped else { return point.value }
-        return point.value > 0 ? (netTicks.max() ?? point.value) : (netTicks.min() ?? point.value)
-    }
-
     private var epsNetProfitChart: some View {
-        let factor = netFactor
-        let series = growthSeries
-        return Chart {
+        Chart {
             ForEach(years) { year in
                 if let eps = year.eps {
                     let label = Format.fy(year.fyEnd)
@@ -1522,38 +1542,6 @@ private struct PerShareCharts: View {
                         .cornerRadius(3)
                         .accessibilityLabel("\(label) EPS")
                         .accessibilityValue(Format.groupedNumber(eps, fractionDigits: 2) + Format.currencyName(currency))
-                }
-            }
-            ForEach(series) { item in
-                ForEach(item.points, id: \.label) { point in
-                    let plot = growthPlotValue(point) * factor
-                    LineMark(
-                        x: .value("年度", point.label),
-                        y: .value(item.title, plot),
-                        series: .value("線", "\(item.id)-\(point.run)")
-                    )
-                    .foregroundStyle(item.color)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5))
-                    if point.clamped {
-                        PointMark(x: .value("年度", point.label), y: .value(item.title, plot))
-                            .foregroundStyle(item.color)
-                            .symbol(.triangle)
-                            .symbolSize(50)
-                            // 下端に止めた点は、下に置くと年度の文字と重なるので、上に置く（上端も上）。
-                            .annotation(position: .top, spacing: 2) {
-                                Text(String(format: "%+.0f%%", point.value))
-                                    .font(.caption2.bold())
-                                    .foregroundStyle(Theme.text)
-                            }
-                            .accessibilityLabel("\(point.label) \(item.title)")
-                            .accessibilityValue(String(format: "%+.0f%%", point.value))
-                    } else {
-                        PointMark(x: .value("年度", point.label), y: .value(item.title, plot))
-                            .foregroundStyle(item.color)
-                            .symbolSize(40)
-                            .accessibilityLabel("\(point.label) \(item.title)")
-                            .accessibilityValue(String(format: "%+.1f%%", point.value))
-                    }
                 }
             }
             RuleMark(y: .value("zero", 0))
@@ -1576,17 +1564,6 @@ private struct PerShareCharts: View {
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
                         Text(Format.groupedNumber(number))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-            }
-            AxisMarks(position: .trailing, values: netTicks.map { $0 * factor }) { value in
-                // 右軸の目盛りには罫線を引かない（左軸の罫線と二重になって見づらいため）。
-                AxisValueLabel {
-                    if let number = value.as(Double.self) {
-                        let amount = factor == 0 ? 0 : number / factor
-                        Text(String(format: "%.0f%%", amount))
                             .font(.caption2)
                             .foregroundStyle(Theme.textMuted)
                     }

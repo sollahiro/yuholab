@@ -250,9 +250,37 @@ private func fakeSnapshot(
 
     /// SQLite では `[GeoRowTag]` の直載せでも通るが、Postgres では `jsonb[]` として書かれて失敗する。
     /// 実 Postgres で往復を確かめる。`BLT_TEST_POSTGRES_URL`（使い捨てのローカル DB）が無いときは実行しない。
+    /// PostgresIntegrationTests が共有 DB で autoRevert / autoMigrate を繰り返すため、同じ DB を使うと並列実行で
+    /// 競合する（CI で間欠的に PSQLError になる）。専用データベースを作って衝突を避ける。
     @Test(.enabled(if: ProcessInfo.processInfo.environment["BLT_TEST_POSTGRES_URL"] != nil))
     func geoTagsRoundTripOnPostgresAsJsonbValue() async throws {
-        let url = try #require(ProcessInfo.processInfo.environment["BLT_TEST_POSTGRES_URL"])
+        let baseURL = try #require(ProcessInfo.processInfo.environment["BLT_TEST_POSTGRES_URL"])
+        let databaseName = "blt_geo_tags_test"
+        var components = try #require(URLComponents(string: baseURL))
+        components.path = "/\(databaseName)"
+        let testURL = try #require(components.string)
+
+        let admin = try await Application.make(.testing)
+        do {
+            admin.databases.use(try bltPostgresConfiguration(urlString: baseURL), as: .psql)
+            let adminSQL = try #require(admin.db as? any SQLDatabase)
+            try await adminSQL.raw("DROP DATABASE IF EXISTS \(unsafeRaw: databaseName) WITH (FORCE)").run()
+            try await adminSQL.raw("CREATE DATABASE \(unsafeRaw: databaseName)").run()
+            do {
+                try await Self.roundTripGeoTags(url: testURL)
+            } catch {
+                try? await adminSQL.raw("DROP DATABASE IF EXISTS \(unsafeRaw: databaseName) WITH (FORCE)").run()
+                throw error
+            }
+            try await adminSQL.raw("DROP DATABASE IF EXISTS \(unsafeRaw: databaseName) WITH (FORCE)").run()
+        } catch {
+            try? await admin.asyncShutdown()
+            throw error
+        }
+        try await admin.asyncShutdown()
+    }
+
+    private static func roundTripGeoTags(url: String) async throws {
         let app = try await Application.make(.testing)
         do {
             app.databases.use(try bltPostgresConfiguration(urlString: url), as: .psql)
@@ -277,7 +305,6 @@ private func fakeSnapshot(
             try await found.update(on: app.db)
             let again = try #require(try await CompanyBreakdown.find("\(docID)#geography", on: app.db))
             #expect(again.geoTags?.first?.keys == ["JP", "XX"])
-            try await found.delete(on: app.db)
         } catch {
             try? await app.asyncShutdown()
             throw error

@@ -209,6 +209,10 @@ jobs:
         working-directory: Apps/BlueTicker/AmountScale
         run: swift test -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility
 
+      - name: Test iOS EPS split adjustment
+        working-directory: Apps/BlueTicker/SplitAdjust
+        run: swift test -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility
+
       - name: Test iOS segment / region breakdown layout
         working-directory: Apps/BlueTicker/SegmentBreakdown
         run: swift test -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility
