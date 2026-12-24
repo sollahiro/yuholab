@@ -303,10 +303,14 @@ enum IFRSLease {
         }
         // 日機装 S100XU3R: 「帳簿価額」は使用権資産の表（取得原価・減価償却累計額と並ぶ）にもある。
         // 資産の帳簿価額をリース負債として読まない。
-        let hasRightOfUseAssetTable = tables.contains { rows in
-            rows.contains { $0.label == "帳簿価額" }
-                && rows.contains { $0.label.contains("取得原価") || $0.label.contains("減価償却累計額") }
-        }
+        // JT S100VH9B: 使用権資産の「増加額・減価償却費」の表と「帳簿価額」の表が分かれている。
+        let bookValueTables = tables.filter { rows in rows.contains { $0.label == "帳簿価額" } }
+        let hasRightOfUseAssetTable = bookValueTables.contains { rows in
+            rows.contains { $0.label.contains("取得原価") || $0.label.contains("減価償却累計額") }
+        } || tables.contains { rows in rows.contains { $0.label.contains("減価償却費") } }
+            && !bookValueTables.contains { rows in
+                rows.contains { $0.label.contains("リース") || $0.label.contains("年以内") }
+            }
         for key in ["帳簿価額", "リース負債の現在価値"] {
             if key == "帳簿価額", hasRightOfUseAssetTable { continue }
             if let vals = flat[key] {

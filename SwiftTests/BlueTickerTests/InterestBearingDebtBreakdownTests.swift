@@ -160,6 +160,73 @@ private struct StubIBDDecider: InterestBearingDebtDeciding {
         #expect(payload.rows.last?.closing == 115_000_000_000)
     }
 
+    @Test func residualRowFillingBalanceSheetGapIsIncluded() async throws {
+        // 「その他の債務」を足すと BS の有利子負債と一致する（キヤノン型）。
+        let inputs = IBDInputs(
+            consolidated: true,
+            balanceSheet: [bs("長期借入金", tag: "LongTermLoansPayable", closing: 1_000_000_000_000)],
+            schedule: [
+                schedule("長期借入金", closing: 990_000_000_000),
+                candidate(
+                    "その他の債務", closing: 10_000_000_000, source: ibdRowSourceBorrowingsSchedule,
+                    preset: nil),
+            ],
+            leaseNote: nil)
+        let payload = try resolved(
+            await InterestBearingDebtBreakdown.resolve(inputs: inputs, decider: nil))
+        #expect(payload.needsReview == false)
+        #expect(payload.rows.last?.closing == 1_000_000_000_000)
+    }
+
+    @Test func eliminationRowDoesNotReduceBalanceSheetDenominator() async throws {
+        // 内部取引の消去と社内預金を載せる明細表（神奈川中央交通型）。明細表の合計で検算する。
+        let inputs = IBDInputs(
+            consolidated: true,
+            balanceSheet: [bs("短期借入金", tag: "ShortTermLoansPayable", closing: 20_000_000_000)],
+            schedule: [
+                schedule("短期借入金", closing: 30_000_000_000),
+                IBDCandidate(
+                    labelRaw: "従業員預り金", label: "従業員預り金", tag: nil, opening: nil, closing: 6_000_000_000,
+                    source: ibdRowSourceBorrowingsSchedule, maturityClass: nil,
+                    presetClass: .interestBearingDebt, otherInterestBearing: true),
+                IBDCandidate(
+                    labelRaw: "内部取引消去", label: "内部取引消去", tag: nil, opening: nil, closing: -10_000_000_000,
+                    source: ibdRowSourceBorrowingsSchedule, maturityClass: nil,
+                    presetClass: .interestBearingDebt, otherInterestBearing: true),
+            ],
+            leaseNote: nil, scheduleStatedTotal: 26_000_000_000)
+        let payload = try resolved(
+            await InterestBearingDebtBreakdown.resolve(inputs: inputs, decider: nil))
+        #expect(payload.needsReview == false)
+        #expect(payload.rows.last?.closing == 26_000_000_000)
+    }
+
+    @Test func scheduleRowsAreKeptWhenTheyAlreadyMatchBalanceSheet() async throws {
+        // BS の借入金1行へ置き換えると内訳の一部が二重になる（メルカリ型）。
+        let inputs = IBDInputs(
+            consolidated: true,
+            balanceSheet: [
+                candidate(
+                    "借入金", tag: "BorrowingsCLIFRS", closing: 70_000_000_000,
+                    source: ibdRowSourceBalanceSheet, preset: .interestBearingDebt,
+                    maturity: ibdMaturityCurrent),
+                candidate(
+                    "社債及び借入金", tag: "BondsAndBorrowingsNCLIFRS", closing: 110_000_000_000,
+                    source: ibdRowSourceBalanceSheet, preset: .interestBearingDebt,
+                    maturity: ibdMaturityNonCurrent),
+            ],
+            schedule: [
+                schedule("転換社債型新株予約権付社債", closing: 30_000_000_000),
+                schedule("１年内返済予定の長期借入金", closing: 110_000_000_000),
+                schedule("短期借入金", closing: 40_000_000_000),
+            ],
+            leaseNote: nil)
+        let payload = try resolved(
+            await InterestBearingDebtBreakdown.resolve(inputs: inputs, decider: nil))
+        #expect(payload.needsReview == false)
+        #expect(payload.rows.last?.closing == 180_000_000_000)
+    }
+
     @Test func additionalBalanceSheetPreset() {
         func preset(_ tag: String, _ label: String) -> IBDRowClass? {
             InterestBearingDebtBreakdown.additionalBalanceSheetPreset(tag: tag, label: label)
