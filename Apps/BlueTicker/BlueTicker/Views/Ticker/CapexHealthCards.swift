@@ -368,7 +368,8 @@ enum FinancialHealthKind {
     }
 }
 
-/// 財務の健全性。比率の推移を 1 本の折れ線で出す。
+/// 財務の健全性。比率（自己資本比率・CET1 比率・ESR）の推移と、
+/// 有利子負債が純利益の何年分かの推移を 2 枚の折れ線で出す。
 struct FinancialHealthSection: View {
     var years: [FinancialsYear]
     var currency: String?
@@ -376,20 +377,116 @@ struct FinancialHealthSection: View {
 
     var body: some View {
         AnalysisCard(title: "財務の健全性") {
-            if years.contains(where: { kind.ratio($0) != nil }) {
-                chart
-                let latest = years.last { kind.ratio($0) != nil }
-                ChartLegend(items: [
-                    LegendItem(
-                        title: kind.ratioName(years),
-                        color: ChartStyle.line,
-                        shape: .line,
-                        detail: latest.map { "\(Format.percent(kind.ratio($0), digits: 1))（\(Format.fy($0.fyEnd))）" })
-                ])
-            } else {
-                AnalysisNote(text: kind.emptyMessage)
+            ratioPart
+            debtPart
+        }
+    }
+
+    @ViewBuilder private var ratioPart: some View {
+        if years.contains(where: { kind.ratio($0) != nil }) {
+            chart
+            let latest = years.last { kind.ratio($0) != nil }
+            ChartLegend(items: [
+                LegendItem(
+                    title: kind.ratioName(years),
+                    color: ChartStyle.line,
+                    shape: .line,
+                    detail: latest.map { "\(Format.percent(kind.ratio($0), digits: 1))（\(Format.fy($0.fyEnd))）" })
+            ])
+        } else {
+            AnalysisNote(text: kind.emptyMessage)
+        }
+    }
+
+    /// 有利子負債が、その年の純利益の何年分か。赤字の年と、どちらかが欠ける年は nil。
+    static func debtYears(_ year: FinancialsYear) -> Double? {
+        guard let debt = year.interestBearingDebt, let profit = year.netProfit, profit > 0 else { return nil }
+        return debt / profit
+    }
+
+    /// 年数の表示。純利益が 0 以下の年は「赤字」、値が欠ける年は nil。
+    static func debtYearsText(_ year: FinancialsYear) -> String? {
+        guard year.interestBearingDebt != nil, let profit = year.netProfit else { return nil }
+        guard let value = debtYears(year) else { return profit <= 0 ? "赤字" : nil }
+        return Format.groupedNumber(value, fractionDigits: 1) + "年分"
+    }
+
+    @ViewBuilder private var debtPart: some View {
+        if let latest = years.last(where: { Self.debtYearsText($0) != nil }) {
+            Text("有利子負債は純利益の何年分か")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            debtChart
+            ChartLegend(items: [
+                LegendItem(
+                    title: "有利子負債 ÷ 純利益",
+                    color: Theme.growthTint,
+                    shape: .line,
+                    detail: Self.debtYearsText(latest).map { "\($0)（\(Format.fy(latest.fyEnd))）" })
+            ])
+            if kind == .business, let year = years.last(where: { $0.netCash != nil }), let netCash = year.netCash {
+                HStack(spacing: 5) {
+                    Text("ネットキャッシュ")
+                        .font(.caption)
+                        .foregroundStyle(Theme.textMuted)
+                    Text(Format.autoYen(netCash, currency: currency))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(Theme.text)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+            }
+            AnalysisExplainerNote(
+                title: "有利子負債は純利益の何年分か",
+                text: "有利子負債が、その年の純利益の何年分にあたるかです。短いほど、稼ぎに対して借金が軽いことを示します。"
+                    + (kind == .business ? "" : "預金や保険契約の準備金は、有利子負債に含みません。"))
+        }
+    }
+
+    private var debtChart: some View {
+        Chart {
+            ForEach(ChartMath.linePoints(years, value: Self.debtYears)) { point in
+                LineMark(
+                    x: .value("年度", point.label),
+                    y: .value("年数", point.value),
+                    series: .value("線", "debt-\(point.run)")
+                )
+                .foregroundStyle(Theme.growthTint)
+                .lineStyle(StrokeStyle(lineWidth: 2.5))
+                PointMark(x: .value("年度", point.label), y: .value("年数", point.value))
+                    .foregroundStyle(Theme.growthTint)
+                    .symbolSize(40)
+                    .accessibilityLabel("\(point.label) 有利子負債は純利益の何年分か")
+                    .accessibilityValue(Format.groupedNumber(point.value, fractionDigits: 1) + "年分")
+            }
+            RuleMark(y: .value("zero", 0))
+                .foregroundStyle(ChartStyle.zeroLine)
+                .lineStyle(ChartStyle.zeroLineStroke)
+        }
+        .chartXScale(domain: years.map { Format.fy($0.fyEnd) })
+        .chartXAxis {
+            AxisMarks { _ in
+                AxisValueLabel()
+                    .font(.caption2)
+                    .foregroundStyle(Theme.textMuted)
             }
         }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine(stroke: ChartStyle.grid)
+                    .foregroundStyle(ChartStyle.gridColor)
+                AxisValueLabel {
+                    if let number = value.as(Double.self) {
+                        Text("\(Format.groupedNumber(number, fractionDigits: number == number.rounded() ? 0 : 1))年")
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                }
+            }
+        }
+        .chartLegend(.hidden)
+        .frame(height: ChartStyle.height)
     }
 
     private var points: [(id: String, label: String, value: Double, run: Int)] {
@@ -406,13 +503,19 @@ struct FinancialHealthSection: View {
     }
 
     private var ticks: [Double] {
-        let values = years.compactMap { kind.ratio($0) }
+        let values = years.compactMap { kind.ratio($0) } + [regulatoryMinimum].compactMap { $0 }
         return NiceTicks.make(lower: values.min() ?? 0, upper: upper ?? (values.max() ?? 0), count: 4)
             .filter { upper == nil || $0 <= upper! }
     }
 
     /// 事業会社の自己資本比率は最大 100%。銀行（CET1）・保険（ESR）は値に合わせる。
     private var upper: Double? { kind == .business ? 100 : nil }
+
+    /// 銀行の規制上の最低比率（CET1 は 4.5%、国内基準は 4%）。規制の線があるのはこの比率だけで、ほかは引かない。
+    private var regulatoryMinimum: Double? {
+        guard kind == .bank else { return nil }
+        return years.contains { $0.cet1Ratio != nil } ? 4.5 : 4
+    }
 
     private func plotted(_ value: Double) -> Double {
         upper.map { min(value, $0) } ?? value
@@ -428,6 +531,13 @@ struct FinancialHealthSection: View {
                     .symbolSize(40)
                     .accessibilityLabel("\(point.label) \(name)")
                     .accessibilityValue(Format.percent(point.value, digits: 1))
+            }
+            if let minimum = regulatoryMinimum {
+                RuleMark(y: .value("規制の最低", minimum))
+                    .foregroundStyle(Theme.textMuted)
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .accessibilityLabel("規制の最低")
+                    .accessibilityValue(Format.percent(minimum, digits: 1))
             }
             RuleMark(y: .value("zero", 0))
                 .foregroundStyle(ChartStyle.zeroLine)
@@ -483,14 +593,20 @@ extension AnalysisTableRows {
         ]
     }
 
-    /// 財務の健全性。事業会社は自己資本比率とネットキャッシュ、銀行・保険は比率だけ。
+    /// 財務の健全性。比率と、有利子負債が純利益の何年分か。事業会社はネットキャッシュも出す。
     func financialHealth(kind: FinancialHealthKind) -> [AnalysisTableRow] {
         let ratio = AnalysisTableRow(kind.ratioName(years), unit: "%") {
             Format.percent(kind.ratio($0), includeUnit: false)
         }
+        let debtYears = AnalysisTableRow("有利子負債÷純利益", unit: "年") { year in
+            guard let value = FinancialHealthSection.debtYears(year) else {
+                return (year.netProfit ?? 1) <= 0 ? "赤字" : "—"
+            }
+            return Format.groupedNumber(value, fractionDigits: 1)
+        }
         switch kind {
-        case .business: return [ratio, amount("ネットキャッシュ") { $0.netCash }]
-        case .bank, .insurance: return [ratio]
+        case .business: return [ratio, debtYears, amount("ネットキャッシュ") { $0.netCash }]
+        case .bank, .insurance: return [ratio, debtYears]
         }
     }
 }

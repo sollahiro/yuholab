@@ -35,9 +35,9 @@ final class StoryIconFrames {
 /// ストーリーのカード（9 枚）。並びは銘柄ページの縦の並びと同じ。
 enum StoryCardKind: Int, CaseIterable, Identifiable {
     case performance
+    case businessProfit
     case segment
     case region
-    case businessProfit
     case efficiency
     case epsNetProfit
     case capexFreeCF
@@ -53,7 +53,7 @@ enum StoryCardKind: Int, CaseIterable, Identifiable {
         case .region: "地域別売上高"
         case .businessProfit: "利益率"
         case .efficiency: "資本効率"
-        case .epsNetProfit: "EPSと純利益"
+        case .epsNetProfit: "EPS"
         case .capexFreeCF: "設備投資とフリーCF"
         case .health: "財務の健全性"
         case .productivity: "従業員数"
