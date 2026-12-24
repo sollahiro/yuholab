@@ -38,7 +38,9 @@ struct CashPowerSection: View {
             if hasData {
                 CapexFreeCashFlowChart(years: years, currency: currency)
                 cashFlowLegend
-                AnalysisNote(text: "フリーCF＝営業CF−設備投資−リース返済（財務CF）。財務CFにリース返済の行が無い会社は0として引きます。")
+                AnalysisExplainerNote(
+                    title: "フリーCF",
+                    text: "営業CFから設備投資とリース返済（財務CF）を引いた金額です。財務CFにリース返済の行が無い会社は0として引きます。")
                 if years.contains(where: { $0.netCash != nil }) {
                     AnalysisExplainerNote(
                         title: "ネットキャッシュ",
