@@ -110,6 +110,8 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
     var netAssets: Double?
     /// 最新 FY の Summary 一株当たり当期純利益。単位は円/株。
     var eps: Double?
+    /// 分割・併合が未補正だった EPS を直した倍率（EPS をこの値で割った）。補正した年度だけ。アプリで足す。応答には無い。
+    var epsSplitFactor: Double?
     /// 最新 FY の Summary 一株当たり純資産。単位は円/株。
     var bps: Double?
     /// 期末の発行済株式総数（自己株式を控除する前）。単位は株。
@@ -271,24 +273,43 @@ struct SharesResponse: Decodable, Sendable {
 
 extension SharesResponse {
     /// 財務の年度別 EPS を、最新有報の主要な経営指標等の推移（`history`）の値だけにする。
-    /// EPS の正本は `/shares` の `history`（株式分割・併合の遡及修正済み）。`/financials`・`/waterfall` の `eps` は使わない
+    /// EPS の正本は `/shares` の `history`。`/financials`・`/waterfall` の `eps` は使わない
     /// （サーバーが `eps` を返さなくなっても同じ表示になる）。
+    /// 推移表は会社によって一部の年度の分割・併合の遡及修正が抜けるので、純利益・BPS・発行済株式数から
+    /// 未補正の年度を見つけて直す（`SplitAdjust`）。直した年度は `epsSplitFactor` に倍率を入れる。
     /// 年度の対応は `years_ago` ではなく、最新年度の決算期末から数えた年・月で合わせる（決算期変更でずれないように）。
     /// 最新年度の書類 ID が history の書類 ID と違うとき（取り込みの時差）と、history に値の無い年度（5期より前、取れなかった期）は nil。
     func applyingEps(to years: [FinancialsYear]) -> [FinancialsYear] {
         var epsByEnd: [String: Double] = [:]
+        var factorByEnd: [String: Double] = [:]
         if let latest = Format.latestYear(years), latest.docId == docId, let latestEnd = Self.yearMonth(latest.fyEnd) {
+            let netProfitByEnd = Dictionary(
+                years.compactMap { year -> (String, Double)? in
+                    guard !year.isFirstHalfOnly, let end = Self.yearMonth(year.fyEnd), let net = year.netProfit else { return nil }
+                    return ("\(end.year)-\(end.month)", net)
+                }, uniquingKeysWith: { first, _ in first })
+            func key(_ point: SharesHistoryPoint) -> String { "\(latestEnd.year - point.yearsAgo)-\(latestEnd.month)" }
+            let factors = SplitAdjust.factors(points: history.map {
+                SplitAdjust.Point(
+                    yearsAgo: $0.yearsAgo, eps: $0.eps, bps: $0.bps, issuedShares: $0.issuedShares,
+                    netProfit: netProfitByEnd[key($0)])
+            })
             for point in history {
                 guard let eps = point.eps else { continue }
-                epsByEnd["\(latestEnd.year - point.yearsAgo)-\(latestEnd.month)"] = eps
+                let factor = factors[point.yearsAgo]
+                epsByEnd[key(point)] = factor.map { eps / $0 } ?? eps
+                if let factor { factorByEnd[key(point)] = factor }
             }
         }
         return years.map { year in
             var copy = year
             if let end = Self.yearMonth(year.fyEnd) {
-                copy.eps = epsByEnd["\(end.year)-\(end.month)"]
+                let key = "\(end.year)-\(end.month)"
+                copy.eps = epsByEnd[key]
+                copy.epsSplitFactor = factorByEnd[key]
             } else {
                 copy.eps = nil
+                copy.epsSplitFactor = nil
             }
             return copy
         }
