@@ -205,6 +205,10 @@ jobs:
         working-directory: Apps/BlueTicker/ZeroAxisFill
         run: swift test -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility
 
+      - name: Test iOS amount unit scale (万・億・兆)
+        working-directory: Apps/BlueTicker/AmountScale
+        run: swift test -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility
+
       - name: Test iOS EPS split adjustment
         working-directory: Apps/BlueTicker/SplitAdjust
         run: swift test -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility

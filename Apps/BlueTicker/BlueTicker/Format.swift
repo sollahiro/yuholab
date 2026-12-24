@@ -18,7 +18,7 @@ enum Format {
         return "\(year % 100)年\(month)月期"
     }
 
-    /// API の金額（通貨の基本単位。円なら円）を、3〜4桁になる単位へ自動変換。整数部が2桁なら小数1桁。
+    /// API の金額（通貨の基本単位。円なら円）を、万・億・兆のうち 4 桁以内に収まる単位へ自動変換（小数は 1 桁まで）。
     /// `currency` は ISO 4217（`years[].currency`）。円以外は「百万ドル」のように通貨名を付ける。
     static func autoYen(_ amount: Double?, currency: String? = nil) -> String {
         guard let amount else { return "—" }
@@ -29,15 +29,15 @@ enum Format {
     /// 指定の単位で金額文字列を返す。単位サフィックスは付けない。
     static func scaledYen(_ amount: Double?, scale: YenScale) -> String {
         guard let amount else { return "—" }
+        if amount == 0 { return "0" }
         let scaled = amount / scale.divisor
         return groupedNumber(scaled, fractionDigits: scale.fractionDigits)
     }
 
     /// 指定した値群から最適な共通の金額単位を返す。
     static func commonScale(for values: [Double?], currency: String? = nil) -> YenScale? {
-        let maxValue = values.compactMap { $0 }.map(abs).max() ?? 0
-        guard maxValue > 0 else { return nil }
-        return yenScale(maxValue, currency: currency)
+        guard let scale = AmountScale.commonScale(for: values.compactMap { $0 }) else { return nil }
+        return yenScale(scale, currency: currency)
     }
 
     /// 円 → 億円。サフィックス付き。
@@ -185,35 +185,16 @@ enum Format {
         var fractionDigits: Int
     }
 
+    /// 金額 1 つの単位。万・億・兆の 4 桁ごと（判定は `AmountScale`）。
     private static func yenScale(_ absAmount: Double, currency: String? = nil) -> YenScale {
-        // 判定は百万単位で行う（百万・億・十億・兆）。API は基本単位なので先に百万で割る。
-        let absMillion = absAmount / 1_000_000
-        let name = currencyName(currency)
-        let units: [(divisor: Double, name: String)] = [
-            (1, "百万" + name),
-            (100, "億" + name),
-            (1_000, "十億" + name),
-            (1_000_000, "兆" + name),
-        ]
-        let inRange = units.filter { scaled in
-            let value = absMillion / scaled.divisor
-            return value >= 100 && value < 10_000
-        }
-        let chosen: (divisor: Double, name: String)
-        if let fourDigits = inRange.last(where: { absMillion / $0.divisor >= 1_000 }) {
-            chosen = fourDigits
-        } else if let threeDigits = inRange.last {
-            chosen = threeDigits
-        } else if absMillion < 100 {
-            chosen = units[0]
-        } else {
-            chosen = units.last!
-        }
-        let scaled = absMillion / chosen.divisor
-        return YenScale(
-            divisor: chosen.divisor * 1_000_000,
-            unit: chosen.name,
-            fractionDigits: scaled < 100 ? 1 : 0
+        yenScale(AmountScale.scale(for: absAmount), currency: currency)
+    }
+
+    private static func yenScale(_ scale: AmountScale.Scale, currency: String? = nil) -> YenScale {
+        YenScale(
+            divisor: scale.divisor,
+            unit: scale.unit.name + currencyName(currency),
+            fractionDigits: scale.fractionDigits
         )
     }
 }
