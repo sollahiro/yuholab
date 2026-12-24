@@ -1,17 +1,17 @@
 // 収益分解表の金額なし行が「次の品目群の見出し」か「直前の品目の説明」かを Jev に判定させる。
-// 対象は構造で決まらない行だけ（`RevenueRecognitionTableStructure.ambiguousHeadingRows`）。
+// 対象は構造で決まらない行だけ（`RevenueTableStructure.ambiguousHeadingRows`）。
 // 括弧の種類や語では決めない。説明と判定した行は見出しにしない（値・ラベルは変えない）。
 // キーが無い・合意できないときは従来どおり見出し。
 
 import Foundation
 
-protocol RevenueRecognitionRowRoleDeciding: Sendable {
+protocol RevenueTableRowRoleDeciding: Sendable {
     func classifyRow(
         grid: [[String]], row: Int, docID: String
     ) async -> JevChoiceAggregate.Sample
 }
 
-enum RevenueRecognitionRowRoleJev {
+enum RevenueTableRowRoleJev {
     static let question = "row_role"
     static let headingKey = "heading"
     static let descriptionKey = "description"
@@ -25,11 +25,11 @@ enum RevenueRecognitionRowRoleJev {
 
     /// Jev が説明と判定した行と、行ごとの判定の監査メモ（`r3:description:0.94` 等）。
     static func descriptionRows(
-        grid: [[String]], decider: any RevenueRecognitionRowRoleDeciding, docID: String
+        grid: [[String]], decider: any RevenueTableRowRoleDeciding, docID: String
     ) async -> (rows: Set<Int>, notes: [String]) {
         var out: Set<Int> = []
         var notes: [String] = []
-        for row in RevenueRecognitionTableStructure.ambiguousHeadingRows(grid: grid) {
+        for row in RevenueTableStructure.ambiguousHeadingRows(grid: grid) {
             let result = await JevDecisionSampler.decide(
                 policy: jevPolicy, options: [headingKey, descriptionKey]
             ) {
@@ -43,23 +43,23 @@ enum RevenueRecognitionRowRoleJev {
     }
 }
 
-struct OpenRouterRevenueRecognitionRowRoleDecider: RevenueRecognitionRowRoleDeciding {
+struct OpenRouterRevenueTableRowRoleDecider: RevenueTableRowRoleDeciding {
     let client: any DecisionsCompleting
     var model: String = Api.openrouterDecisionsModel
 
     func classifyRow(grid: [[String]], row: Int, docID: String) async -> JevChoiceAggregate.Sample {
-        let options = [RevenueRecognitionRowRoleJev.headingKey, RevenueRecognitionRowRoleJev.descriptionKey]
+        let options = [RevenueTableRowRoleJev.headingKey, RevenueTableRowRoleJev.descriptionKey]
         let unavailable = JevChoiceAggregate.Sample(
             selected: nil, probability: nil, options: options, model: model)
         guard let body = Self.requestJSON(model: model, grid: grid, row: row, docID: docID)
         else { return unavailable }
         guard let data = await JevDecisionTransport.decide(
             client: client, requestJSON: body,
-            retries: RevenueRecognitionRowRoleJev.jevPolicy.transportRetries,
-            onFailure: "RevenueRecognitionRowRoleJev: Jev呼び出し失敗")
+            retries: RevenueTableRowRoleJev.jevPolicy.transportRetries,
+            onFailure: "RevenueTableRowRoleJev: Jev呼び出し失敗")
         else { return unavailable }
         guard let choice = OpenRouterDecisionsCodec.answers(from: data)[
-            RevenueRecognitionRowRoleJev.question]?.choice
+            RevenueTableRowRoleJev.question]?.choice
         else { return unavailable }
         return JevChoiceAggregate.Sample(
             selected: choice.selected,
@@ -76,10 +76,10 @@ struct OpenRouterRevenueRecognitionRowRoleDecider: RevenueRecognitionRowRoleDeci
             ? grid[row].filter { !$0.isEmpty }.joined(separator: " ") : ""
         let candidates = [
             JevPresentedCandidate(
-                key: RevenueRecognitionRowRoleJev.headingKey,
+                key: RevenueTableRowRoleJev.headingKey,
                 criterion: "The row is a heading (group name) for the item rows that follow it."),
             JevPresentedCandidate(
-                key: RevenueRecognitionRowRoleJev.descriptionKey,
+                key: RevenueTableRowRoleJev.descriptionKey,
                 criterion: """
                     The row explains the item row directly above it (what that item includes); it is \
                     not a group of the rows below.
@@ -98,7 +98,7 @@ struct OpenRouterRevenueRecognitionRowRoleDecider: RevenueRecognitionRowRoleDeci
             an amount and another item row with an amount. Classify the target row.
             """
         return JevDecisionRequest.json(
-            model: model, question: RevenueRecognitionRowRoleJev.question,
+            model: model, question: RevenueTableRowRoleJev.question,
             instructions: instructions, candidates: candidates, state: state)
     }
 }

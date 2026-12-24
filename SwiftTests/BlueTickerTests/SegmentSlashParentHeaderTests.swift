@@ -16,7 +16,7 @@ struct SegmentSlashParentHeaderTests {
             </table>
             """
         let tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "セグメント情報")
-        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
+        let parsed = RevenueTableCandidates.parse(tables: tables)
         let headers = parsed[0].columnHeaders.values.sorted()
         #expect(headers.contains("海外事業／証券投資／その他 / 海外事業"))
         #expect(headers.contains("海外事業／証券投資／その他 / その他"))

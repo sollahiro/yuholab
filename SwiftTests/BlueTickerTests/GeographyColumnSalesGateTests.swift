@@ -8,7 +8,7 @@ import Foundation
 @testable import BlueTickerCore
 
 @Suite struct GeographyColumnSalesGateTests {
-    private typealias Candidates = RevenueRecognitionCandidates
+    private typealias Candidates = RevenueTableCandidates
 
     /// 地域の行 1 つ + 「計」行 1 つの小さな表。`total` が nil なら合計行を持たない。
     private static func table(

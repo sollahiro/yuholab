@@ -42,7 +42,7 @@ import Testing
         let segment = await SegmentBreakdownResolver.resolve(
             reportable: reportable, consolidatedSales: denom.value,
             labelsByTag: XBRLUtils.loadLabelsByTag(in: dir), denominatorTag: denom.tag,
-            columnDecider: FakeRevenueRecognitionColumnDecider(selected: column),
+            columnDecider: FakeRevenueTableColumnDecider(selected: column),
             fiscalYearEnd: BreakdownExtractor.currentFiscalYearEnd(fromXbrlDir: dir), docID: docID,
             xbrlDir: dir)
         let segmentRows = segment.snapshot?.rows.filter { $0.rowKind == "segment" } ?? []

@@ -5,7 +5,7 @@ import Testing
 @testable import BlueTickerCore
 
 @Suite struct NestedGeographyHeaderJevPickerTests {
-    private func isolatedTable() -> RevenueRecognitionCandidates.ParsedTable {
+    private func isolatedTable() -> RevenueTableCandidates.ParsedTable {
         let html = """
             <table>
               <tr>
@@ -20,14 +20,14 @@ import Testing
             </table>
             """
         let tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
-        return RevenueRecognitionCandidates.parse(tables: tables)[0]
+        return RevenueTableCandidates.parse(tables: tables)[0]
     }
 
     @Test func keepParentAndChildRewritesHeader() async {
         let table = isolatedTable()
         #expect(table.unresolvedNestedGeographyHeaders.count == 1)
         let column = table.unresolvedNestedGeographyHeaders[0].column
-        let decider = FakeRevenueRecognitionColumnDecider(
+        let decider = FakeRevenueTableColumnDecider(
             nestedHeaderSelected: NestedGeographyHeaderJevPicker.keepParentAndChild)
         let resolved = await NestedGeographyHeaderJevPicker.resolve(
             tables: [table], decider: decider, docID: "S-iso")
@@ -41,7 +41,7 @@ import Testing
     @Test func dropChildKeepsParentOnly() async {
         let table = isolatedTable()
         let column = table.unresolvedNestedGeographyHeaders[0].column
-        let decider = FakeRevenueRecognitionColumnDecider(
+        let decider = FakeRevenueTableColumnDecider(
             nestedHeaderSelected: NestedGeographyHeaderJevPicker.dropChildAsSpanning)
         let resolved = await NestedGeographyHeaderJevPicker.resolve(
             tables: [table], decider: decider, docID: "S-iso-drop")
@@ -53,7 +53,7 @@ import Testing
     @Test func failClosedLeavesParentAndNeedsReview() async {
         let table = isolatedTable()
         let column = table.unresolvedNestedGeographyHeaders[0].column
-        let decider = FakeRevenueRecognitionColumnDecider(nestedHeaderFail: true)
+        let decider = FakeRevenueTableColumnDecider(nestedHeaderFail: true)
         let resolved = await NestedGeographyHeaderJevPicker.resolve(
             tables: [table], decider: decider, docID: "S-iso-fail")
         #expect(resolved.tables[0].columnHeaders[column] == "欧米")
@@ -67,7 +67,7 @@ import Testing
 
     @Test func disagreementFailsClosed() async {
         let table = isolatedTable()
-        let decider = FakeRevenueRecognitionColumnDecider(nestedHeaderDisagreement: true)
+        let decider = FakeRevenueTableColumnDecider(nestedHeaderDisagreement: true)
         let resolved = await NestedGeographyHeaderJevPicker.resolve(
             tables: [table], decider: decider, docID: "S-iso-split")
         #expect(resolved.needsReview)
@@ -76,7 +76,7 @@ import Testing
 
     @Test func belowThresholdFailsClosed() async {
         let table = isolatedTable()
-        let decider = FakeRevenueRecognitionColumnDecider(
+        let decider = FakeRevenueTableColumnDecider(
             nestedHeaderSelected: NestedGeographyHeaderJevPicker.keepParentAndChild,
             nestedHeaderProbability: 0.5)
         let resolved = await NestedGeographyHeaderJevPicker.resolve(
@@ -100,7 +100,7 @@ import Testing
         let table = isolatedTable()
         var clean = table
         clean.unresolvedNestedGeographyHeaders = []
-        let decider = FakeRevenueRecognitionColumnDecider(nestedHeaderFail: true)
+        let decider = FakeRevenueTableColumnDecider(nestedHeaderFail: true)
         let resolved = await NestedGeographyHeaderJevPicker.resolve(
             tables: [clean], decider: decider, docID: "S-none")
         #expect(!resolved.needsReview)

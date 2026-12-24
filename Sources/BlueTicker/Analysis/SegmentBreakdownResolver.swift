@@ -19,7 +19,7 @@ enum SegmentBreakdownResolver {
         labelsByTag: [String: String] = [:],
         denominatorTag: String? = nil,
         segmentInfoDecider: (any SegmentInfoDeciding)? = nil,
-        columnDecider: (any RevenueRecognitionColumnDeciding)? = nil,
+        columnDecider: (any RevenueTableColumnDeciding)? = nil,
         segmentProfitDecider: (any SegmentProfitDeciding)? = nil,
         fiscalYearEnd: String? = nil,
         docID: String = "",

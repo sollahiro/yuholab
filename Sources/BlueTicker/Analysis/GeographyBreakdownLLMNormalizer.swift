@@ -19,7 +19,7 @@ import Foundation
 
 /// LLM がどの表・どの期間列・どの単位を採用したかの監査情報（目視検証用）。
 /// `BreakdownSnapshot` 自体（xbrl_facts 経路と共有する契約型）は汚さず、別チャネルで返す。
-/// product_service 軸の正規化器（`RevenueRecognitionColumnNormalizer` 等）と共有する型。
+/// product_service 軸の正規化器（`RevenueTableColumnNormalizer` 等）と共有する型。
 struct LLMBreakdownAudit {
     var sourceTableIndex: Int?
     var periodColumn: String?
@@ -84,7 +84,7 @@ enum GeographyBreakdownLLMNormalizer {
     static func normalize(
         _ result: ExtractedBreakdown,
         consolidatedSales: Double?,
-        decider: any RevenueRecognitionColumnDeciding,
+        decider: any RevenueTableColumnDeciding,
         fiscalYearEnd: String?,
         docID: String,
         salesLabel: String? = nil
@@ -100,7 +100,7 @@ enum GeographyBreakdownLLMNormalizer {
         guard !result.tables.isEmpty,
               let consolidatedSales, consolidatedSales != 0 else { return (nil, nil) }
 
-        var parsed = RevenueRecognitionCandidates.parse(tables: result.tables)
+        var parsed = RevenueTableCandidates.parse(tables: result.tables)
             .map(collapsingSingleYearHeader)
         var nestedHeaderNeedsReview = false
         var nestedHeaderNotes: [String] = []
@@ -111,7 +111,7 @@ enum GeographyBreakdownLLMNormalizer {
             nestedHeaderNeedsReview = resolved.needsReview
             nestedHeaderNotes = resolved.notes
         }
-        let columns = RevenueRecognitionCandidates.amountColumns(in: parsed)
+        let columns = RevenueTableCandidates.amountColumns(in: parsed)
         guard !columns.isEmpty else { return (nil, nil) }
 
         let afterFilters = dropAssetTables(
@@ -160,7 +160,7 @@ enum GeographyBreakdownLLMNormalizer {
         let columnAggregate = JevChoiceAggregate.combine(
             columnSamples.map(JevChoiceAggregate.fromColumn))
         let choice = JevChoiceAggregate.columnChoice(from: columnAggregate)
-        let resolved = RevenueRecognitionColumnNormalizer.resolveSelection(choice, columns: offered)
+        let resolved = RevenueTableColumnNormalizer.resolveSelection(choice, columns: offered)
         let columnJev = jevPayload(
             docID: docID, samples: columnSamples, aggregate: columnAggregate)
         let pNoneNote = choice.pNone.map { String($0) } ?? "nil"
@@ -185,21 +185,21 @@ enum GeographyBreakdownLLMNormalizer {
         let wholeCompanyColumn = preferredWholeCompanyColumn(
             selectedTable, selected: selectedColumn.column)
         let regionCols = regionColumnCount(selectedTable)
-        var built: [RevenueRecognitionCandidates.BuiltRow] = []
+        var built: [RevenueTableCandidates.BuiltRow] = []
         var transposedWhole: Double?
         if regionCols >= 2 {
-            let transposed = RevenueRecognitionCandidates.transposeMetricRow(
+            let transposed = RevenueTableCandidates.transposeMetricRow(
                 table: selectedTable, wholeCompanyColumn: wholeCompanyColumn,
                 geographySales: true)
             built = dropNonGeographyMetricRows(transposed.rows)
             transposedWhole = transposed.wholeCompanyAmount
         } else {
-            (built, _) = RevenueRecognitionCandidates.buildRows(
+            (built, _) = RevenueTableCandidates.buildRows(
                 table: selectedTable, column: wholeCompanyColumn, applyParallelDimension: false,
                 keepOfWhichPartials: true)
             built = dropNonGeographyMetricRows(built)
             if built.isEmpty {
-                let transposed = RevenueRecognitionCandidates.transposeMetricRow(
+                let transposed = RevenueTableCandidates.transposeMetricRow(
                     table: selectedTable, wholeCompanyColumn: wholeCompanyColumn,
                     geographySales: true)
                 built = dropNonGeographyMetricRows(transposed.rows)
@@ -214,7 +214,7 @@ enum GeographyBreakdownLLMNormalizer {
         let columnUncertain = !columnAggregate.isConfident
         let priorPeriod = (
             selectedTable.period == "前期" && !tableHasCurrentPeriodRow(selectedTable)
-        ) || RevenueRecognitionColumnNormalizer.isPriorOnlyColumn(
+        ) || RevenueTableColumnNormalizer.isPriorOnlyColumn(
             selectedColumn, table: selectedTable)
         var warnings: [String] = []
         var needsReview =
@@ -228,12 +228,12 @@ enum GeographyBreakdownLLMNormalizer {
             break
         }
         if resolved.forceReview {
-            warnings.append(RevenueRecognitionColumnNormalizer.warningNoneOfTheseOverridden)
+            warnings.append(RevenueTableColumnNormalizer.warningNoneOfTheseOverridden)
         }
         if priorPeriod { warnings.append(warningPriorPeriodColumn) }
         if nestedHeaderNeedsReview { warnings.append(warningNestedGeographyHeaderUnresolved) }
 
-        let tableTotalAmount = RevenueRecognitionCandidates.tableTotal(
+        let tableTotalAmount = RevenueTableCandidates.tableTotal(
             table: selectedTable, column: wholeCompanyColumn)?.amount
         let scaleRef = transposedWhole
             ?? tableTotalAmount
@@ -298,9 +298,9 @@ enum GeographyBreakdownLLMNormalizer {
         rows = dropCoarseOverseasWhenFinerRegionsExist(rows)
         rows = rows.filter { row in
             guard row.rowKind == "segment" else { return true }
-            if RevenueRecognitionCandidates.isPeriodHeadingLabel(row.labelRaw) { return false }
+            if RevenueTableCandidates.isPeriodHeadingLabel(row.labelRaw) { return false }
             if row.labelRaw.contains("金額") { return false }
-            if RevenueRecognitionCandidates.isGeographySalesMetricLabel(row.labelRaw),
+            if RevenueTableCandidates.isGeographySalesMetricLabel(row.labelRaw),
                !looksLikeGeographyLabel(row.labelRaw)
                 && !row.labelRaw.contains("その他の地域") && !row.labelRaw.contains("その他地域")
             {
@@ -531,7 +531,7 @@ enum GeographyBreakdownLLMNormalizer {
     /// 表の総合計ラベル（計／合計）。小計・海外計は総合計ではない。
     /// 素の「連結」は純収益（金融費用控除後）の表でだけ総合計とみなす（野村: 地域行の総合計「連　結」）。
     static func isTableGrandTotalLabel(_ label: String, netRevenueTable: Bool = false) -> Bool {
-        let compact = RevenueRecognitionCandidates.compactCell(label)
+        let compact = RevenueTableCandidates.compactCell(label)
         if compact.contains("小計") { return false }
         if compact == "海外計" || compact == "海外合計" { return false }
         if netRevenueTable, compact.filter({ !$0.isWhitespace }) == "連結" { return true }
@@ -571,7 +571,7 @@ enum GeographyBreakdownLLMNormalizer {
     /// 遡及修正で表の計と IS がずれても IS を維持する（3382 の穴を内部小計で塞がない。
     /// 6758 の比較年度は表の計が完全でも報告ベースが違うので NR）。
     static func coverageCheckAnchor(
-        table: RevenueRecognitionCandidates.ParsedTable,
+        table: RevenueTableCandidates.ParsedTable,
         consolidatedSales: Double,
         tableGrandTotal: Double?,
         salesLabel: String? = nil
@@ -596,7 +596,7 @@ enum GeographyBreakdownLLMNormalizer {
     /// 証券業の「収益合計（金融費用控除後）」（純収益。損益計算書の収益合計＝総額とは基準が違う）
     /// も同じく表の総合計をアンカーにする（野村 S100YC5C: 収益合計の下に「金融費用控除後」の純収益行がある表）。
     static func tableUsesNonSalesRevenueLine(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Bool {
         if gridHasNetRevenueCell(table.grid) {
             return true
@@ -605,7 +605,7 @@ enum GeographyBreakdownLLMNormalizer {
             + Array(table.columnHeaders.values)
             + table.items.map(\.label) + table.totals.map(\.label)
         return labels.contains { label in
-            let compact = RevenueRecognitionCandidates.compactCell(label)
+            let compact = RevenueTableCandidates.compactCell(label)
             return compact.contains("経常収益") || compact.contains("営業収益")
                 || compact.contains("保険収益")
         }
@@ -615,15 +615,15 @@ enum GeographyBreakdownLLMNormalizer {
     /// 列キーが当期でもセルが前期なら公開しない。
     static func extractedMatchesPriorYearColumn(
         rows: [BreakdownRow],
-        table: RevenueRecognitionCandidates.ParsedTable,
-        selectedColumn: RevenueRecognitionCandidates.AmountColumn,
+        table: RevenueTableCandidates.ParsedTable,
+        selectedColumn: RevenueTableCandidates.AmountColumn,
         multiplier: Double
     ) -> Bool {
         let segments = rows.filter { $0.rowKind == "segment" }
         guard !segments.isEmpty else { return false }
-        let priorColumns = RevenueRecognitionCandidates.amountColumns(in: [table]).filter {
+        let priorColumns = RevenueTableCandidates.amountColumns(in: [table]).filter {
             $0.column != selectedColumn.column
-                && RevenueRecognitionColumnNormalizer.isPriorOnlyColumn($0, table: table)
+                && RevenueTableColumnNormalizer.isPriorOnlyColumn($0, table: table)
         }
         guard !priorColumns.isEmpty else { return false }
         if amountsMatchColumn(
@@ -640,8 +640,8 @@ enum GeographyBreakdownLLMNormalizer {
     /// 同一ラベルが売上と資産で二度出る表は、どれか1つの出現に一致すれば足りる。
     static func extractedMismatchesSelectedColumn(
         rows: [BreakdownRow],
-        table: RevenueRecognitionCandidates.ParsedTable,
-        selectedColumn: RevenueRecognitionCandidates.AmountColumn,
+        table: RevenueTableCandidates.ParsedTable,
+        selectedColumn: RevenueTableCandidates.AmountColumn,
         multiplier: Double
     ) -> Bool {
         let segments = rows.filter { $0.rowKind == "segment" }
@@ -660,7 +660,7 @@ enum GeographyBreakdownLLMNormalizer {
 
     private static func amountsMatchColumn(
         _ segments: [BreakdownRow],
-        table: RevenueRecognitionCandidates.ParsedTable,
+        table: RevenueTableCandidates.ParsedTable,
         column: Int,
         multiplier: Double
     ) -> Bool {
@@ -674,11 +674,11 @@ enum GeographyBreakdownLLMNormalizer {
     }
 
     private static func allAmountsByCompactLabel(
-        table: RevenueRecognitionCandidates.ParsedTable,
+        table: RevenueTableCandidates.ParsedTable,
         column: Int,
         multiplier: Double
     ) -> [String: [Double]] {
-        let amounts = RevenueRecognitionCandidates.dataAmounts(table: table, column: column)
+        let amounts = RevenueTableCandidates.dataAmounts(table: table, column: column)
         var map: [String: [Double]] = [:]
         for item in table.items {
             guard let value = amounts[item.row] else { continue }
@@ -692,10 +692,10 @@ enum GeographyBreakdownLLMNormalizer {
     }
 
     static func reviewPeriodColumnValues(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> [GeographyReviewPeriodColumn] {
-        RevenueRecognitionCandidates.amountColumns(in: [table]).map { column in
-            let amounts = RevenueRecognitionCandidates.dataAmounts(
+        RevenueTableCandidates.amountColumns(in: [table]).map { column in
+            let amounts = RevenueTableCandidates.dataAmounts(
                 table: table, column: column.column)
             var byLabel: [String: Double] = [:]
             for item in table.items {
@@ -705,7 +705,7 @@ enum GeographyBreakdownLLMNormalizer {
             return GeographyReviewPeriodColumn(
                 key: column.key,
                 header: column.header,
-                priorOnly: RevenueRecognitionColumnNormalizer.isPriorOnlyColumn(
+                priorOnly: RevenueTableColumnNormalizer.isPriorOnlyColumn(
                     column, table: table),
                 amounts: byLabel)
         }
@@ -713,8 +713,8 @@ enum GeographyBreakdownLLMNormalizer {
 
     static func canRecoverLowConfidence(_ snapshot: BreakdownSnapshot) -> Bool {
         snapshot.needsReview
-            && snapshot.warnings.contains(RevenueRecognitionColumnNormalizer.warningLowConfidence)
-            && !snapshot.warnings.contains(RevenueRecognitionColumnNormalizer.warningNoneOfTheseOverridden)
+            && snapshot.warnings.contains(RevenueTableColumnNormalizer.warningLowConfidence)
+            && !snapshot.warnings.contains(RevenueTableColumnNormalizer.warningNoneOfTheseOverridden)
             && !hasHardGuardWarnings(snapshot.warnings)
             && snapshot.rows.contains { $0.rowKind == "segment" }
     }
@@ -723,19 +723,19 @@ enum GeographyBreakdownLLMNormalizer {
     private static let subtotalRelativeTolerance = 0.005
 
     static func offeredColumns(
-        _ columns: [RevenueRecognitionCandidates.AmountColumn],
-        tables: [RevenueRecognitionCandidates.ParsedTable]
-    ) -> [RevenueRecognitionCandidates.AmountColumn] {
+        _ columns: [RevenueTableCandidates.AmountColumn],
+        tables: [RevenueTableCandidates.ParsedTable]
+    ) -> [RevenueTableCandidates.AmountColumn] {
         let byIndex = Dictionary(uniqueKeysWithValues: tables.map { ($0.tableIndex, $0) })
         let usable = columns.filter { column in
             guard let table = byIndex[column.tableIndex] else { return true }
-            if RevenueRecognitionColumnNormalizer.isPriorOnlyColumn(column, table: table) {
+            if RevenueTableColumnNormalizer.isPriorOnlyColumn(column, table: table) {
                 return false
             }
-            let header = RevenueRecognitionCandidates.collapsedCell(column.header)
-            if RevenueRecognitionCandidates.isOfWhichColumnHeader(column.header) { return false }
+            let header = RevenueTableCandidates.collapsedCell(column.header)
+            if RevenueTableCandidates.isOfWhichColumnHeader(column.header) { return false }
             // 2021年度 / 日本 は年スライス。裸の 2025年度 は前期/当期列として残す（6758）。
-            if RevenueRecognitionCandidates.isYearSlicedGeographyColumnHeader(header) {
+            if RevenueTableCandidates.isYearSlicedGeographyColumnHeader(header) {
                 return false
             }
             if header.contains("％") || header.contains("%") || header.contains("構成比") {
@@ -747,11 +747,11 @@ enum GeographyBreakdownLLMNormalizer {
             regionColumnCount($0) >= 2 && tableHasGeographySalesMetric($0)
         }
         let tablesForOffer = regionColumnTables.isEmpty ? tables : regionColumnTables
-        var preferred: [RevenueRecognitionCandidates.AmountColumn] = []
+        var preferred: [RevenueTableCandidates.AmountColumn] = []
         for table in tablesForOffer {
             let tableCols = usable.filter { $0.tableIndex == table.tableIndex }
             let totals = tableCols.filter {
-                RevenueRecognitionCandidates.isAggregateColumnHeader($0.header)
+                RevenueTableCandidates.isAggregateColumnHeader($0.header)
             }
             let rowGeo = (table.items.map(\.label) + table.totals.map(\.label)).filter { label in
                 looksLikeGeographyLabel(label)
@@ -776,15 +776,15 @@ enum GeographyBreakdownLLMNormalizer {
     /// 合計がどの単位でも合わない列を外す。合計が読めない列は触らない。一致する列が無ければ何も外さない
     /// （候補が空になる・正しい表が合計の定義違いで落ちる害を避ける）。
     static func dropColumnsContradictingConsolidatedSales(
-        _ offered: [RevenueRecognitionCandidates.AmountColumn],
-        tables: [RevenueRecognitionCandidates.ParsedTable],
+        _ offered: [RevenueTableCandidates.AmountColumn],
+        tables: [RevenueTableCandidates.ParsedTable],
         consolidatedSales: Double
-    ) -> [RevenueRecognitionCandidates.AmountColumn] {
+    ) -> [RevenueTableCandidates.AmountColumn] {
         guard offered.count > 1, consolidatedSales != 0 else { return offered }
         enum Fit { case matches, contradicts, unknown }
-        func fit(_ column: RevenueRecognitionCandidates.AmountColumn) -> Fit {
+        func fit(_ column: RevenueTableCandidates.AmountColumn) -> Fit {
             guard let table = tables.first(where: { $0.tableIndex == column.tableIndex }),
-                let total = RevenueRecognitionCandidates.tableTotal(table: table, column: column.column)?.amount,
+                let total = RevenueTableCandidates.tableTotal(table: table, column: column.column)?.amount,
                 total != 0
             else { return .unknown }
             let inBand = ["yen", "thousand_yen", "million_yen"].contains { unit in
@@ -799,7 +799,7 @@ enum GeographyBreakdownLLMNormalizer {
         guard kept.count < offered.count else { return offered }
         // 合計の食い違いで外した列がある書類に限り、セグメント間の行を持つ表（所在地別セグメント表。
         // 「連結」列は合計が合っても行は内部取引込みの「計」から作る）の列も、外部顧客の売上表が残るなら外す。
-        func hasInterSegmentRow(_ column: RevenueRecognitionCandidates.AmountColumn) -> Bool {
+        func hasInterSegmentRow(_ column: RevenueTableCandidates.AmountColumn) -> Bool {
             tables.first(where: { $0.tableIndex == column.tableIndex })?
                 .items.contains { $0.label.contains("セグメント間") } ?? false
         }
@@ -808,7 +808,7 @@ enum GeographyBreakdownLLMNormalizer {
     }
 
     static func regionColumnCount(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Int {
         let headerBlock = table.grid.prefix(table.headerRowCount)
         let yearSlicedHeader = headerFiscalYearLabels(table).count >= 2
@@ -817,7 +817,7 @@ enum GeographyBreakdownLLMNormalizer {
         // 事業列の「その他」を地域列と数えて転置し、事業名の行を作っていた。
         let labelColumns = rowLabelColumns(table)
         let headerValues = table.columnHeaders.filter { !labelColumns.contains($0.key) }.values.filter {
-            !RevenueRecognitionCandidates.isYearSlicedGeographyColumnHeader($0)
+            !RevenueTableCandidates.isYearSlicedGeographyColumnHeader($0)
         }
         // 2021年度 / 日本・2022年度 / 日本 と年をまたぐ表の下段セル「日本」を地域列に数えると、
         // 年スライス表が offeredColumns を独占して単純な 当連結会計年度 表が落ちる。
@@ -829,14 +829,14 @@ enum GeographyBreakdownLLMNormalizer {
             }
         let headers = Array(headerValues) + gridValues
         return Set(headers.filter {
-            RevenueRecognitionCandidates.isGeographyRegionColumnHeader($0)
-                && !RevenueRecognitionCandidates.isOfWhichColumnHeader($0)
-        }.map { RevenueRecognitionCandidates.collapsedCell($0) }).count
+            RevenueTableCandidates.isGeographyRegionColumnHeader($0)
+                && !RevenueTableCandidates.isOfWhichColumnHeader($0)
+        }.map { RevenueTableCandidates.collapsedCell($0) }).count
     }
 
     /// 本体行の全セルに数字が無い列（行ラベル列）。
     static func rowLabelColumns(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Set<Int> {
         let body = table.grid.dropFirst(table.headerRowCount)
         guard !body.isEmpty else { return [] }
@@ -852,12 +852,12 @@ enum GeographyBreakdownLLMNormalizer {
 
     /// 見出し行に出る YYYY年度 の種類。
     static func headerFiscalYearLabels(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Set<String> {
         var years = Set<String>()
         for row in table.grid.prefix(table.headerRowCount) {
             for cell in row {
-                let compact = RevenueRecognitionCandidates.collapsedCell(cell)
+                let compact = RevenueTableCandidates.collapsedCell(cell)
                 guard let range = compact.range(
                     of: #"[0-9０-９]{4}年度"#, options: .regularExpression)
                 else { continue }
@@ -871,8 +871,8 @@ enum GeographyBreakdownLLMNormalizer {
     /// 年は表の期間見出しであって列を分ける軸ではない。列見出しから年を外し、地域列として読む。
     /// 年が2つ以上並ぶ年スライス表は変えない（`offeredColumns` が YYYY年度 / 日本 を出さない）。
     static func collapsingSingleYearHeader(
-        _ table: RevenueRecognitionCandidates.ParsedTable
-    ) -> RevenueRecognitionCandidates.ParsedTable {
+        _ table: RevenueTableCandidates.ParsedTable
+    ) -> RevenueTableCandidates.ParsedTable {
         let years = headerFiscalYearLabels(table)
         guard years.count == 1, let year = years.first else { return table }
         var copy = table
@@ -880,65 +880,65 @@ enum GeographyBreakdownLLMNormalizer {
         for (column, header) in table.columnHeaders {
             let parts = table.columnHeaderParts[column]
                 ?? header.components(separatedBy: " / ")
-            let kept = parts.filter { RevenueRecognitionCandidates.collapsedCell($0) != year }
+            let kept = parts.filter { RevenueTableCandidates.collapsedCell($0) != year }
             guard kept.count < parts.count, !kept.isEmpty else { continue }
-            let join = RevenueRecognitionCandidates.headerJoin(kept)
+            let join = RevenueTableCandidates.headerJoin(kept)
             copy.columnHeaders[column] = join.joined
             copy.columnHeaderParts[column] = join.parts
             changed = true
         }
         if changed {
-            var joins: [Int: RevenueRecognitionCandidates.ColumnHeaderJoin] = [:]
+            var joins: [Int: RevenueTableCandidates.ColumnHeaderJoin] = [:]
             for (column, header) in copy.columnHeaders {
                 let parts = copy.columnHeaderParts[column]
                     ?? header.components(separatedBy: " / ")
-                joins[column] = RevenueRecognitionCandidates.headerJoin(parts)
+                joins[column] = RevenueTableCandidates.headerJoin(parts)
             }
             copy.unresolvedNestedGeographyHeaders =
-                RevenueRecognitionCandidates.applyNestedGeographyHeaderSiblingRepair(
+                RevenueTableCandidates.applyNestedGeographyHeaderSiblingRepair(
                     headers: &copy.columnHeaders, joins: joins)
         }
         return copy
     }
 
     static func preferredWholeCompanyColumn(
-        _ table: RevenueRecognitionCandidates.ParsedTable, selected: Int
+        _ table: RevenueTableCandidates.ParsedTable, selected: Int
     ) -> Int {
         guard regionColumnCount(table) >= 2 else { return selected }
         let totals = table.columnHeaders.filter {
-            RevenueRecognitionCandidates.isAggregateColumnHeader($0.value)
+            RevenueTableCandidates.isAggregateColumnHeader($0.value)
         }
         return totals.keys.sorted().last ?? selected
     }
 
     static func looksLikeGeographyLabel(_ label: String) -> Bool {
-        let compact = RevenueRecognitionCandidates.collapsedCell(label)
+        let compact = RevenueTableCandidates.collapsedCell(label)
         return Xbrl.segmentGeographyLabelKeywordsJa.contains { compact.contains($0) }
     }
 
     static func tableHasGeographySalesMetric(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Bool {
         let labels = table.items.map(\.label) + table.totals.map(\.label)
             + table.grid.prefix(6).compactMap(\.first)
         if labels.contains(where: { $0.contains("政府債") || $0.contains("有価証券") }) {
             return false
         }
-        return labels.contains { RevenueRecognitionCandidates.isGeographySalesMetricLabel($0) }
-            || RevenueRecognitionCandidates.geographySalesMetricRowIndex(table) != nil
+        return labels.contains { RevenueTableCandidates.isGeographySalesMetricLabel($0) }
+            || RevenueTableCandidates.geographySalesMetricRowIndex(table) != nil
     }
 
     static func dropAssetTables(
-        _ tables: [RevenueRecognitionCandidates.ParsedTable]
-    ) -> [RevenueRecognitionCandidates.ParsedTable] {
+        _ tables: [RevenueTableCandidates.ParsedTable]
+    ) -> [RevenueTableCandidates.ParsedTable] {
         let sales = tables.filter { !isAssetMetricTable($0) && !isUnitStubTable($0) }
         return sales.isEmpty ? tables : sales
     }
 
     /// 顧客別表など、地域ラベルが無い表は列候補から外す（4575 の主要顧客表）。
     static func dropNonGeographyTables(
-        _ tables: [RevenueRecognitionCandidates.ParsedTable]
-    ) -> [RevenueRecognitionCandidates.ParsedTable] {
+        _ tables: [RevenueTableCandidates.ParsedTable]
+    ) -> [RevenueTableCandidates.ParsedTable] {
         let geo = tables.filter(isGeographyContentTable)
         return geo.isEmpty ? tables : geo
     }
@@ -946,8 +946,8 @@ enum GeographyBreakdownLLMNormalizer {
     /// 製品×地域マトリクスは、同じ合計の地域行テーブルがあるときだけ落とす（6762）。
     /// 任天堂型はマトリクスの合計行が地域内訳なので、近い単純表が無いときは残す。
     static func dropProductGeographyMatricesWhenSimpleExists(
-        _ tables: [RevenueRecognitionCandidates.ParsedTable]
-    ) -> [RevenueRecognitionCandidates.ParsedTable] {
+        _ tables: [RevenueTableCandidates.ParsedTable]
+    ) -> [RevenueTableCandidates.ParsedTable] {
         let matrices = tables.filter(isProductGeographyMatrix)
         let simple = tables.filter(isSimpleGeographyTable)
         guard !matrices.isEmpty, !simple.isEmpty else { return tables }
@@ -961,7 +961,7 @@ enum GeographyBreakdownLLMNormalizer {
     }
 
     static func isSimpleGeographyTable(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Bool {
         guard !isProductGeographyMatrix(table) else { return false }
         let geoItems = table.items.filter { looksLikeGeographyLabel($0.label) }
@@ -969,27 +969,27 @@ enum GeographyBreakdownLLMNormalizer {
     }
 
     static func isProductGeographyMatrix(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Bool {
         guard regionColumnCount(table) >= 2 else { return false }
         let nonGeo = table.items.filter { item in
             let label = item.label
             return !looksLikeGeographyLabel(label)
-                && !RevenueRecognitionCandidates.isTotalLabel(label)
-                && !RevenueRecognitionCandidates.isGeographySalesMetricLabel(label)
-                && !RevenueRecognitionCandidates.isPeriodHeadingLabel(label)
-                && !RevenueRecognitionCandidates.isAssetMetricLabel(label)
+                && !RevenueTableCandidates.isTotalLabel(label)
+                && !RevenueTableCandidates.isGeographySalesMetricLabel(label)
+                && !RevenueTableCandidates.isPeriodHeadingLabel(label)
+                && !RevenueTableCandidates.isAssetMetricLabel(label)
         }
         return nonGeo.count >= 2
     }
 
     static func tableMaxAmount(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Double? {
         var maxAmount: Double?
         for row in table.grid.dropFirst(table.headerRowCount) {
             for cell in row {
-                guard let amount = RevenueRecognitionCandidates.parseAmount(cell) else { continue }
+                guard let amount = RevenueTableCandidates.parseAmount(cell) else { continue }
                 maxAmount = max(maxAmount ?? amount, amount)
             }
         }
@@ -997,7 +997,7 @@ enum GeographyBreakdownLLMNormalizer {
     }
 
     static func isGeographyContentTable(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Bool {
         var labels = [table.precedingCaption ?? ""]
             + Array(table.columnHeaders.values)
@@ -1019,35 +1019,35 @@ enum GeographyBreakdownLLMNormalizer {
 
     /// dedicated の Prior コンテキストでも、表内に当期行があれば当期内訳に使う。
     static func tableHasCurrentPeriodRow(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Bool {
-        RevenueRecognitionCandidates.tableHasCurrentPeriodRow(table)
+        RevenueTableCandidates.tableHasCurrentPeriodRow(table)
     }
 
     static func dropNonGeographyMetricRows(
-        _ rows: [RevenueRecognitionCandidates.BuiltRow]
-    ) -> [RevenueRecognitionCandidates.BuiltRow] {
+        _ rows: [RevenueTableCandidates.BuiltRow]
+    ) -> [RevenueTableCandidates.BuiltRow] {
         var skippingAsset = false
-        var kept: [RevenueRecognitionCandidates.BuiltRow] = []
+        var kept: [RevenueTableCandidates.BuiltRow] = []
         for row in rows {
-            let label = RevenueRecognitionCandidates.displayLabel(
+            let label = RevenueTableCandidates.displayLabel(
                 categoryGroup: row.categoryGroup, category: row.category)
             let group = row.categoryGroup
-            if RevenueRecognitionCandidates.isAssetMetricLabel(label)
-                || RevenueRecognitionCandidates.isAssetMetricLabel(group)
+            if RevenueTableCandidates.isAssetMetricLabel(label)
+                || RevenueTableCandidates.isAssetMetricLabel(group)
             {
                 skippingAsset = true
                 continue
             }
             if skippingAsset { continue }
-            if RevenueRecognitionCandidates.isPeriodHeadingLabel(label) { continue }
-            if RevenueRecognitionCandidates.isPercentMetricLabel(label) { continue }
+            if RevenueTableCandidates.isPeriodHeadingLabel(label) { continue }
+            if RevenueTableCandidates.isPercentMetricLabel(label) { continue }
             if label.contains("単位") || label.contains("金額") || label.hasPrefix("Ⅰ")
                 || label.hasPrefix("Ⅱ") || label.hasPrefix("I．") || label.hasPrefix("I.")
             {
                 continue
             }
-            if RevenueRecognitionCandidates.isGeographySalesMetricLabel(label),
+            if RevenueTableCandidates.isGeographySalesMetricLabel(label),
                !looksLikeGeographyLabel(label)
                 && !label.contains("その他の地域") && !label.contains("その他地域")
             {
@@ -1062,7 +1062,7 @@ enum GeographyBreakdownLLMNormalizer {
         return kept
     }
 
-    static func isAssetMetricTable(_ table: RevenueRecognitionCandidates.ParsedTable) -> Bool {
+    static func isAssetMetricTable(_ table: RevenueTableCandidates.ParsedTable) -> Bool {
         // 直前キャプションの「売上高」で PPE 表を残さない（6758）。
         let labels = table.items.map(\.label) + table.totals.map(\.label)
             + Array(table.columnHeaders.values)
@@ -1070,7 +1070,7 @@ enum GeographyBreakdownLLMNormalizer {
         let body = labels.joined(separator: " ")
         if body.contains("固定資産") || body.contains("非流動資産") || body.contains("長期性資産") {
             let hasSales = labels.contains { label in
-                let compact = RevenueRecognitionCandidates.compactCell(label)
+                let compact = RevenueTableCandidates.compactCell(label)
                 return compact.contains("売上") || compact.contains("外部顧客")
                     || compact.contains("営業収益") || compact == "収益"
             }
@@ -1079,11 +1079,11 @@ enum GeographyBreakdownLLMNormalizer {
         return false
     }
 
-    static func isUnitStubTable(_ table: RevenueRecognitionCandidates.ParsedTable) -> Bool {
+    static func isUnitStubTable(_ table: RevenueTableCandidates.ParsedTable) -> Bool {
         let labels = table.items.map(\.label) + table.totals.map(\.label)
             + Array(table.columnHeaders.values)
         let stub = labels.contains { label in
-            let compact = RevenueRecognitionCandidates.compactCell(label)
+            let compact = RevenueTableCandidates.compactCell(label)
             return compact.contains("単位") || compact.hasPrefix("Ⅰ") || compact.hasPrefix("I．")
                 || compact.hasPrefix("I.")
         }
@@ -1118,7 +1118,7 @@ enum GeographyBreakdownLLMNormalizer {
                 child: childForMatch, among: rows, parentIndices: parentIndices, excluding: idx)
             else { return row }
             let parentLabel = stripStackedOfWhichAnnotation(rows[parentIdx].labelRaw)
-            let childLabel = RevenueRecognitionCandidates.strippedOfWhichDetailName(row.labelRaw)
+            let childLabel = RevenueTableCandidates.strippedOfWhichDetailName(row.labelRaw)
             var copy = row
             copy.rowKind = "subtotal"
             copy.categoryGroup = parentLabel
@@ -1155,7 +1155,7 @@ enum GeographyBreakdownLLMNormalizer {
     private static func bestOfWhichParentIndex(
         child: BreakdownRow, among rows: [BreakdownRow], parentIndices: [Int], excluding: Int
     ) -> Int? {
-        let implied = RevenueRecognitionCandidates.ofWhichImpliedParent(child.labelRaw)
+        let implied = RevenueTableCandidates.ofWhichImpliedParent(child.labelRaw)
         if let implied {
             let hits = parentIndices.filter { idx in
                 idx != excluding
@@ -1240,7 +1240,7 @@ enum GeographyBreakdownLLMNormalizer {
     ]
 
     static func compactGeographyLabel(_ label: String) -> String {
-        var token = RevenueRecognitionCandidates.compactCell(label)
+        var token = RevenueTableCandidates.compactCell(label)
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "\u{3000}", with: "")
             .replacingOccurrences(of: "（", with: "(")
@@ -1252,12 +1252,12 @@ enum GeographyBreakdownLLMNormalizer {
     }
 
     static func geographyPublishedLabel(
-        _ row: RevenueRecognitionCandidates.BuiltRow
+        _ row: RevenueTableCandidates.BuiltRow
     ) -> String {
         let group = compactGeographyLabel(row.categoryGroup)
         if let category = row.category.map(compactGeographyLabel), !category.isEmpty {
-            if RevenueRecognitionCandidates.isGeographySalesMetricLabel(group)
-                || RevenueRecognitionCandidates.isAssetMetricLabel(group)
+            if RevenueTableCandidates.isGeographySalesMetricLabel(group)
+                || RevenueTableCandidates.isAssetMetricLabel(group)
             {
                 return stripStackedOfWhichAnnotation(category)
             }
@@ -1267,9 +1267,9 @@ enum GeographyBreakdownLLMNormalizer {
                 }
                 return stripStackedOfWhichAnnotation(group)
             }
-            if RevenueRecognitionCandidates.isOtherResidualChild(category),
+            if RevenueTableCandidates.isOtherResidualChild(category),
                !group.isEmpty, group != category,
-               !RevenueRecognitionCandidates.isGeographySalesMetricLabel(group),
+               !RevenueTableCandidates.isGeographySalesMetricLabel(group),
                !isOfWhichGeographyLabel(group)
             {
                 return stripStackedOfWhichAnnotation(group + category)
@@ -1280,7 +1280,7 @@ enum GeographyBreakdownLLMNormalizer {
     }
 
     static func stripStackedOfWhichAnnotation(_ label: String) -> String {
-        RevenueRecognitionCandidates.geographyParentBeforeOfWhichAnnotation(label) ?? label
+        RevenueTableCandidates.geographyParentBeforeOfWhichAnnotation(label) ?? label
     }
 
     static func stripGeographyLabelFootnotes(_ label: String) -> String {
@@ -1349,10 +1349,10 @@ enum GeographyBreakdownLLMNormalizer {
     }
 
     static func isOfWhichGeographyLabel(_ label: String) -> Bool {
-        if RevenueRecognitionCandidates.geographyParentBeforeOfWhichAnnotation(label) != nil {
+        if RevenueTableCandidates.geographyParentBeforeOfWhichAnnotation(label) != nil {
             return false
         }
-        let compact = RevenueRecognitionCandidates.collapsedCell(label)
+        let compact = RevenueTableCandidates.collapsedCell(label)
         return compact.contains("うち") || compact.hasPrefix("内、") || compact.hasPrefix("内,")
             || (compact.hasPrefix("(") && (compact.contains("うち") || compact.contains("米国")))
     }
@@ -1389,8 +1389,8 @@ enum GeographyBreakdownLLMNormalizer {
             return "reconciling"
         }
         // 連結売上高 / 海外合計 は表の合計・グループ小計。segment に残すと分母が二重になる（7734）。
-        if RevenueRecognitionCandidates.isTotalLabel(label)
-            || RevenueRecognitionCandidates.isGroupSubtotalLabel(label)
+        if RevenueTableCandidates.isTotalLabel(label)
+            || RevenueTableCandidates.isGroupSubtotalLabel(label)
             || label.contains("連結売上") || label == "連結" || label.contains("連結合計")
             || label == "海外計" || label == "海外合計" || label.hasSuffix("合計")
             || label.contains("海外売上収益") || label.contains("海外売上高")
@@ -1401,18 +1401,18 @@ enum GeographyBreakdownLLMNormalizer {
     }
 
     private static func appendSubtotalRows(
-        from table: RevenueRecognitionCandidates.ParsedTable,
+        from table: RevenueTableCandidates.ParsedTable,
         column: Int,
         multiplier: Double,
         into rows: inout [BreakdownRow],
         strippedFootnotes: inout [String]
     ) {
-        let amounts = RevenueRecognitionCandidates.dataAmounts(table: table, column: column)
+        let amounts = RevenueTableCandidates.dataAmounts(table: table, column: column)
         var existing = Set(rows.map(\.labelRaw))
         let firstAssetRow = table.grid.enumerated().dropFirst(table.headerRowCount)
             .compactMap { index, row -> Int? in
-                let label = RevenueRecognitionCandidates.compactCell(row.first ?? "")
-                return RevenueRecognitionCandidates.isAssetMetricLabel(label) ? index : nil
+                let label = RevenueTableCandidates.compactCell(row.first ?? "")
+                return RevenueTableCandidates.isAssetMetricLabel(label) ? index : nil
             }.first
         for total in table.totals {
             if let firstAssetRow, total.row >= firstAssetRow { continue }
@@ -1420,7 +1420,7 @@ enum GeographyBreakdownLLMNormalizer {
             if raw != total.label {
                 strippedFootnotes.append("\(total.label)→\(raw)")
             }
-            if RevenueRecognitionCandidates.isGeographySalesMetricLabel(raw),
+            if RevenueTableCandidates.isGeographySalesMetricLabel(raw),
                !looksLikeGeographyLabel(raw)
             {
                 continue
@@ -1442,12 +1442,12 @@ enum GeographyBreakdownLLMNormalizer {
     }
 
     private static func jevPayload(
-        docID: String, samples: [RevenueRecognitionColumnChoice],
+        docID: String, samples: [RevenueTableColumnChoice],
         aggregate: JevChoiceAggregate.Result
     ) -> SegmentNoteJevAuditPayload {
         let calls = samples.map { sample in
             SegmentNoteJevCallPayload(
-                question: RevenueRecognitionColumnNormalizer.question,
+                question: RevenueTableColumnNormalizer.question,
                 options: sample.options.isEmpty ? aggregate.options : sample.options,
                 selected: sample.selected,
                 probability: sample.confidence,
@@ -1458,7 +1458,7 @@ enum GeographyBreakdownLLMNormalizer {
             code: "", docID: docID, axis: breakdownAxisGeography,
             model: aggregate.model.isEmpty
                 ? (samples.first?.model ?? "") : aggregate.model,
-            threshold: RevenueRecognitionColumnNormalizer.confidenceThreshold,
+            threshold: RevenueTableColumnNormalizer.confidenceThreshold,
             applied: false, needsReview: false, sentences: [],
             calls: calls)
     }
@@ -1471,7 +1471,7 @@ enum GeographyBreakdownLLMNormalizer {
             payload.applied = applied
             payload.needsReview = needsReview
             for index in payload.calls.indices
-            where payload.calls[index].question == RevenueRecognitionColumnNormalizer.question {
+            where payload.calls[index].question == RevenueTableColumnNormalizer.question {
                 payload.calls[index].applied = applied
             }
             return payload
@@ -1481,12 +1481,12 @@ enum GeographyBreakdownLLMNormalizer {
     }
 
     private static func sampleColumnChoices(
-        decider: any RevenueRecognitionColumnDeciding,
-        columns: [RevenueRecognitionCandidates.AmountColumn],
-        tables: [RevenueRecognitionCandidates.ParsedTable],
+        decider: any RevenueTableColumnDeciding,
+        columns: [RevenueTableCandidates.AmountColumn],
+        tables: [RevenueTableCandidates.ParsedTable],
         fiscalYearEnd: String?,
         docID: String
-    ) async -> [RevenueRecognitionColumnChoice] {
+    ) async -> [RevenueTableColumnChoice] {
         await JevDecisionSampler.collect {
             await decider.chooseColumn(
                 columns: columns, tables: tables,
@@ -1501,7 +1501,7 @@ enum GeographyBreakdownLLMNormalizer {
     static func applyFinalReview(
         snapshot: BreakdownSnapshot,
         audit: LLMBreakdownAudit,
-        table: RevenueRecognitionCandidates.ParsedTable,
+        table: RevenueTableCandidates.ParsedTable,
         reviewer: any GeographyExtractionReviewing,
         docID: String,
         consolidatedSales: Double
@@ -1581,15 +1581,15 @@ enum GeographyBreakdownLLMNormalizer {
     }
 }
 
-struct OpenRouterGeographyColumnDecider: RevenueRecognitionColumnDeciding, GeographyExtractionReviewing,
+struct OpenRouterGeographyColumnDecider: RevenueTableColumnDeciding, GeographyExtractionReviewing,
     NestedGeographyHeaderDeciding
 {
     let client: any DecisionsCompleting
     var model: String = Api.openrouterDecisionsModel
 
     func classifyNestedGeographyHeader(
-        table: RevenueRecognitionCandidates.ParsedTable,
-        header: RevenueRecognitionCandidates.UnresolvedNestedGeographyHeader,
+        table: RevenueTableCandidates.ParsedTable,
+        header: RevenueTableCandidates.UnresolvedNestedGeographyHeader,
         docID: String
     ) async -> JevChoiceAggregate.Sample {
         await OpenRouterNestedGeographyHeaderDecider(client: client, model: model)
@@ -1597,13 +1597,13 @@ struct OpenRouterGeographyColumnDecider: RevenueRecognitionColumnDeciding, Geogr
     }
 
     func chooseColumn(
-        columns: [RevenueRecognitionCandidates.AmountColumn],
-        tables: [RevenueRecognitionCandidates.ParsedTable],
+        columns: [RevenueTableCandidates.AmountColumn],
+        tables: [RevenueTableCandidates.ParsedTable],
         fiscalYearEnd: String?,
         docID: String
-    ) async -> RevenueRecognitionColumnChoice {
-        let options = columns.map(\.key) + [RevenueRecognitionColumnNormalizer.noneOfThese]
-        let unavailable = RevenueRecognitionColumnChoice(
+    ) async -> RevenueTableColumnChoice {
+        let options = columns.map(\.key) + [RevenueTableColumnNormalizer.noneOfThese]
+        let unavailable = RevenueTableColumnChoice(
             selected: nil, confidence: nil, model: model, options: options)
         guard let body = Self.requestJSON(
             model: model, columns: columns, tables: tables,
@@ -1611,19 +1611,19 @@ struct OpenRouterGeographyColumnDecider: RevenueRecognitionColumnDeciding, Geogr
         else { return unavailable }
         guard let data = await JevDecisionTransport.decide(
             client: client, requestJSON: body,
-            retries: RevenueRecognitionColumnNormalizer.jevPolicy.transportRetries,
+            retries: RevenueTableColumnNormalizer.jevPolicy.transportRetries,
             onFailure: "GeographyBreakdownLLMNormalizer: Jev呼び出し失敗")
         else { return unavailable }
         let answer = OpenRouterDecisionsCodec.answers(from: data)[
-            RevenueRecognitionColumnNormalizer.question]
+            RevenueTableColumnNormalizer.question]
         let choice = answer?.choice
         let probabilities = choice?.probabilities ?? [:]
         let selected = choice?.selected
         let fromProbabilities = selected.flatMap { probabilities[$0] }
-        return RevenueRecognitionColumnChoice(
+        return RevenueTableColumnChoice(
             selected: selected,
             confidence: choice?.confidence ?? fromProbabilities,
-            pNone: probabilities[RevenueRecognitionColumnNormalizer.noneOfThese],
+            pNone: probabilities[RevenueTableColumnNormalizer.noneOfThese],
             probabilities: probabilities,
             model: model,
             options: options)
@@ -1631,8 +1631,8 @@ struct OpenRouterGeographyColumnDecider: RevenueRecognitionColumnDeciding, Geogr
 
     static func requestJSON(
         model: String,
-        columns: [RevenueRecognitionCandidates.AmountColumn],
-        tables: [RevenueRecognitionCandidates.ParsedTable],
+        columns: [RevenueTableCandidates.AmountColumn],
+        tables: [RevenueTableCandidates.ParsedTable],
         fiscalYearEnd: String?,
         docID: String
     ) -> Data? {
@@ -1647,7 +1647,7 @@ struct OpenRouterGeographyColumnDecider: RevenueRecognitionColumnDeciding, Geogr
                 column \(column.column) (column header: \(header))
                 """
         }
-        criteria[RevenueRecognitionColumnNormalizer.noneOfThese] =
+        criteria[RevenueTableColumnNormalizer.noneOfThese] =
             "No column holds current-fiscal-year geography external-sales amounts."
         var tableState: [[String: Any]] = []
         for table in tables {
@@ -1674,7 +1674,7 @@ struct OpenRouterGeographyColumnDecider: RevenueRecognitionColumnDeciding, Geogr
             geography sales column exists.
             """
         let questions: [String: Any] = [
-            RevenueRecognitionColumnNormalizer.question: OpenRouterDecisionsCodec.choiceQuestion(
+            RevenueTableColumnNormalizer.question: OpenRouterDecisionsCodec.choiceQuestion(
                 instructions: instructions, criteria: criteria),
         ]
         return OpenRouterDecisionsCodec.requestJSON(
@@ -1713,7 +1713,7 @@ struct OpenRouterGeographyColumnDecider: RevenueRecognitionColumnDeciding, Geogr
         }
         guard let data = await JevDecisionTransport.decide(
             client: client, requestJSON: body,
-            retries: RevenueRecognitionColumnNormalizer.jevPolicy.transportRetries,
+            retries: RevenueTableColumnNormalizer.jevPolicy.transportRetries,
             onFailure: "GeographyBreakdownLLMNormalizer: 最終判定のJev呼び出し失敗")
         else { return unavailable }
         return OpenRouterSegmentNoteDecider.consultedChoice(

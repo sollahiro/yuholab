@@ -84,9 +84,9 @@ struct GeographyProdBreakdownRow: Codable {
         let client = EdinetAPIClient(
             apiKey: nil, cacheStore: store, xbrlObjectStore: R2XbrlObjectStore(config: config))
         let useFake = env["BLT_GEOGRAPHY_SCAN_FAKE"] == "1"
-        let columnDecider: any RevenueRecognitionColumnDeciding
+        let columnDecider: any RevenueTableColumnDeciding
         if useFake {
-            columnDecider = FakeRevenueRecognitionColumnDecider()
+            columnDecider = FakeRevenueTableColumnDecider()
         } else {
             columnDecider = OpenRouterGeographyColumnDecider(
                 client: OpenRouterDecisionsClient(endpoint: endpoint))
@@ -279,8 +279,8 @@ struct GeographyProdBreakdownRow: Codable {
             if warnings.contains(GeographyBreakdownLLMNormalizer.subtotalMismatchWarning)
                 || warnings.contains("llm_row_sum_mismatch")
                 || warnings.contains("geography_label_mismatch")
-                || warnings.contains(RevenueRecognitionColumnNormalizer.warningLowConfidence)
-                || warnings.contains(RevenueRecognitionColumnNormalizer.warningNoneOfTheseOverridden)
+                || warnings.contains(RevenueTableColumnNormalizer.warningLowConfidence)
+                || warnings.contains(RevenueTableColumnNormalizer.warningNoneOfTheseOverridden)
                 || warnings.contains(GeographyBreakdownLLMNormalizer.warningFinalReviewWrong)
                 || warnings.contains(GeographyBreakdownLLMNormalizer.warningColumnSampleDisagreement)
                 || warnings.contains(GeographyBreakdownLLMNormalizer.warningColumnSampleInsufficient)

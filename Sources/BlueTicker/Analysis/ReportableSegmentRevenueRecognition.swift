@@ -37,7 +37,7 @@ enum ReportableSegmentRevenueRecognition {
         let factByKey = uniqueAmounts(factSeg)
         guard factByKey.count == factSeg.count, factByKey.count >= 2 else { return false }
 
-        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
+        let parsed = RevenueTableCandidates.parse(tables: tables)
         for table in parsed {
             guard table.tableIndex < tables.count else { continue }
             let source = tables[table.tableIndex]
@@ -97,8 +97,8 @@ enum ReportableSegmentRevenueRecognition {
     }
 
     static func normalized(_ text: String) -> String {
-        RevenueRecognitionCandidates.stripNoteMarker(
-            RevenueRecognitionCandidates.compactCell(text))
+        RevenueTableCandidates.stripNoteMarker(
+            RevenueTableCandidates.compactCell(text))
     }
 
     private static func uniqueAmounts(_ rows: [BreakdownRow]) -> [String: Double] {
@@ -114,7 +114,7 @@ enum ReportableSegmentRevenueRecognition {
     }
 
     private static func yenScale(
-        for source: BreakdownTable, parsed: RevenueRecognitionCandidates.ParsedTable
+        for source: BreakdownTable, parsed: RevenueTableCandidates.ParsedTable
     ) -> Double? {
         let candidates = [
             source.unitCaption, parsed.unitCaption, parsed.precedingCaption,
@@ -130,7 +130,7 @@ enum ReportableSegmentRevenueRecognition {
     }
 
     private static func rowLabelsCover(factKeys: Set<String>, rows: [[String]]) -> Bool {
-        let labels = Set(rows.map { normalized(RevenueRecognitionCandidates.rowLabel($0)) })
+        let labels = Set(rows.map { normalized(RevenueTableCandidates.rowLabel($0)) })
         return factKeys.isSubset(of: labels)
     }
 
@@ -140,9 +140,9 @@ enum ReportableSegmentRevenueRecognition {
         var matched = 0
         for (key, amount) in factByKey {
             guard let row = rows.first(where: {
-                normalized(RevenueRecognitionCandidates.rowLabel($0)) == key
+                normalized(RevenueTableCandidates.rowLabel($0)) == key
             }), column < row.count,
-                let raw = RevenueRecognitionCandidates.parseAmount(row[column]),
+                let raw = RevenueTableCandidates.parseAmount(row[column]),
                 raw * scale == amount
             else { return false }
             matched += 1

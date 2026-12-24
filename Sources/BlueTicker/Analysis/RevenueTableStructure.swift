@@ -7,7 +7,7 @@
 
 import Foundation
 
-enum RevenueRecognitionTableStructure {
+enum RevenueTableStructure {
     enum DimensionKind: Equatable {
         case geography
         case productOrBusiness
@@ -90,7 +90,7 @@ enum RevenueRecognitionTableStructure {
 
     /// (1) ラベル域は 1 または 2 列。rowspan/colspan は expand 済みの grid を前提にする。
     static func stage1LabelArea(_ rows: [[String]]) -> LabelArea {
-        let headerRowCount = RevenueRecognitionCandidates.dataStartRow(rows)
+        let headerRowCount = RevenueTableCandidates.dataStartRow(rows)
         let raw = labelAreaWidth(rows: rows, from: headerRowCount)
         return LabelArea(columnCount: min(max(raw, 1), 2), headerRowCount: headerRowCount)
     }
@@ -104,21 +104,21 @@ enum RevenueRecognitionTableStructure {
         for index in area.headerRowCount..<rows.count {
             let row = rows[index]
             let labelCells = Array(row.prefix(area.columnCount)).map {
-                RevenueRecognitionCandidates.compactCell($0)
+                RevenueTableCandidates.compactCell($0)
             }
-            let parts = RevenueRecognitionCandidates.distinctLabelParts(labelCells)
-                .map(RevenueRecognitionCandidates.stripNoteMarker).filter { !$0.isEmpty }
+            let parts = RevenueTableCandidates.distinctLabelParts(labelCells)
+                .map(RevenueTableCandidates.stripNoteMarker).filter { !$0.isEmpty }
             if parts.isEmpty { continue }
-            if parts.contains(where: RevenueRecognitionCandidates.isPeriodHeadingLabel) {
+            if parts.contains(where: RevenueTableCandidates.isPeriodHeadingLabel) {
                 continue
             }
             let hasAmount = row.dropFirst(area.columnCount).contains {
-                RevenueRecognitionCandidates.isAmountCell($0)
+                RevenueTableCandidates.isAmountCell($0)
             }
             if parts.count >= 2 {
                 let outer = parts[0]
                 let inner = parts[1]
-                if RevenueRecognitionCandidates.isStubAxisHeader(outer) {
+                if RevenueTableCandidates.isStubAxisHeader(outer) {
                     classified.append(ClassifiedRow(
                         index: index, labelKind: .category, categoryGroup: nil, category: inner,
                         amountKind: nil, hasAmount: hasAmount))
@@ -138,7 +138,7 @@ enum RevenueRecognitionTableStructure {
                 // Jev が直前の品目の説明と判定した行（7416 はるやまHD: 重衣料 / [スーツ・礼服・コート]）。
                 // 見出しにすると説明が次の品目の group にずれる。
                 if descriptionRows.contains(index) { continue }
-                if RevenueRecognitionCandidates.isOfWhichColumnHeader(token) {
+                if RevenueTableCandidates.isOfWhichColumnHeader(token) {
                     classified.append(ClassifiedRow(
                         index: index, labelKind: .category,
                         categoryGroup: currentGroup.isEmpty ? nil : currentGroup,
@@ -167,7 +167,7 @@ enum RevenueRecognitionTableStructure {
                 index: index, labelKind: .category,
                 categoryGroup: currentGroup.isEmpty ? nil : currentGroup, category: token,
                 amountKind: nil, hasAmount: true))
-            if RevenueRecognitionCandidates.isOtherResidualChild(token) {
+            if RevenueTableCandidates.isOtherResidualChild(token) {
                 currentGroup = ""
             }
         }
@@ -204,7 +204,7 @@ enum RevenueRecognitionTableStructure {
             guard previous.index == row.index - 1, previous.hasAmount, previous.labelKind == .category,
                   !isSubtotalLabel(previous.category ?? previous.categoryGroup ?? ""),
                   row.index + 1 < rows.count,
-                  rows[row.index + 1].dropFirst(area.columnCount).contains(where: RevenueRecognitionCandidates.isAmountCell)
+                  rows[row.index + 1].dropFirst(area.columnCount).contains(where: RevenueTableCandidates.isAmountCell)
             else { continue }
             out.append(row.index)
         }
@@ -212,12 +212,12 @@ enum RevenueRecognitionTableStructure {
     }
 
     static func isSubtotalLabel(_ label: String) -> Bool {
-        RevenueRecognitionCandidates.isTotalLabel(label)
-            || RevenueRecognitionCandidates.isGroupSubtotalLabel(label)
+        RevenueTableCandidates.isTotalLabel(label)
+            || RevenueTableCandidates.isGroupSubtotalLabel(label)
     }
 
     static func isGeographyHeading(_ label: String) -> Bool {
-        let token = RevenueRecognitionCandidates.compactCell(label)
+        let token = RevenueTableCandidates.compactCell(label)
         if token.isEmpty { return false }
         if token.contains("地理的区分") || token.contains("所在地") { return true }
         if token.contains("仕向地") { return true }
@@ -226,7 +226,7 @@ enum RevenueRecognitionTableStructure {
     }
 
     static func isProductOrBusinessHeading(_ label: String) -> Bool {
-        let token = RevenueRecognitionCandidates.compactCell(label)
+        let token = RevenueTableCandidates.compactCell(label)
         if token.isEmpty || isGeographyHeading(token) { return false }
         if isTimingAxisLabel(token) { return false }
         if isDisclosureOmissionProse(token) { return false }
@@ -238,7 +238,7 @@ enum RevenueRecognitionTableStructure {
     /// 時点ラベル（一時点で移転される財又はサービス）はサービス / 財より先に時点へ倒す。
     /// 「製品90％のため記載を省略」の散文は軸ラベルではない。
     static func isProductAxisLabel(_ label: String) -> Bool {
-        let token = RevenueRecognitionCandidates.compactCell(label)
+        let token = RevenueTableCandidates.compactCell(label)
         if token.isEmpty || isGeographyHeading(token) { return false }
         if isTimingAxisLabel(token) { return false }
         if isDisclosureOmissionProse(token) { return false }
@@ -257,8 +257,8 @@ enum RevenueRecognitionTableStructure {
     }
 
     static func isCustomerAxisLabel(_ label: String) -> Bool {
-        let token = RevenueRecognitionCandidates.compactCell(label)
-        if token.isEmpty || RevenueRecognitionCandidates.isTotalLabel(token) { return false }
+        let token = RevenueTableCandidates.compactCell(label)
+        if token.isEmpty || RevenueTableCandidates.isTotalLabel(token) { return false }
         if isGeographyHeading(token) || isBareGeographyLabel(token) { return false }
         if token.contains("外部顧客") { return false }
         if token.contains("顧客別") || token.contains("主要な顧客") || token.contains("主要顧客") {
@@ -290,15 +290,15 @@ enum RevenueRecognitionTableStructure {
     }
 
     static func isTimingAxisLabel(_ label: String) -> Bool {
-        let token = RevenueRecognitionCandidates.compactCell(label)
-        if token.isEmpty || RevenueRecognitionCandidates.isTotalLabel(token) { return false }
+        let token = RevenueTableCandidates.compactCell(label)
+        if token.isEmpty || RevenueTableCandidates.isTotalLabel(token) { return false }
         return token.contains("一時点") || token.contains("一定の期間") || token.contains("一定期間")
     }
 
     /// 行ラベルの地域。見出しの「地域別」ではなく、日本 / 海外 などの値そのもの。
     static func isRegionAxisLabel(_ label: String) -> Bool {
-        let token = RevenueRecognitionCandidates.compactCell(label)
-        if token.isEmpty || RevenueRecognitionCandidates.isTotalLabel(token) { return false }
+        let token = RevenueTableCandidates.compactCell(label)
+        if token.isEmpty || RevenueTableCandidates.isTotalLabel(token) { return false }
         if isTimingAxisLabel(token) { return false }
         if isGeographyHeading(token) { return true }
         let regions = [
@@ -312,8 +312,8 @@ enum RevenueRecognitionTableStructure {
     /// 地域キーワードを除いたあとに固有の事業語幹が残らないラベル（アジア(中国を除く) / 日本）。
     /// 国内食料品製造・販売は語幹が残るので地域ではない。
     static func isBareGeographyLabel(_ label: String) -> Bool {
-        let token = RevenueRecognitionCandidates.compactCell(label)
-        if token.isEmpty || RevenueRecognitionCandidates.isTotalLabel(token) { return false }
+        let token = RevenueTableCandidates.compactCell(label)
+        if token.isEmpty || RevenueTableCandidates.isTotalLabel(token) { return false }
         if isTimingAxisLabel(token) { return false }
         if isRegionAxisLabel(token) || isGeographyHeading(token) { return true }
         guard geographyLeftoverStem(token).isEmpty else { return false }
@@ -321,12 +321,12 @@ enum RevenueRecognitionTableStructure {
     }
 
     static func isOtherResidualLabel(_ label: String) -> Bool {
-        let token = RevenueRecognitionCandidates.compactCell(label)
+        let token = RevenueTableCandidates.compactCell(label)
         return token == "その他" || token == "その他の地域" || token == "その他地域"
     }
 
     /// 金額行のラベルが全て地域（その他は残余として可）。列見出しの製品名は見ない（7202）。
-    static func isGeographyOnlyTable(_ table: RevenueRecognitionCandidates.ParsedTable) -> Bool {
+    static func isGeographyOnlyTable(_ table: RevenueTableCandidates.ParsedTable) -> Bool {
         let labels = segmentLabels(in: table)
         guard !labels.isEmpty else { return false }
         let allGeo = labels.allSatisfy { isBareGeographyLabel($0) || isOtherResidualLabel($0) }
@@ -337,7 +337,7 @@ enum RevenueRecognitionTableStructure {
     /// 行ラベル経路の `isGeographyOnlyTable` では拾えない。
     /// 製品行 × 地域列（yjc56482 ロボット/特注機 × 日本/米国）は製品軸のまま残す。
     static func isGeographyOnlyColumnHeaders(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Bool {
         let labels = columnHeaderLeaves(in: table)
         guard !labels.isEmpty else { return false }
@@ -348,7 +348,7 @@ enum RevenueRecognitionTableStructure {
 
     /// 行の見出し・品目が製品／サービス軸（「製品及びサービス別」＋ロボット等）。
     static func hasProductAxisRowLabels(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Bool {
         for row in table.structure.rows {
             let tokens = [row.categoryGroup, row.category].compactMap { $0 }
@@ -361,23 +361,23 @@ enum RevenueRecognitionTableStructure {
 
     /// 製品90％・単一セグメントなどの記載省略文。見出しや品目ラベルではない。
     static func isDisclosureOmissionProse(_ label: String) -> Bool {
-        let token = RevenueRecognitionCandidates.compactCell(label)
+        let token = RevenueTableCandidates.compactCell(label)
         return token.contains("記載を省略")
     }
 
     static func columnHeaderLeaves(
-        in table: RevenueRecognitionCandidates.ParsedTable
+        in table: RevenueTableCandidates.ParsedTable
     ) -> [String] {
         var labels: [String] = []
         for header in table.columnHeaders.values {
-            let token = RevenueRecognitionCandidates.compactCell(header)
+            let token = RevenueTableCandidates.compactCell(header)
             let leaf = token.components(separatedBy: " / ").last ?? token
             guard !leaf.isEmpty else { continue }
-            if RevenueRecognitionCandidates.isTotalLabel(leaf) { continue }
-            if RevenueRecognitionCandidates.isAggregateColumnHeader(leaf) { continue }
-            if RevenueRecognitionCandidates.isStubAxisHeader(leaf) { continue }
-            if RevenueRecognitionCandidates.isPeriodHeadingLabel(leaf) { continue }
-            if RevenueRecognitionCandidates.isUnitCaptionHeader(leaf) { continue }
+            if RevenueTableCandidates.isTotalLabel(leaf) { continue }
+            if RevenueTableCandidates.isAggregateColumnHeader(leaf) { continue }
+            if RevenueTableCandidates.isStubAxisHeader(leaf) { continue }
+            if RevenueTableCandidates.isPeriodHeadingLabel(leaf) { continue }
+            if RevenueTableCandidates.isUnitCaptionHeader(leaf) { continue }
             labels.append(leaf)
         }
         return labels
@@ -385,10 +385,10 @@ enum RevenueRecognitionTableStructure {
 
     /// 電力小売 / 電力卸売 のように、残余以外が小売と卸売だけの表は販路。
     static func isWholesaleRetailChannelTable(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Bool {
         let core = segmentLabels(in: table).filter {
-            !isOtherResidualLabel($0) && !RevenueRecognitionCandidates.isTotalLabel($0)
+            !isOtherResidualLabel($0) && !RevenueTableCandidates.isTotalLabel($0)
         }
         guard core.count >= 2 else { return false }
         let retail = core.contains { $0.contains("小売") }
@@ -397,7 +397,7 @@ enum RevenueRecognitionTableStructure {
             && core.allSatisfy { $0.contains("小売") || $0.contains("卸売") }
     }
 
-    static func tableAxis(of table: RevenueRecognitionCandidates.ParsedTable) -> TableAxis {
+    static func tableAxis(of table: RevenueTableCandidates.ParsedTable) -> TableAxis {
         if isGeographyOnlyTable(table) { return .geography }
         if isGeographyOnlyColumnHeaders(table) { return .geography }
         if isWholesaleRetailChannelTable(table) { return .customer }
@@ -405,9 +405,9 @@ enum RevenueRecognitionTableStructure {
         var customer = false
         var timing = false
         func consume(_ raw: String) {
-            let token = RevenueRecognitionCandidates.compactCell(raw)
+            let token = RevenueTableCandidates.compactCell(raw)
             guard !token.isEmpty else { return }
-            if RevenueRecognitionCandidates.isTotalLabel(token) { return }
+            if RevenueTableCandidates.isTotalLabel(token) { return }
             if isTimingAxisLabel(token) {
                 timing = true
                 return
@@ -433,7 +433,7 @@ enum RevenueRecognitionTableStructure {
     }
 
     static func axisConstraint(
-        tables: [RevenueRecognitionCandidates.ParsedTable]
+        tables: [RevenueTableCandidates.ParsedTable]
     ) -> AxisConstraint {
         let axes = tables.map(tableAxis(of:))
         let hasProduct = axes.contains(.productOrBusiness)
@@ -517,9 +517,9 @@ enum RevenueRecognitionTableStructure {
         guard blocks.count >= 2 else { return [] }
         let matching = blocks.filter { block in
             guard let row = block.closingTotalRow, row < grid.count, column < grid[row].count,
-                  let amount = RevenueRecognitionCandidates.parseAmount(grid[row][column])
+                  let amount = RevenueTableCandidates.parseAmount(grid[row][column])
             else { return false }
-            return RevenueRecognitionCandidates.sumMatches(amount, subtotal: tableTotal, itemCount: 1)
+            return RevenueTableCandidates.sumMatches(amount, subtotal: tableTotal, itemCount: 1)
         }
         // 一部のブロックだけが全社合計と一致しても並行次元にしない。残ったブロックの
         // 全てが表合計と同じ小計で閉じるときだけ。
@@ -545,9 +545,9 @@ enum RevenueRecognitionTableStructure {
         if block.itemRows.isEmpty { return true }
         return block.itemRows.allSatisfy { row in
             guard row < grid.count, column < grid[row].count else { return true }
-            let cell = RevenueRecognitionCandidates.compactCell(grid[row][column])
+            let cell = RevenueTableCandidates.compactCell(grid[row][column])
             if cell.isEmpty { return true }
-            guard let amount = RevenueRecognitionCandidates.parseAmount(cell) else { return true }
+            guard let amount = RevenueTableCandidates.parseAmount(cell) else { return true }
             return amount == 0
         }
     }
@@ -588,7 +588,7 @@ enum RevenueRecognitionTableStructure {
         }
     }
 
-    static func segmentLabels(in table: RevenueRecognitionCandidates.ParsedTable) -> [String] {
+    static func segmentLabels(in table: RevenueTableCandidates.ParsedTable) -> [String] {
         table.structure.rows.compactMap { row in
             guard row.amountKind == .segment else { return nil }
             let token = row.category ?? row.categoryGroup ?? ""
@@ -602,7 +602,7 @@ enum RevenueRecognitionTableStructure {
         ]
 
     static func geographyLeftoverStem(_ label: String) -> String {
-        var stripped = RevenueRecognitionCandidates.compactCell(label)
+        var stripped = RevenueTableCandidates.compactCell(label)
         for keyword in geographyKeywords.sorted(by: { $0.count > $1.count }) {
             stripped = stripped.replacingOccurrences(of: keyword, with: "")
         }
@@ -618,9 +618,9 @@ enum RevenueRecognitionTableStructure {
     static func labelAreaWidth(rows: [[String]], from firstData: Int) -> Int {
         var counts: [Int: Int] = [:]
         for row in rows.dropFirst(firstData) {
-            let hasAmount = row.contains { RevenueRecognitionCandidates.isAmountCell($0) }
+            let hasAmount = row.contains { RevenueTableCandidates.isAmountCell($0) }
             guard hasAmount else { continue }
-            let leading = RevenueRecognitionCandidates.leadingLabelCells(row)
+            let leading = RevenueTableCandidates.leadingLabelCells(row)
             let width = leading.count
             guard width > 0 else { continue }
             // 左端が空で、連結列だけに金額がある調整行（キリン S100NR8P の「その他の営業収益」

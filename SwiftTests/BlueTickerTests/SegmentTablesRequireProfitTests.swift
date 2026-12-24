@@ -13,7 +13,7 @@ struct SegmentTablesRequireProfitTests {
         let (snapshot, _) = await SegmentInfoLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables(html), facts: []),
             consolidatedSales: 92_872 * Financial.millionYen,
-            decider: FakeRevenueRecognitionColumnDecider(),
+            decider: FakeRevenueTableColumnDecider(),
             fiscalYearEnd: "2026-03-31", docID: "S-test",
             publishedAxis: breakdownAxisSegment)
         return snapshot
@@ -82,7 +82,7 @@ struct SegmentTablesRequireProfitTests {
               <tr><td>報告セグメント損益額</td><td>27</td><td>31</td><td>58</td></tr>
             </table>
             """
-        let table = try #require(RevenueRecognitionCandidates.parse(tables: tables(html)).first)
+        let table = try #require(RevenueTableCandidates.parse(tables: tables(html)).first)
         let candidates = SegmentInfoLLMNormalizer.candidateMetricRows(in: table).map(\.label)
         #expect(candidates.contains("報告セグメント損益額"))
         #expect(candidates.contains("外部顧客への売上高"))

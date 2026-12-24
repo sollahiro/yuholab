@@ -4,7 +4,7 @@
 
 import Foundation
 
-enum RevenueRecognitionCandidates {
+enum RevenueTableCandidates {
     static let totalMarkers = [
         "顧客との契約から生じる収益",
         "顧客との契約から認識した収益",
@@ -44,7 +44,7 @@ enum RevenueRecognitionCandidates {
         var items: [Item]
         var totals: [Total]
         var groups: [GroupHeader]
-        var structure: RevenueRecognitionTableStructure.Result = RevenueRecognitionTableStructure.undetermined
+        var structure: RevenueTableStructure.Result = RevenueTableStructure.undetermined
         /// stub / 単位を除いたあとの見出し部品。入れ子の葉修復と年見出しの再 join に使う。
         var columnHeaderParts: [Int: [String]] = [:]
         /// 兄弟列では確定できず、Jev に残した親/子見出し（geography 経路だけが聞く）。
@@ -679,7 +679,7 @@ enum RevenueRecognitionCandidates {
         var dropped: String?
         if source.count >= 2, let deepest = source.last, leaves.last != deepest,
            !leaves.isEmpty,
-           RevenueRecognitionTableStructure.isBareGeographyLabel(deepest),
+           RevenueTableStructure.isBareGeographyLabel(deepest),
            !isAggregateColumnHeader(deepest), !isPeriodHeadingLabel(deepest),
            !isGeographySalesMetricLabel(deepest)
         {
@@ -773,8 +773,8 @@ enum RevenueRecognitionCandidates {
         if isGeographySalesMetricLabel(token) { return true }
         if isCoarseGeographyGroupHeader(token) { return true }
         if token.contains("その他") { return true }
-        return RevenueRecognitionTableStructure.isBareGeographyLabel(token)
-            || RevenueRecognitionTableStructure.isGeographyHeading(token)
+        return RevenueTableStructure.isBareGeographyLabel(token)
+            || RevenueTableStructure.isGeographyHeading(token)
             || token.contains("海外")
     }
 
@@ -820,12 +820,12 @@ enum RevenueRecognitionCandidates {
         if isCoarseGeographyGroupHeader(label) { return true }
         let stripped = stripSalesMetricSuffix(compactCell(label))
         if stripped != compactCell(label),
-           RevenueRecognitionTableStructure.isBareGeographyLabel(stripped)
+           RevenueTableStructure.isBareGeographyLabel(stripped)
         {
             return true
         }
-        return RevenueRecognitionTableStructure.isBareGeographyLabel(label)
-            || RevenueRecognitionTableStructure.isGeographyHeading(label)
+        return RevenueTableStructure.isBareGeographyLabel(label)
+            || RevenueTableStructure.isGeographyHeading(label)
     }
 
     /// 列見出しに載った「（単位：百万円）」はカテゴリ名ではない（6140）。
@@ -1067,7 +1067,7 @@ enum RevenueRecognitionCandidates {
     ) -> ParsedTable {
         let ncol = grid.map(\.count).max() ?? 0
         let rows = grid.map { $0 + Array(repeating: "", count: max(0, ncol - $0.count)) }
-        let structure = RevenueRecognitionTableStructure.inspect(grid: rows, descriptionRows: descriptionRows)
+        let structure = RevenueTableStructure.inspect(grid: rows, descriptionRows: descriptionRows)
         let firstData = structure.headerRowCount
         var headers: [Int: String] = [:]
         var headerParts: [Int: [String]] = [:]
@@ -1185,10 +1185,10 @@ enum RevenueRecognitionCandidates {
         let amounts = dataAmounts(table: table, column: column)
         let whole = tableTotal(table: table, column: column)?.amount
             ?? table.totals.compactMap { amounts[$0.row] }.last
-        let parallel = RevenueRecognitionTableStructure.parallelDimensionBlocks(
+        let parallel = RevenueTableStructure.parallelDimensionBlocks(
             in: table.structure, grid: table.grid, column: column, tableTotal: whole)
         guard parallel.count >= 2 else { return false }
-        guard let chosen = RevenueRecognitionTableStructure.businessBlock(
+        guard let chosen = RevenueTableStructure.businessBlock(
             in: parallel, rows: table.structure.rows)
         else {
             table.items = []
@@ -1215,10 +1215,10 @@ enum RevenueRecognitionCandidates {
         let amounts = dataAmounts(table: table, column: column)
         let whole = tableTotal(table: table, column: column)?.amount
             ?? table.totals.compactMap { amounts[$0.row] }.last
-        let parallel = RevenueRecognitionTableStructure.parallelDimensionBlocks(
+        let parallel = RevenueTableStructure.parallelDimensionBlocks(
             in: table.structure, grid: table.grid, column: column, tableTotal: whole)
         return parallel.count >= 2
-            && RevenueRecognitionTableStructure.businessBlock(
+            && RevenueTableStructure.businessBlock(
                 in: parallel, rows: table.structure.rows) == nil
     }
 
@@ -1292,12 +1292,12 @@ enum RevenueRecognitionCandidates {
         if isUnitCaptionHeader(token) { return false }
         if isAggregateColumnHeader(token) { return false }
         if isGeographySalesMetricLabel(token),
-           !RevenueRecognitionTableStructure.isBareGeographyLabel(token)
+           !RevenueTableStructure.isBareGeographyLabel(token)
         {
             return false
         }
-        return RevenueRecognitionTableStructure.isBareGeographyLabel(token)
-            || RevenueRecognitionTableStructure.isOtherResidualLabel(token)
+        return RevenueTableStructure.isBareGeographyLabel(token)
+            || RevenueTableStructure.isOtherResidualLabel(token)
             || Xbrl.segmentGeographyLabelKeywordsJa.contains { token.contains($0) }
     }
 

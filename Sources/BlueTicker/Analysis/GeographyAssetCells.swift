@@ -305,7 +305,7 @@ enum GeographyAssetCells {
     private static func amount(_ cell: String) -> Double? {
         let t = compact(cell)
         guard !t.isEmpty else { return nil }
-        if RevenueRecognitionCandidates.dashCells.contains(t) { return 0 }
+        if RevenueTableCandidates.dashCells.contains(t) { return 0 }
         return XBRLUtils.parseHtmlNumber(t)
     }
 
