@@ -407,7 +407,15 @@ struct FinancialHealthSection: View {
 
     private var ticks: [Double] {
         let values = years.compactMap { kind.ratio($0) }
-        return NiceTicks.make(lower: values.min() ?? 0, upper: values.max() ?? 0, count: 4)
+        return NiceTicks.make(lower: values.min() ?? 0, upper: upper ?? (values.max() ?? 0), count: 4)
+            .filter { upper == nil || $0 <= upper! }
+    }
+
+    /// 事業会社の自己資本比率は最大 100%。銀行（CET1）・保険（ESR）は値に合わせる。
+    private var upper: Double? { kind == .business ? 100 : nil }
+
+    private func plotted(_ value: Double) -> Double {
+        upper.map { min(value, $0) } ?? value
     }
 
     private var chart: some View {
@@ -415,14 +423,7 @@ struct FinancialHealthSection: View {
         let name = kind.ratioName(years)
         return Chart {
             ForEach(points, id: \.id) { point in
-                LineMark(
-                    x: .value("年度", point.label),
-                    y: .value("比率", point.value),
-                    series: .value("線", "ratio-\(point.run)")
-                )
-                .foregroundStyle(ChartStyle.line)
-                .lineStyle(StrokeStyle(lineWidth: 2.5))
-                PointMark(x: .value("年度", point.label), y: .value("比率", point.value))
+                PointMark(x: .value("年度", point.label), y: .value("比率", plotted(point.value)))
                     .foregroundStyle(ChartStyle.line)
                     .symbolSize(40)
                     .accessibilityLabel("\(point.label) \(name)")
@@ -433,7 +434,15 @@ struct FinancialHealthSection: View {
                 .lineStyle(ChartStyle.zeroLineStroke)
         }
         .chartXScale(domain: years.map { Format.fy($0.fyEnd) })
-        .chartYScale(domain: (ticks.first ?? 0)...max(ticks.last ?? 1, 1))
+        .chartYScale(domain: (ticks.first ?? 0)...(upper ?? max(ticks.last ?? 1, 1)))
+        .chartBackground { proxy in
+            // 線と 0% の間を塗る。面と線は同じ曲線から自前で描き、縁を線に重ねる。
+            CurveFillLayer(
+                proxy: proxy,
+                runs: points.map { CurveSample(run: $0.run, label: $0.label, value: plotted($0.value)) },
+                color: ChartStyle.line,
+                lineWidth: 2.5)
+        }
         .chartXAxis {
             AxisMarks { _ in
                 AxisValueLabel()

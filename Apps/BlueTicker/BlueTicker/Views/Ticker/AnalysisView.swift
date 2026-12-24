@@ -670,6 +670,115 @@ enum NiceTicks {
     }
 }
 
+struct CurveSample {
+    var run: Int
+    var label: String
+    var value: Double
+}
+
+/// グラフの背面に、線と 0% の間を塗った面と、その縁の線を描く。点は欠けた年で別の区間に分ける。
+struct CurveFillLayer: View {
+    var proxy: ChartProxy
+    var runs: [CurveSample]
+    var color: Color
+    var lineWidth: CGFloat
+
+    var body: some View {
+        GeometryReader { geo in
+            content(geo)
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ geo: GeometryProxy) -> some View {
+        if let plotFrame = proxy.plotFrame {
+            let origin: CGPoint = geo[plotFrame].origin
+            let zeroY: CGFloat = (proxy.position(forY: 0.0) ?? 0) + origin.y
+            let segments = segmentPoints(origin: origin)
+            ForEach(0..<segments.count, id: \.self) { index in
+                segmentView(segments[index], zeroY: zeroY)
+            }
+        }
+    }
+
+    private func segmentPoints(origin: CGPoint) -> [[CGPoint]] {
+        let grouped = Dictionary(grouping: runs, by: { $0.run })
+        return grouped.keys.sorted().map { key in
+            var result: [CGPoint] = []
+            for sample in grouped[key] ?? [] {
+                guard let x = proxy.position(forX: sample.label),
+                      let y = proxy.position(forY: sample.value) else { continue }
+                result.append(CGPoint(x: x + origin.x, y: y + origin.y))
+            }
+            return result
+        }
+    }
+
+    @ViewBuilder
+    private func segmentView(_ points: [CGPoint], zeroY: CGFloat) -> some View {
+        if points.count > 1, let first = points.first, let last = points.last {
+            let curve = Path.monotone(points)
+            curve.addingFill(to: CGPoint(x: last.x, y: zeroY), from: CGPoint(x: first.x, y: zeroY))
+                .fill(color.opacity(0.28))
+            curve.stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+        }
+    }
+}
+
+extension Path {
+    /// 単調（Fritsch–Carlson）な三次補間の曲線。点が 1 つなら空、2 つなら直線。
+    static func monotone(_ points: [CGPoint]) -> Path {
+        var path = Path()
+        guard points.count > 1 else { return path }
+        let n = points.count
+        var delta = [CGFloat](repeating: 0, count: n - 1)
+        for i in 0..<(n - 1) {
+            let dx = points[i + 1].x - points[i].x
+            delta[i] = dx == 0 ? 0 : (points[i + 1].y - points[i].y) / dx
+        }
+        var m = [CGFloat](repeating: 0, count: n)
+        m[0] = delta[0]
+        m[n - 1] = delta[n - 2]
+        if n > 2 {
+            for i in 1..<(n - 1) {
+                m[i] = delta[i - 1] * delta[i] <= 0 ? 0 : (delta[i - 1] + delta[i]) / 2
+            }
+        }
+        for i in 0..<(n - 1) where delta[i] == 0 {
+            m[i] = 0
+            m[i + 1] = 0
+        }
+        for i in 0..<(n - 1) where delta[i] != 0 {
+            let a = m[i] / delta[i]
+            let b = m[i + 1] / delta[i]
+            let h = a * a + b * b
+            if h > 9 {
+                let t = 3 / h.squareRoot()
+                m[i] = t * a * delta[i]
+                m[i + 1] = t * b * delta[i]
+            }
+        }
+        path.move(to: points[0])
+        for i in 0..<(n - 1) {
+            let dx = (points[i + 1].x - points[i].x) / 3
+            path.addCurve(
+                to: points[i + 1],
+                control1: CGPoint(x: points[i].x + dx, y: points[i].y + m[i] * dx),
+                control2: CGPoint(x: points[i + 1].x - dx, y: points[i + 1].y - m[i + 1] * dx)
+            )
+        }
+        return path
+    }
+    /// 曲線の終点から軸まで下ろし、始点の真下まで戻って閉じた面にする。
+    func addingFill(to end: CGPoint, from start: CGPoint) -> Path {
+        var path = self
+        path.addLine(to: end)
+        path.addLine(to: start)
+        path.closeSubpath()
+        return path
+    }
+}
+
 private enum ChartMath {
     static func linePoints(_ years: [FinancialsYear], value: (FinancialsYear) -> Double?) -> [LinePoint] {
         var run = 0
@@ -1217,26 +1326,6 @@ struct BusinessProfitSection: View {
         let lower = ticks.first ?? 0
         let upper = Self.maxPercent
         return Chart {
-            ForEach(layers) { layer in
-                ForEach(ChartMath.linePoints(years, value: layer.value)) { point in
-                    AreaMark(
-                        x: .value("年度", point.label),
-                        yStart: .value("基準", 0),
-                        yEnd: .value("比率", min(point.value, Self.maxPercent)),
-                        series: .value("面", "\(layer.id)-\(point.run)")
-                    )
-                    .foregroundStyle(layer.color.opacity(0.28))
-                    .interpolationMethod(.monotone)
-                    LineMark(
-                        x: .value("年度", point.label),
-                        y: .value("比率", min(point.value, Self.maxPercent)),
-                        series: .value("線", "\(layer.id)-\(point.run)")
-                    )
-                    .foregroundStyle(layer.color)
-                    .lineStyle(StrokeStyle(lineWidth: 2))
-                    .interpolationMethod(.monotone)
-                }
-            }
             RuleMark(y: .value("zero", 0))
                 .foregroundStyle(ChartStyle.zeroLine)
                 .lineStyle(ChartStyle.zeroLineStroke)
@@ -1287,6 +1376,20 @@ struct BusinessProfitSection: View {
                             .font(.caption2)
                             .foregroundStyle(Theme.textMuted)
                     }
+                }
+            }
+        }
+        .chartBackground { proxy in
+            // 面と線は同じ曲線から自前で描く。面は「線と 0% の間」だけを塗り、0% をまたぐ区間でも縁が線に重なる。
+            ZStack {
+                ForEach(layers) { layer in
+                    CurveFillLayer(
+                        proxy: proxy,
+                        runs: ChartMath.linePoints(years, value: layer.value).map {
+                            CurveSample(run: $0.run, label: $0.label, value: min($0.value, Self.maxPercent))
+                        },
+                        color: layer.color,
+                        lineWidth: 2)
                 }
             }
         }
