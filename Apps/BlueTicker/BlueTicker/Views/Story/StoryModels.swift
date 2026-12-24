@@ -193,7 +193,7 @@ final class StoryCompanyData {
         StoryCardKind.allCases.filter { kind in
             switch kind {
             case .segment:
-                !breakdownFinished || SegmentSection.hasContent(breakdown)
+                false
             case .region:
                 !breakdownFinished || RegionSection.hasContent(breakdown)
             case .cashPower:
