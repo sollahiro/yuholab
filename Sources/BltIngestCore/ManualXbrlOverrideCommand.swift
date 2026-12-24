@@ -182,7 +182,7 @@ private func withOverrideDatabase(
 ) async throws {
     let urlString: String
     if write {
-        guard let writeURL = bltEnvironmentValue(manualXbrlOverrideWriteDatabaseURLEnv) else {
+        guard let writeURL = try await manualWriteDatabaseURL() else {
             throw ManualXbrlOverrideCommandError.writeDatabaseURLMissing
         }
         urlString = writeURL

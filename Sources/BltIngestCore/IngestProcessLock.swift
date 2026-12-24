@@ -56,6 +56,8 @@ public func ingestCommandNeedsLock(_ argv: [String]) -> Bool {
         return true
     case "overrides":
         return argv.count > 2 && (argv[2] == "add" || argv[2] == "revoke")
+    case "publish":
+        return !argv.contains("--dry-run")
     default:
         return false
     }

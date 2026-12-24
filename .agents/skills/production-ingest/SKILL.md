@@ -37,6 +37,30 @@ description: 本番 Neon への定期・手動取り込み、ジョブ編成、�
 - `assets/nikkei225.csv` は gitignore。処理順の先頭寄せだけ。未配置でも母集団は上場全体のまま（0 件にはならない）。
 - 生成したラッパー・チューニングファイル・ログは Git 外（`.build/`、gitignore 済みの手元パス、または repo 外）。コミットしない。
 
+## ローカル正本と publish
+
+Mac のローカル Postgres を正本にし、取り込み・手入力・調査はそこで行う。Neon はアプリ（blt-server）の読み取りだけにして、変わった行を `blt-ingest publish` で送る（Neon の転送量を使わないため）。**下の「切り替え」が済むまでは、この節以外の手順（Neon へ直接書く）のまま。**
+
+切り替え（1 回だけ。Neon への書き込みを止めてから）:
+
+1. ローカルに Neon と同じ major の Postgres を用意し、丸ごとコピーする。コピーは Neon の転送量を使う（DB の大きさと同程度かそれ以上）ので、残量を確認してから行う。
+   ```bash
+   pg_dump --format=custom --schema=public --no-owner --no-privileges "$BLT_NEON_WRITE_DATABASE_URL" -f .build/neon.dump
+   createdb yuholab && pg_restore --no-owner --no-privileges -d yuholab .build/neon.dump
+   ```
+2. `DATABASE_URL` をローカルにして `blt-ingest publish setup`（変更の控えとトリガーを置く）。
+3. `blt-ingest publish verify` で表ごとの件数と要約値が一致することを確認する（Neon が返すのは表ごとに 1 行）。
+
+切り替え後の決まり:
+
+- ラッパーは `DATABASE_URL` にローカル正本を入れ、`BLT_INGEST_WRITE=1`（Neon を `DATABASE_URL` にする指定）は使わない。`BLT_NEON_WRITE_DATABASE_URL` は publish の送り先としてだけ使う。
+- サイクルの最後に `blt-ingest publish` を回す。取り込みが失敗したサイクルでは回さない。
+- Neon へ直接書かない。`overrides` / `solvency` は、`DATABASE_URL` が控えのある正本ならそこへ書く。
+- 調査や集計はローカル正本に対して行う。
+- マイグレーションは、ローカル → Neon の順に `blt-ingest migrate` してから publish とデプロイをする。表を足すマイグレーションは `PublishSync.swift` の `publishTables`（送らないなら `publishExcludedTables`）にも足し、`publish setup` をもう一度実行する。
+- `publish --dry-run` は未反映の行数だけを表示する（Neon に接続しない）。削除が 1,000 行を超えると止まるので、意図した削除なら `--max-deletes N` を付ける。`TRUNCATE` は使えない。
+- ローカル正本はバックアップする（Time Machine か定期 `pg_dump`）。
+
 ## 標準動作（1 サイクル）
 
 stage 系統ごとにプロセスを分け、1 プロセスに `--stages` を詰め込まない（失敗時の再実行範囲・所要時間・`needs_review` 多発軸の隔離のため）。最新年度を先に回し、過去年度バックフィルは別サイクル。探索的試し書きはしない。件数（`--limit`）・周期・どの stage を回すかは実行側が決める（Git に表で固定しない）。
@@ -131,7 +155,7 @@ Neon 無料枠は CU-hours 制で、最後のクエリから 5 分で suspend �
 - `--fields capex,depreciation` は `financials` を項目だけの組み直しにする（`FinancialsPatchField`）。格納行の high-water・年数が現行で、組立指紋が現行（または違いが外した正本だけで、その項目を読み直せば済む）の会社だけ、その項目を各年度の書類から読み直す。Jev は呼ばず、全組立・新年度の追加はしない。現行版の行も組み直すので、版を上げない狭い修正の反映に使う。`--stages financials` が要り、`--doc-ids` とは併用しない。版を上げた理由が `financialsFieldChangesByVersion` の項目だけなら、`--fields` なしの定例でも前の版の行はその項目だけ組み直す。
 - `--axes` は `breakdowns` を指定軸だけに絞る（未指定は全軸）。`--doc-ids` は書類の全軸を書き直すので、軸を絞りたいときは行を削除して `--codes` と併用する。定期サイクルでは使わない。
 - ジョブ失敗はそのサイクルを止める。次のスケジュールで、skip されなかった残件から再開する。
-- 書き込みを伴う `blt-ingest` のコマンド（migrate / sync / ingest / master-data-upload / overrides add|revoke）は、`flock` の排他ロックで同時に 1 つだけ。別のプロセスが保持中は、既定ですぐ失敗する（`BLT_INGEST_LOCK_WAIT_SEC` で待てる）。ロックはプロセス終了時に OS が解放するので、古いロックは残らない。定例のジョブ間（sleep 中）には手動実行が入り得る。
+- 書き込みを伴う `blt-ingest` のコマンド（migrate / sync / ingest / master-data-upload / overrides add|revoke / publish）は、`flock` の排他ロックで同時に 1 つだけ。別のプロセスが保持中は、既定ですぐ失敗する（`BLT_INGEST_LOCK_WAIT_SEC` で待てる）。ロックはプロセス終了時に OS が解放するので、古いロックは残らない。定例のジョブ間（sleep 中）には手動実行が入り得る。
 
 ## 成功判定
 

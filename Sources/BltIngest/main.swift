@@ -48,6 +48,11 @@
 //                             [--include-revoked]
 //                                                            上書きの一覧（read。DATABASE_URL）。
 //   （書き込みを伴うコマンドは排他ロックで同時に 1 つだけ。BLT_INGEST_LOCK_FILE / BLT_INGEST_LOCK_WAIT_SEC。IngestProcessLock.swift）
+//   blt-ingest publish [--dry-run] [--max-deletes N]         ローカルの正本（DATABASE_URL）で変わった行だけを
+//                                                            公開用（BLT_NEON_WRITE_DATABASE_URL）へ送る。
+//                                                            --dry-run は正本だけを読んで未反映の行数を表示する。
+//   blt-ingest publish setup                                 正本に変更の控え（トリガー）を置く。
+//   blt-ingest publish verify                                表ごとの件数と要約値を正本と公開用で照合する。
 //   blt-ingest solvency import --file <path.tsv> [--created-by NAME] [--replace] [--dry-run]
 //   blt-ingest solvency list [--code 8766] [--include-revoked]
 //   blt-ingest solvency revoke --code 8766 --period-end YYYY-MM-DD [--dry-run]
@@ -172,6 +177,20 @@ do {
                 periodEnd: optionValue("--period-end", in: argv)
             )
         )
+    } else if argv.count > 1, argv[1] == "publish" {
+        let subcommand = argv.count > 2 && !argv[2].hasPrefix("--") ? argv[2] : nil
+        guard subcommand == nil || subcommand == "setup" || subcommand == "verify" else {
+            printError("blt-ingest error: publish のサブコマンドは setup / verify です（指定なしで反映）\n")
+            exit(1)
+        }
+        let maxDeletes = optionValue("--max-deletes", in: argv).flatMap(Int.init)
+        if argv.contains("--max-deletes"), maxDeletes == nil {
+            printError("blt-ingest error: --max-deletes は行数で指定してください\n")
+            exit(1)
+        }
+        try await runPublishCommand(
+            PublishCLIArgs(
+                subcommand: subcommand, dryRun: argv.contains("--dry-run"), maxDeletes: maxDeletes))
     } else if argv.count > 1, argv[1] == "solvency" {
         guard argv.count > 2 else {
             printError("blt-ingest error: solvency のサブコマンドは import / list / revoke です\n")
@@ -190,7 +209,7 @@ do {
             )
         )
     } else {
-        printError("blt-ingest error: サブコマンドを指定してください（migrate / sync / ingest / master-data-upload / overrides / solvency）。配信サーバーは blt-server です\n")
+        printError("blt-ingest error: サブコマンドを指定してください（migrate / sync / ingest / master-data-upload / overrides / solvency / publish）。配信サーバーは blt-server です\n")
         exit(1)
     }
 } catch {
