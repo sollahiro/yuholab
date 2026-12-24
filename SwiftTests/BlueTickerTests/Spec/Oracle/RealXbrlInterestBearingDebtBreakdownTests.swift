@@ -172,8 +172,8 @@ private struct AllInterestBearingIBDDecider: InterestBearingDebtDeciding {
         #expect(leaseTags == ["LeaseLiabilitiesCLIFRS", "LeaseLiabilitiesNCLIFRS"])
     }
 
-    /// JT: 明細表リースと注記合計が近似重複。same_liability で明細表側だけ残す。
-    @Test func jtCollapsesLeaseNearDuplicate() async throws {
+    /// JT: 明細表のリース負債だけを数える。注記の使用権資産の残高はリースとして拾わない。
+    @Test func jtIgnoresRightOfUseAssetBalance() async throws {
         guard await Self.ensureAvailable("S100XSSA") else { return }
         let (payload, audit) = try await resolve("S100XSSA", decider: GoldenIBDDecider())
         #expect(payload.needsReview == false)
@@ -193,17 +193,12 @@ private struct AllInterestBearingIBDDecider: InterestBearingDebtDeciding {
             #expect(row.inTotal == false)
             #expect(row.excludedReason == ibdExcludedReasonNonInterestBearing)
         }
-        // 注記のリース 74,151 は明細表リースと同じ負債（別表）
-        let note = try #require(payload.rows.first { $0.debtSource == ibdRowSourceLeaseNote })
-        #expect(note.closing == 74_151_000_000)
-        #expect(note.excludedReason == ibdExcludedReasonOtherTable)
-        let joined = audit.sentences.joined(separator: " ")
-        #expect(joined.contains("lease_near_duplicate"))
-        #expect(joined.contains("74540000000"))
-        #expect(joined.contains("74151000000"))
+        // 注記の 74,151 は使用権資産の帳簿価額なので、リース負債の注記としては読まない
+        #expect(!payload.rows.contains { $0.debtSource == ibdRowSourceLeaseNote })
+        #expect(!audit.sentences.contains { $0.hasPrefix("lease_near_duplicate") })
     }
 
-    /// JT は近似重複を解けないのでデサイダ無しは needs_review。
+    /// JT はデリバティブ負債・和解金を分類できないのでデサイダ無しは needs_review。
     @Test func jtWithoutDeciderNeedsReview() async throws {
         guard await Self.ensureAvailable("S100XSSA") else { return }
         let (payload, _) = try await resolve("S100XSSA", decider: nil)
@@ -1047,7 +1042,7 @@ private struct AllInterestBearingIBDDecider: InterestBearingDebtDeciding {
 
     /// LINEヤフー: BS は区分の無い単一の集約 `InterestBearingLiabilitiesLiabilitiesIFRS`（リース込み）。
     /// 明細表の行（リース・その他を含む）はすべてその1つの親に入る。デサイダ無しでは「その他」が
-    /// 未分類のため入れ子にせず明細表の行を数える（needs_review）。
+    /// 未分類のため入れ子にせず明細表の行を数えるが、合計が BS と 0.5% 以内で一致するので要確認にしない。
     @Test func lineYahooSingleLiquidityOrderAggregateParent() async throws {
         guard await Self.ensureAvailable("S100YBXD") else { return }
         let (payload, _) = try await resolve("S100YBXD", decider: AllInterestBearingIBDDecider())
@@ -1063,7 +1058,7 @@ private struct AllInterestBearingIBDDecider: InterestBearingDebtDeciding {
         ])
         expectSourceTags(payload, ["有利子負債": "InterestBearingLiabilitiesLiabilitiesIFRS"])
         let (noDecider, _) = try await resolve("S100YBXD", decider: nil)
-        #expect(noDecider.needsReview == true)
+        #expect(noDecider.needsReview == false)
         #expect(noDecider.rows.last?.closing == 1_960_764_000_000)
         let legacy = IBDExtractor.extractCanonical(xbrlDir: Self.xbrlDir("S100YBXD"))
         #expect(legacy.total == 1_961_998_000_000)
