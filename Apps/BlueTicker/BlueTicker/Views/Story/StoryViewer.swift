@@ -762,10 +762,10 @@ private struct StoryCardContent: View {
             ManagementEfficiencySection(years: context.years, currency: context.currency, ratioName: context.ratioName)
         case .epsNetProfit:
             EpsNetProfitSection(code: company.code, years: context.years, currency: context.currency)
-        case .capexFreeCF:
-            CapexFreeCashFlowSection(years: context.years, currency: context.currency)
+        case .cashPower:
+            CashPowerSection(years: context.years, currency: context.currency)
         case .health:
-            FinancialHealthSection(years: context.years, currency: context.currency, kind: context.healthKind)
+            FinancialHealthSection(years: context.years, kind: context.healthKind)
         case .productivity:
             ProductivitySection(years: context.years, currency: context.currency)
         case .segment, .region:
@@ -835,8 +835,8 @@ private struct StoryNumberTableCard: View {
             YearValueTable(years: context.years, rows: rows.efficiency(ratioName: context.ratioName))
         case .epsNetProfit:
             YearValueTable(years: context.years, rows: rows.epsNetProfit)
-        case .capexFreeCF:
-            YearValueTable(years: context.years, rows: rows.capexFreeCashFlow)
+        case .cashPower:
+            YearValueTable(years: context.years, rows: rows.cashPower)
         case .health:
             YearValueTable(years: context.years, rows: rows.financialHealth(kind: context.healthKind))
         case .productivity:

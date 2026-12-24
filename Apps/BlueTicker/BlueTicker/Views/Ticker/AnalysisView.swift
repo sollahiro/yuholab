@@ -1,7 +1,7 @@
 import Charts
 import SwiftUI
 
-/// 銘柄の分析結果。売上高・純利益、セグメント、地域、利益率、資本効率、EPSと純利益、設備投資とフリーCF、
+/// 銘柄の分析結果。売上高・純利益、利益率、セグメント、地域、資本効率、EPS、キャッシュ創出力、
 /// 財務の健全性、従業員数（9 枚）を縦に並べ、スクロールで見る。
 /// 入力は Waterfall（`/waterfall`）。Summary の水準値に前年差を足した上位集合なので 1 本で足りる。
 /// 分析カードの並べ方。`.single` が現行（縦 1 列）。大画面だけ他を使う。
@@ -63,6 +63,7 @@ struct AnalysisView: View {
         // 銀行は API の `roic` が RORA（当期純利益 ÷ 期末リスク・アセット）。キーは同じでラベルだけ変える。
         let ratioName = response.sector == "銀行業" ? "RORA" : "ROIC"
         let healthKind = FinancialHealthKind(sector: response.sector)
+        let showsCashPower = CashPowerSection.isShown(sector: response.sector)
         let currency = response.currency ?? Format.latestYear(response.years)?.currency
         // 売上高・純利益だけは通期 5 年度と、その後の上期だけの年度を出す。
         let performanceYears = PerformanceSection.shownYears(
@@ -73,12 +74,12 @@ struct AnalysisView: View {
                 VStack(spacing: Theme.cardContentInset) {
                     if let header { header }
                     PerformanceSection(years: performanceYears, currency: currency)
-                    BreakdownSections(model: breakdown)
                     BusinessProfitSection(years: years, currency: currency)
+                    BreakdownSections(model: breakdown)
                     ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
                     EpsNetProfitSection(code: code, years: years, currency: currency)
-                    CapexFreeCashFlowSection(years: years, currency: currency)
-                    FinancialHealthSection(years: years, currency: currency, kind: healthKind)
+                    if showsCashPower { CashPowerSection(years: years, currency: currency) }
+                    FinancialHealthSection(years: years, kind: healthKind)
                     ProductivitySection(years: years, currency: currency)
                 }
                 .padding(Theme.cardContentInset)
@@ -93,8 +94,8 @@ struct AnalysisView: View {
                     VStack(spacing: Theme.cardContentInset) {
                         BusinessProfitSection(years: years, currency: currency)
                         ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
-                        CapexFreeCashFlowSection(years: years, currency: currency)
-                        FinancialHealthSection(years: years, currency: currency, kind: healthKind)
+                        if showsCashPower { CashPowerSection(years: years, currency: currency) }
+                        FinancialHealthSection(years: years, kind: healthKind)
                     }
                 }
                 .padding(Theme.cardContentInset)
@@ -107,17 +108,19 @@ struct AnalysisView: View {
                         PerformanceSection(years: performanceYears, currency: currency),
                         rows: AnalysisTableRows(years: performanceYears, currency: currency).performance,
                         tableYears: performanceYears)
-                    BreakdownSections(model: breakdown)
                     b.mergedCard(
                         BusinessProfitSection(years: years, currency: currency),
                         rows: rows.businessProfit)
+                    BreakdownSections(model: breakdown)
                     b.mergedCard(
                         ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName),
                         rows: rows.efficiency(ratioName: ratioName))
                     b.mergedCard(EpsNetProfitSection(code: code, years: years, currency: currency), rows: rows.epsNetProfit)
-                    b.mergedCard(CapexFreeCashFlowSection(years: years, currency: currency), rows: rows.capexFreeCashFlow)
+                    if showsCashPower {
+                        b.mergedCard(CashPowerSection(years: years, currency: currency), rows: rows.cashPower)
+                    }
                     b.mergedCard(
-                        FinancialHealthSection(years: years, currency: currency, kind: healthKind),
+                        FinancialHealthSection(years: years, kind: healthKind),
                         rows: rows.financialHealth(kind: healthKind))
                     b.mergedCard(ProductivitySection(years: years, currency: currency), rows: rows.productivity)
                 }
@@ -299,12 +302,14 @@ struct AnalysisTableRows {
         return rows
     }
 
-    /// 資本効率。銀行は ROIC の代わりに RORA。
+    /// 資本効率。出す指標はカードのグラフと同じ（`ManagementEfficiencySection.shownSeries`）。
     func efficiency(ratioName: String) -> [AnalysisTableRow] {
-        [percent("ROE") { $0.roe }, percent(ratioName) { $0.roic }]
+        ManagementEfficiencySection.shownSeries(years, ratioName: ratioName).map { series in
+            percent(series.title(ratioName)) { series.value($0) }
+        }
     }
 
-    /// EPSと純利益。
+    /// EPS。純利益も並べる。
     var epsNetProfit: [AnalysisTableRow] {
         [
             .init("EPS", unit: Format.currencyName(currency)) { year in
@@ -647,7 +652,7 @@ struct ChartLegend: View {
 }
 
 /// 折れ線の点。欠損年を挟んだら `run` を変え、線を切る。
-private struct LinePoint: Identifiable {
+struct LinePoint: Identifiable {
     var id: String
     var label: String
     var value: Double
@@ -779,7 +784,7 @@ extension Path {
     }
 }
 
-private enum ChartMath {
+enum ChartMath {
     static func linePoints(_ years: [FinancialsYear], value: (FinancialsYear) -> Double?) -> [LinePoint] {
         var run = 0
         var points: [LinePoint] = []
@@ -1292,13 +1297,12 @@ struct BusinessProfitSection: View {
     var body: some View {
         let layers = series
         let current = selected(layers)
-        let scale = Format.commonScale(for: years.map(\.sales), currency: currency)
         AnalysisCard(title: "利益率") {
             if !layers.isEmpty {
                 Text("売上高に対する割合")
                     .font(.footnote)
                     .foregroundStyle(Theme.textMuted)
-                marginChart(layers, selected: current, scale: scale)
+                marginChart(layers, selected: current)
                 ChartLegend(items: layers.map { layer -> LegendItem in
                     let value = current.flatMap { year(of: $0) }.flatMap { layer.value($0) }
                     return LegendItem(
@@ -1307,18 +1311,13 @@ struct BusinessProfitSection: View {
                         shape: .bar,
                         detail: value.map { Format.percent($0) })
                 }, stacked: true)
-                if let unit = scale?.unit {
-                    Text("年の下の数字は売上高（\(unit)）です。")
-                        .font(.caption)
-                        .foregroundStyle(Theme.textMuted)
-                }
             }
         }
     }
 
     private static let maxPercent = 100.0
 
-    private func marginChart(_ layers: [MarginSeries], selected: String?, scale: Format.YenScale?) -> some View {
+    private func marginChart(_ layers: [MarginSeries], selected: String?) -> some View {
         let values = layers.flatMap { layer in years.compactMap { layer.value($0) } }
         // 軸の上端は常に 100%。下端は固定せず、負の値があればその分だけ広げる。100% を超える値は上端に止める。
         let ticks = NiceTicks.make(lower: values.min() ?? 0, upper: Self.maxPercent, count: 4)
@@ -1352,16 +1351,9 @@ struct BusinessProfitSection: View {
             AxisMarks { value in
                 AxisValueLabel {
                     if let label = value.as(String.self) {
-                        VStack(spacing: 2) {
-                            Text(label)
-                                .font(.caption2.weight(label == selected ? .bold : .regular))
-                                .foregroundStyle(label == selected ? Theme.text : Theme.textMuted)
-                            if let scale, let sales = year(of: label)?.sales {
-                                Text(Format.scaledYen(sales, scale: scale))
-                                    .font(.system(size: 9))
-                                    .foregroundStyle(Theme.textMuted)
-                            }
-                        }
+                        Text(label)
+                            .font(.caption2.weight(label == selected ? .bold : .regular))
+                            .foregroundStyle(label == selected ? Theme.text : Theme.textMuted)
                     }
                 }
             }
@@ -1412,10 +1404,9 @@ struct BusinessProfitSection: View {
     }
 }
 
-// MARK: - EPSと純利益
+// MARK: - EPS
 
-/// EPSと純利益。EPS（棒・左軸）と純利益（折れ線・右軸）を重ねる。
-/// EPS の伸びが、純利益の増加によるのか、株数の減少（自社株消却）によるのかを見比べる。
+/// EPS の推移（棒）。潜在株式調整後 EPS と継続 EPS は最新値を文字で添える。
 /// ROE は資本効率のカードだけに出す。
 struct EpsNetProfitSection: View {
     var code: String
@@ -1423,7 +1414,7 @@ struct EpsNetProfitSection: View {
     var currency: String?
 
     var body: some View {
-        AnalysisCard(title: "EPSと純利益") {
+        AnalysisCard(title: "EPS") {
             PerShareCharts(code: code, years: years, currency: currency)
         }
     }
@@ -1514,7 +1505,7 @@ private struct PerShareCharts: View {
         }
     }
 
-    // MARK: EPS と純利益
+    // MARK: EPS のグラフ
 
     private var epsTicks: [Double] {
         let values = years.compactMap(\.eps)
@@ -1587,7 +1578,7 @@ private struct PerShareCharts: View {
 
 // MARK: - 資本効率
 
-/// 資本効率。ROE と ROIC（銀行は RORA）の推移を 1 枚の折れ線に重ねる。
+/// 資本効率。ROIC がある会社は ROIC だけ、無い会社は ROE を出す。銀行は ROE と RORA を重ねる。
 struct ManagementEfficiencySection: View {
     var years: [FinancialsYear]
     var currency: String?
@@ -1598,7 +1589,7 @@ struct ManagementEfficiencySection: View {
         AnalysisCard(title: "資本効率") {
             if years.contains(where: { $0.roic != nil || $0.roe != nil }) {
                 ratioChart
-                ChartLegend(items: RatioSeries.allCases.map { series -> LegendItem in
+                ChartLegend(items: shownSeries.map { series -> LegendItem in
                     let latest = years.last { series.value($0) != nil }
                     return LegendItem(
                         title: series.title(ratioName),
@@ -1615,12 +1606,12 @@ struct ManagementEfficiencySection: View {
     /// 指標の説明（ROE・ROIC・RORA）。表示している指標の分だけ出す。
     private var ratioNotes: some View {
         VStack(spacing: 8) {
-            if years.contains(where: { $0.roe != nil }) {
+            if shownSeries.contains(.roe), years.contains(where: { $0.roe != nil }) {
                 AnalysisExplainerNote(
                     title: "ROE（自己資本利益率）",
                     text: "純利益を株主の持ち分（自己資本）で割った比率です。株主から預かったお金で、1年にどれだけ利益を生んだかを表します。")
             }
-            if years.contains(where: { $0.roic != nil }) {
+            if shownSeries.contains(.roic), years.contains(where: { $0.roic != nil }) {
                 if ratioName == "RORA" {
                     AnalysisExplainerNote(
                         title: "RORA（リスク・アセット利益率）",
@@ -1634,7 +1625,16 @@ struct ManagementEfficiencySection: View {
         }
     }
 
-    private enum RatioSeries: String, CaseIterable, Identifiable {
+    /// 出す指標。銀行（RORA）は ROE と並べる。それ以外は ROIC があれば ROIC だけ、無ければ ROE。
+    /// ROIC が一部の年だけ欠ける会社は ROIC のままにし、欠けた年は空ける。
+    static func shownSeries(_ years: [FinancialsYear], ratioName: String) -> [RatioSeries] {
+        if ratioName == "RORA" { return [.roe, .roic] }
+        return years.contains { $0.roic != nil } ? [.roic] : [.roe]
+    }
+
+    private var shownSeries: [RatioSeries] { Self.shownSeries(years, ratioName: ratioName) }
+
+    enum RatioSeries: String, CaseIterable, Identifiable {
         case roe
         case roic
 
@@ -1665,7 +1665,7 @@ struct ManagementEfficiencySection: View {
     /// 値は線に注記せず、凡例に直近値を添える。未算出の年は点も線も描かない。
     private var ratioChart: some View {
         Chart {
-            ForEach(RatioSeries.allCases) { series in
+            ForEach(shownSeries) { series in
                 ForEach(ChartMath.linePoints(years, value: series.value)) { point in
                     LineMark(
                         x: .value("年度", point.label),
