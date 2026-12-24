@@ -193,7 +193,8 @@ private struct AllInterestBearingIBDDecider: InterestBearingDebtDeciding {
             #expect(row.inTotal == false)
             #expect(row.excludedReason == ibdExcludedReasonNonInterestBearing)
         }
-        // 注記の 74,151 は使用権資産の帳簿価額なので、リース負債の注記としては読まない
+        // 注記の 74,151 は使用権資産の帳簿価額（PDF p.147）。リース負債 74,540 は社債及び借入金注記（p.155）
+        // source: code=2914 fy_end=2025-12-31 doc_id=S100XSSA page=155 field=lease_liabilities
         #expect(!payload.rows.contains { $0.debtSource == ibdRowSourceLeaseNote })
         #expect(!audit.sentences.contains { $0.hasPrefix("lease_near_duplicate") })
     }
@@ -1058,6 +1059,8 @@ private struct AllInterestBearingIBDDecider: InterestBearingDebtDeciding {
         ])
         expectSourceTags(payload, ["有利子負債": "InterestBearingLiabilitiesLiabilitiesIFRS"])
         let (noDecider, _) = try await resolve("S100YBXD", decider: nil)
+        // 内訳の和 1,960,764 と BS の有利子負債 1,961,998 の差は「その他」だけで 0.5% 以内
+        // source: code=4689 fy_end=2026-03-31 doc_id=S100YBXD page=172 field=interest_bearing_debt
         #expect(noDecider.needsReview == false)
         #expect(noDecider.rows.last?.closing == 1_960_764_000_000)
         let legacy = IBDExtractor.extractCanonical(xbrlDir: Self.xbrlDir("S100YBXD"))

@@ -27,6 +27,7 @@
   },
   "interest_bearing_debt": {
     "total": 106743000000.0,
+    "_source": "code=2871 fy_end=2025-03-31 doc_id=S100VYA0 page=117 field=interest_bearing_debt 長期預り保証金490百万円（利率0.630%）を含む",
     "method": "field_parser"
   },
   "cash_flow": {
