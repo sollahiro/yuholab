@@ -649,7 +649,7 @@ struct ChartLegend: View {
 }
 
 /// 折れ線の点。欠損年を挟んだら `run` を変え、線を切る。
-private struct LinePoint: Identifiable {
+struct LinePoint: Identifiable {
     var id: String
     var label: String
     var value: Double
@@ -781,7 +781,7 @@ extension Path {
     }
 }
 
-private enum ChartMath {
+enum ChartMath {
     static func linePoints(_ years: [FinancialsYear], value: (FinancialsYear) -> Double?) -> [LinePoint] {
         var run = 0
         var points: [LinePoint] = []

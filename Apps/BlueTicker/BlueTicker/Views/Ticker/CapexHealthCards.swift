@@ -439,32 +439,27 @@ struct FinancialHealthSection: View {
             }
             AnalysisExplainerNote(
                 title: "有利子負債は純利益の何年分か",
-                text: "有利子負債が、その年の純利益の何年分にあたるかです。短いほど、稼ぎに対して借金が軽いことを示します。"
-                    + (kind == .business ? "" : "預金や保険契約の準備金は、有利子負債に含みません。"))
+                text: debtExplanation)
         }
     }
 
+    private var debtExplanation: String {
+        let base: String = "有利子負債が、その年の純利益の何年分にあたるかです。短いほど、稼ぎに対して借金が軽いことを示します。"
+        return kind == .business ? base : base + "預金や保険契約の準備金は、有利子負債に含みません。"
+    }
+
     private var debtChart: some View {
-        Chart {
-            ForEach(ChartMath.linePoints(years, value: Self.debtYears)) { point in
-                LineMark(
-                    x: .value("年度", point.label),
-                    y: .value("年数", point.value),
-                    series: .value("線", "debt-\(point.run)")
-                )
-                .foregroundStyle(Theme.growthTint)
-                .lineStyle(StrokeStyle(lineWidth: 2.5))
-                PointMark(x: .value("年度", point.label), y: .value("年数", point.value))
-                    .foregroundStyle(Theme.growthTint)
-                    .symbolSize(40)
-                    .accessibilityLabel("\(point.label) 有利子負債は純利益の何年分か")
-                    .accessibilityValue(Format.groupedNumber(point.value, fractionDigits: 1) + "年分")
+        let points: [LinePoint] = ChartMath.linePoints(years, value: Self.debtYears)
+        let labels: [String] = years.map { Format.fy($0.fyEnd) }
+        return Chart {
+            ForEach(points) { point in
+                debtMarks(point)
             }
             RuleMark(y: .value("zero", 0))
                 .foregroundStyle(ChartStyle.zeroLine)
                 .lineStyle(ChartStyle.zeroLineStroke)
         }
-        .chartXScale(domain: years.map { Format.fy($0.fyEnd) })
+        .chartXScale(domain: labels)
         .chartXAxis {
             AxisMarks { _ in
                 AxisValueLabel()
@@ -478,7 +473,7 @@ struct FinancialHealthSection: View {
                     .foregroundStyle(ChartStyle.gridColor)
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
-                        Text("\(Format.groupedNumber(number, fractionDigits: number == number.rounded() ? 0 : 1))年")
+                        Text(Self.axisYears(number))
                             .font(.caption2)
                             .foregroundStyle(Theme.textMuted)
                     }
@@ -487,6 +482,24 @@ struct FinancialHealthSection: View {
         }
         .chartLegend(.hidden)
         .frame(height: ChartStyle.height)
+    }
+
+    @ChartContentBuilder private func debtMarks(_ point: LinePoint) -> some ChartContent {
+        let series: String = "debt-\(point.run)"
+        let value: String = Format.groupedNumber(point.value, fractionDigits: 1) + "年分"
+        LineMark(x: .value("年度", point.label), y: .value("年数", point.value), series: .value("線", series))
+            .foregroundStyle(Theme.growthTint)
+            .lineStyle(StrokeStyle(lineWidth: 2.5))
+        PointMark(x: .value("年度", point.label), y: .value("年数", point.value))
+            .foregroundStyle(Theme.growthTint)
+            .symbolSize(40)
+            .accessibilityLabel("\(point.label) 有利子負債は純利益の何年分か")
+            .accessibilityValue(value)
+    }
+
+    private static func axisYears(_ number: Double) -> String {
+        let digits: Int = number == number.rounded() ? 0 : 1
+        return Format.groupedNumber(number, fractionDigits: digits) + "年"
     }
 
     private var points: [(id: String, label: String, value: Double, run: Int)] {
@@ -503,7 +516,8 @@ struct FinancialHealthSection: View {
     }
 
     private var ticks: [Double] {
-        let values = years.compactMap { kind.ratio($0) } + [regulatoryMinimum].compactMap { $0 }
+        var values: [Double] = years.compactMap { kind.ratio($0) }
+        if let minimum = regulatoryMinimum { values.append(minimum) }
         return NiceTicks.make(lower: values.min() ?? 0, upper: upper ?? (values.max() ?? 0), count: 4)
             .filter { upper == nil || $0 <= upper! }
     }
