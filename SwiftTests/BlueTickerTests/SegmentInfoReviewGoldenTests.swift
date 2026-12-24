@@ -17,7 +17,7 @@ import Testing
         let (snapshotOrNil, _) = await SegmentInfoLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: [product], facts: []),
             consolidatedSales: 3_842 * Financial.millionYen,
-            decider: FakeRevenueTableColumnDecider(),
+            decider: FakeRevenueRecognitionColumnDecider(),
             fiscalYearEnd: "2026-03-31",
             docID: "S100YJX2")
         let snapshot = try #require(snapshotOrNil)
@@ -127,7 +127,7 @@ import Testing
         let (snapshotOrNil, _) = await SegmentInfoLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: [junk, product, geography], facts: []),
             consolidatedSales: sales,
-            decider: FakeRevenueTableColumnDecider(),
+            decider: FakeRevenueRecognitionColumnDecider(),
             fiscalYearEnd: "2026-03-31",
             docID: "S100QHOJ")
         let snapshot = try #require(snapshotOrNil)
@@ -154,7 +154,7 @@ import Testing
         let (snapshot, audit) = await SegmentInfoLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: [junk, japanAsia], facts: []),
             consolidatedSales: sales,
-            decider: FakeRevenueTableColumnDecider(),
+            decider: FakeRevenueRecognitionColumnDecider(),
             fiscalYearEnd: "2026-03-31",
             docID: "S100YHMW")
         #expect(snapshot == nil)

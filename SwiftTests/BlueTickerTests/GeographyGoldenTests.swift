@@ -60,7 +60,7 @@ import Testing
         return await GeographyBreakdownLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
             consolidatedSales: sales,
-            decider: FakeRevenueTableColumnDecider(
+            decider: FakeRevenueRecognitionColumnDecider(
                 selected: selected, confidence: confidence, pNone: pNone,
                 probabilities: probabilities,
                 reviewSelected: reviewSelected, reviewProbability: reviewProbability,
@@ -146,7 +146,7 @@ import Testing
                 tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "セグメント情報"),
                 facts: []),
             consolidatedSales: sales,
-            decider: FakeRevenueTableColumnDecider(),
+            decider: FakeRevenueRecognitionColumnDecider(),
             fiscalYearEnd: "2026-03-31",
             docID: "S100YHMW")
         #expect(product == nil)
@@ -485,10 +485,10 @@ import Testing
             html: html, sales: yen(1_000), confidence: 0.49, docID: "S-low-conf")
         let snapshot = try #require(snapshotOrNil)
         #expect(!snapshot.needsReview)
-        #expect(!snapshot.warnings.contains(RevenueTableColumnNormalizer.warningLowConfidence))
+        #expect(!snapshot.warnings.contains(RevenueRecognitionColumnNormalizer.warningLowConfidence))
         #expect(publiclyServable(snapshot))
         #expect(audit?.jev?.calls.filter {
-            $0.question == RevenueTableColumnNormalizer.question
+            $0.question == RevenueRecognitionColumnNormalizer.question
         }.count == JevChoiceAggregate.sampleCount)
         #expect(segmentLabels(snapshot) == ["日本", "海外"])
     }
@@ -506,7 +506,7 @@ import Testing
             """
         let (snapshot, audit) = await normalize(
             html: html, sales: yen(1_000),
-            selected: RevenueTableColumnNormalizer.noneOfThese,
+            selected: RevenueRecognitionColumnNormalizer.noneOfThese,
             confidence: 0.9, pNone: 0.9, docID: "S-none")
         #expect(snapshot == nil)
         #expect(audit?.jev != nil)
@@ -526,12 +526,12 @@ import Testing
             """
         let (snapshotOrNil, _) = await normalize(
             html: html, sales: yen(1_000),
-            selected: RevenueTableColumnNormalizer.noneOfThese,
+            selected: RevenueRecognitionColumnNormalizer.noneOfThese,
             confidence: 0.6, pNone: 0.2, docID: "S-none-weak")
         let snapshot = try #require(snapshotOrNil)
         #expect(snapshot.needsReview)
         #expect(snapshot.warnings.contains(
-            RevenueTableColumnNormalizer.warningNoneOfTheseOverridden))
+            RevenueRecognitionColumnNormalizer.warningNoneOfTheseOverridden))
         #expect(!publiclyServable(snapshot))
         #expect(!segmentLabels(snapshot).isEmpty)
     }
@@ -1367,13 +1367,13 @@ import Testing
         let tables = BreakdownExtractor.allTablesFromHtml(
             Self.yamahaGeographyHTML, defaultHeading: "地域ごとの情報")
         #expect(!tables.isEmpty)
-        let parsed = RevenueTableCandidates.parse(tables: tables)
-        let columns = RevenueTableCandidates.amountColumns(in: parsed)
+        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
+        let columns = RevenueRecognitionCandidates.amountColumns(in: parsed)
         let offered = GeographyBreakdownLLMNormalizer.offeredColumns(columns, tables: parsed)
         #expect(!offered.isEmpty)
         #expect(offered.allSatisfy { column in
             let table = parsed.first { $0.tableIndex == column.tableIndex }!
-            return !RevenueTableColumnNormalizer.isPriorOnlyColumn(column, table: table)
+            return !RevenueRecognitionColumnNormalizer.isPriorOnlyColumn(column, table: table)
         })
         #expect(offered.contains { $0.header.contains("当連結会計年度") })
         #expect(!offered.contains { column in
@@ -1420,10 +1420,10 @@ import Testing
     @Test func yamahaStaleAmountsMismatchSelectedColumn() throws {
         let tables = BreakdownExtractor.allTablesFromHtml(
             Self.yamahaGeographyHTML, defaultHeading: "地域ごとの情報")
-        let parsed = RevenueTableCandidates.parse(tables: tables)
+        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
         let table = try #require(parsed.first)
         let current = try #require(
-            RevenueTableCandidates.amountColumns(in: parsed).first {
+            RevenueRecognitionCandidates.amountColumns(in: parsed).first {
                 $0.header.contains("当連結会計年度")
             })
         let stale: [BreakdownRow] = [
@@ -1507,7 +1507,7 @@ import Testing
         let (snapshot, _) = await GeographyBreakdownLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
             consolidatedSales: yen(194_748),
-            decider: FakeRevenueTableColumnDecider(confidence: 0.9),
+            decider: FakeRevenueRecognitionColumnDecider(confidence: 0.9),
             fiscalYearEnd: "2026-03-31",
             docID: "S100YKK1")
         #expect(snapshot == nil)
@@ -1527,7 +1527,7 @@ import Testing
         let (snapshotOrNil, _) = await GeographyBreakdownLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
             consolidatedSales: yen(135_207),
-            decider: FakeRevenueTableColumnDecider(confidence: 0.9),
+            decider: FakeRevenueRecognitionColumnDecider(confidence: 0.9),
             fiscalYearEnd: "2026-05-31",
             docID: "S100YXXI")
         let snapshot = try #require(snapshotOrNil)
@@ -1560,7 +1560,7 @@ import Testing
         let (snapshotOrNil, _) = await GeographyBreakdownLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
             consolidatedSales: yen(2_123_045),
-            decider: FakeRevenueTableColumnDecider(confidence: 0.9),
+            decider: FakeRevenueRecognitionColumnDecider(confidence: 0.9),
             fiscalYearEnd: "2026-03-31",
             docID: "S100YEY0")
         let snapshot = try #require(snapshotOrNil)
@@ -1585,7 +1585,7 @@ import Testing
         let (snapshot, _) = await GeographyBreakdownLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
             consolidatedSales: yen(125_774),
-            decider: FakeRevenueTableColumnDecider(confidence: 0.9),
+            decider: FakeRevenueRecognitionColumnDecider(confidence: 0.9),
             fiscalYearEnd: "2026-03-31",
             docID: "S100TU63")
         #expect(snapshot == nil)
@@ -1695,7 +1695,7 @@ import Testing
         let (snapshotOrNil, _) = await GeographyBreakdownLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
             consolidatedSales: yen(4_758_486),
-            decider: FakeRevenueTableColumnDecider(containing: "2026年"),
+            decider: FakeRevenueRecognitionColumnDecider(containing: "2026年"),
             fiscalYearEnd: "2026-03-31",
             docID: "S100YC5C",
             salesLabel: "収益合計")
@@ -1936,11 +1936,11 @@ import Testing
         let html = paddedGeographyHTML()
         var tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
         if !tables.isEmpty { tables[0].period = "当期" }
-        let parsed = RevenueTableCandidates.parse(tables: tables)
+        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
         let table = try #require(parsed.first)
         #expect(BreakdownExtractor.gridToMarkdown(table.grid).count
             > GeographyBreakdownLLMNormalizer.reviewMarkdownLimit)
-        let decider = FakeRevenueTableColumnDecider(
+        let decider = FakeRevenueRecognitionColumnDecider(
             confidence: 0.49,
             reviewSelected: GeographyBreakdownLLMNormalizer.reviewCorrect,
             reviewProbability: 0.99)
@@ -1964,7 +1964,7 @@ import Testing
         let html = paddedGeographyHTML()
         var tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
         if !tables.isEmpty { tables[0].period = "当期" }
-        let decider = FakeRevenueTableColumnDecider(
+        let decider = FakeRevenueRecognitionColumnDecider(
             confidence: 0.99,
             reviewSelected: GeographyBreakdownLLMNormalizer.reviewWrong,
             reviewProbability: 0.95)
@@ -1995,10 +1995,10 @@ import Testing
             """
         var tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
         if !tables.isEmpty { tables[0].period = "当期" }
-        let parsed = RevenueTableCandidates.parse(tables: tables)
-        let keys = RevenueTableCandidates.amountColumns(in: parsed).map(\.key)
+        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
+        let keys = RevenueRecognitionCandidates.amountColumns(in: parsed).map(\.key)
         #expect(keys.count >= 2)
-        let decider = FakeRevenueTableColumnDecider(
+        let decider = FakeRevenueRecognitionColumnDecider(
             confidence: 0.9,
             reviewSelected: GeographyBreakdownLLMNormalizer.reviewCorrect,
             reviewProbability: 0.99,
@@ -2016,7 +2016,7 @@ import Testing
         #expect(!publiclyServable(snapshot))
         #expect(audit?.jev?.decisionSource != SegmentNoteDecision.reviewDecisionSource)
         #expect(audit?.jev?.calls.filter {
-            $0.question == RevenueTableColumnNormalizer.question
+            $0.question == RevenueRecognitionColumnNormalizer.question
         }.count == JevChoiceAggregate.sampleCount)
     }
 
@@ -2034,7 +2034,7 @@ import Testing
             """
         var tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
         if !tables.isEmpty { tables[0].period = "当期" }
-        let decider = FakeRevenueTableColumnDecider(columnFailRemaining: 3)
+        let decider = FakeRevenueRecognitionColumnDecider(columnFailRemaining: 3)
         let (snapshot, audit) = await GeographyBreakdownLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
             consolidatedSales: yen(1_000),
@@ -2043,7 +2043,7 @@ import Testing
             docID: "S-column-all-fail")
         #expect(snapshot == nil)
         #expect(audit?.jev?.calls.filter {
-            $0.question == RevenueTableColumnNormalizer.question
+            $0.question == RevenueRecognitionColumnNormalizer.question
         }.count == JevChoiceAggregate.sampleCount)
     }
 
@@ -2061,7 +2061,7 @@ import Testing
             """
         var tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
         if !tables.isEmpty { tables[0].period = "当期" }
-        let decider = FakeRevenueTableColumnDecider(
+        let decider = FakeRevenueRecognitionColumnDecider(
             confidence: 0.9, columnFailRemaining: 2)
         let (snapshotOrNil, _) = await GeographyBreakdownLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
@@ -2090,7 +2090,7 @@ import Testing
             """
         var tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
         if !tables.isEmpty { tables[0].period = "当期" }
-        let decider = FakeRevenueTableColumnDecider(
+        let decider = FakeRevenueRecognitionColumnDecider(
             confidence: 0.4, columnFailRemaining: 1)
         let (snapshotOrNil, _) = await GeographyBreakdownLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
@@ -2145,8 +2145,8 @@ import Testing
             </table>
             """
         let tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
-        let parsed = RevenueTableCandidates.parse(tables: tables)
-        let columns = RevenueTableCandidates.amountColumns(in: parsed)
+        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
+        let columns = RevenueRecognitionCandidates.amountColumns(in: parsed)
         let offered = GeographyBreakdownLLMNormalizer.offeredColumns(columns, tables: parsed)
         #expect(parsed[0].columnHeaders[0] == "日本")
         #expect(GeographyBreakdownLLMNormalizer.regionColumnCount(parsed[0]) >= 2)
@@ -2180,7 +2180,7 @@ import Testing
             <p>(注)　売上高は顧客の所在地を基礎とし、国又は地域に分類しております。</p>
             """
         let tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
-        let parsed = RevenueTableCandidates.parse(tables: tables)
+        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
         #expect(parsed[0].headerRowCount == 3)
         let (snapshotOrNil, _) = await normalize(
             html: html, sales: 9_292_071_000, docID: "S100YHNC")
@@ -2204,7 +2204,7 @@ import Testing
     @Test func dashBesideAmountWithUnitIsNotNestedChildHeader() {
         let row = ["契約資産（期首残高）", "167,189千円", "－"]
         let next = ["契約資産（期末残高）", "－", "－"]
-        #expect(!RevenueTableCandidates.isNestedChildHeaderBesideRowspanAmounts(row, next: next))
+        #expect(!RevenueRecognitionCandidates.isNestedChildHeaderBesideRowspanAmounts(row, next: next))
     }
 
     /// source: code=4228 fy_end=2026-03-31 doc_id=S100YI2M page=96 field=geography 当連結会計年度 ドイツ=6,836 (sibling of その他欧州=7,716)
@@ -2334,11 +2334,11 @@ import Testing
             </table>
             """
         let tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
-        let parsed = RevenueTableCandidates.parse(tables: tables)
-        let columns = RevenueTableCandidates.amountColumns(in: parsed)
+        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
+        let columns = RevenueRecognitionCandidates.amountColumns(in: parsed)
         let offered = GeographyBreakdownLLMNormalizer.offeredColumns(columns, tables: parsed)
         #expect(offered.allSatisfy { column in
-            !RevenueTableCandidates.isYearSlicedGeographyColumnHeader(column.header)
+            !RevenueRecognitionCandidates.isYearSlicedGeographyColumnHeader(column.header)
         })
         #expect(offered.contains { $0.header.contains("当連結会計年度") })
         let (snapshotOrNil, _) = await normalize(
@@ -2417,7 +2417,7 @@ import Testing
             #expect(geography.tables.first?.period == "前期")
             let (snapshot, source, audit) = await GeographyBreakdownResolver.resolve(
                 geography: geography, consolidatedSales: yen(35_446),
-                columnDecider: FakeRevenueTableColumnDecider(),
+                columnDecider: FakeRevenueRecognitionColumnDecider(),
                 fiscalYearEnd: "2026-03-31", docID: "S100YH6S")
             #expect(snapshot == nil)
             #expect(source == .notFound)
@@ -2449,7 +2449,7 @@ import Testing
             #expect(geography.tables.map(\.period) == ["前期", "当期"])
             let (snapshotOrNil, _, _) = await GeographyBreakdownResolver.resolve(
                 geography: geography, consolidatedSales: yen(832_595),
-                columnDecider: FakeRevenueTableColumnDecider(selected: "t1_c6"),
+                columnDecider: FakeRevenueRecognitionColumnDecider(selected: "t1_c6"),
                 fiscalYearEnd: "2024-03-31", docID: "S100TVFX")
             let snapshot = try #require(snapshotOrNil)
             #expect(segmentLabels(snapshot) == ["日本", "東南アジア", "中東", "アフリカ", "北米", "その他の地域"])
@@ -2543,7 +2543,7 @@ import Testing
         ])
         var tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域別")
         for index in tables.indices { tables[index].period = "当期" }
-        let parsed = RevenueTableCandidates.parse(tables: tables)
+        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
             .map(GeographyBreakdownLLMNormalizer.collapsingSingleYearHeader)
         let second = try #require(parsed.last)
         #expect(GeographyBreakdownLLMNormalizer.regionColumnCount(second) >= 2)
@@ -2552,7 +2552,7 @@ import Testing
         let (snapshotOrNil, _) = await GeographyBreakdownLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
             consolidatedSales: yen(1_479_008),
-            decider: FakeRevenueTableColumnDecider(selected: "t1_c7"),
+            decider: FakeRevenueRecognitionColumnDecider(selected: "t1_c7"),
             fiscalYearEnd: "2021-03-31", docID: "S100LMH9")
         let snapshot = try #require(snapshotOrNil)
         #expect(segmentLabels(snapshot) == ["日本", "米州", "欧州", "中国", "アジア他"])
@@ -2564,7 +2564,7 @@ import Testing
         let (priorOrNil, _) = await GeographyBreakdownLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
             consolidatedSales: yen(1_479_008),
-            decider: FakeRevenueTableColumnDecider(selected: "t0_c7"),
+            decider: FakeRevenueRecognitionColumnDecider(selected: "t0_c7"),
             fiscalYearEnd: "2021-03-31", docID: "S100LMH9-prior")
         let prior = try #require(priorOrNil)
         #expect(prior.warnings.contains("llm_row_sum_mismatch"))
@@ -2650,7 +2650,7 @@ import Testing
             """
         var tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
         if !tables.isEmpty { tables[0].period = "当期" }
-        let decider = FakeRevenueTableColumnDecider(
+        let decider = FakeRevenueRecognitionColumnDecider(
             confidence: 0.9,
             reviewPickQueue: [
                 (GeographyBreakdownLLMNormalizer.reviewWrong, 0.95),

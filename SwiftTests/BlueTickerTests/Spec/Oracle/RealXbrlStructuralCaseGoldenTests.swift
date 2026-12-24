@@ -101,7 +101,7 @@ import Foundation
             row.profit.map { $0 / Financial.millionYen }
         }
         func display(_ row: BreakdownRow) -> String {
-            RevenueTableCandidates.compactCell(row.label ?? row.labelRaw)
+            RevenueRecognitionCandidates.compactCell(row.label ?? row.labelRaw)
         }
         var byLabel: [String: Double] = [:]
         for row in snapshot.rows where row.rowKind == "segment" {
