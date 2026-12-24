@@ -1557,7 +1557,7 @@ private struct PerShareCharts: View {
                                 .foregroundStyle(Theme.textMuted)
                             // 分割・併合の補正をした年度の印。
                             if adjusted.contains(label) {
-                                Text("補")
+                                Text("補正")
                                     .font(.system(size: 9, weight: .bold))
                                     .foregroundStyle(Theme.textMuted)
                                     .accessibilityLabel("分割補正済み")
