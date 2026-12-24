@@ -5,6 +5,8 @@
 
 import Foundation
 
+@testable import BlueTickerCore
+
 protocol RevenueTableRowRoleDeciding: Sendable {
     func classifyRow(
         grid: [[String]], row: Int, docID: String

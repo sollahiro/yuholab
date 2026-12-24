@@ -52,8 +52,6 @@ public struct BltServerContext: Sendable {
     let segmentMemberRoleDecider: (any SegmentMemberRoleDeciding)?
     /// 事業別内訳 profit の行選択。決定論で利益タグが決まらないときだけ。キーが無いときは nil（profit は null）。
     let segmentProfitDecider: (any SegmentProfitDeciding)?
-    /// 収益分解表の金額なし行が見出しか説明かの判定。同じキーが無いときは nil（見出しのまま）。
-    let revenueRecognitionRowRoleDecider: (any RevenueTableRowRoleDeciding)?
     /// 内訳の軸が同一 doc を軸ループで再パースしないためのメモ。
     let businessSegmentDimensionCache: BusinessSegmentDimensionCache
 
@@ -68,8 +66,7 @@ public struct BltServerContext: Sendable {
         interestBearingDebtDecider: (any InterestBearingDebtDeciding)? = nil,
         sgaLineDecider: (any SgaLineDeciding)? = nil,
         segmentMemberRoleDecider: (any SegmentMemberRoleDeciding)? = nil,
-        segmentProfitDecider: (any SegmentProfitDeciding)? = nil,
-        revenueRecognitionRowRoleDecider: (any RevenueTableRowRoleDeciding)? = nil
+        segmentProfitDecider: (any SegmentProfitDeciding)? = nil
     ) {
         self.cacheDir = cacheDir
         let store = EdinetCacheStore(cacheDir: edinetCacheDir(cacheDir))
@@ -88,7 +85,6 @@ public struct BltServerContext: Sendable {
         self.sgaLineDecider = sgaLineDecider
         self.segmentMemberRoleDecider = segmentMemberRoleDecider
         self.segmentProfitDecider = segmentProfitDecider
-        self.revenueRecognitionRowRoleDecider = revenueRecognitionRowRoleDecider
         self.businessSegmentDimensionCache = BusinessSegmentDimensionCache()
     }
 }
@@ -207,9 +203,6 @@ public func makeBltServerContext() async -> BltServerContext? {
     let segmentProfitDecider: (any SegmentProfitDeciding)? = decisionsClient.map {
         OpenRouterSegmentProfitDecider(client: $0)
     }
-    let revenueRecognitionRowRoleDecider: (any RevenueTableRowRoleDeciding)? = decisionsClient.map {
-        OpenRouterRevenueTableRowRoleDecider(client: $0)
-    }
     return BltServerContext(
         apiKey: key, cacheDir: cacheDir, overviewChatClient: overviewChatClient,
         overviewModel: overviewEndpoint?.model ?? companyOverviewDefaultModel,
@@ -220,8 +213,7 @@ public func makeBltServerContext() async -> BltServerContext? {
         interestBearingDebtDecider: interestBearingDebtDecider,
         sgaLineDecider: sgaLineDecider,
         segmentMemberRoleDecider: segmentMemberRoleDecider,
-        segmentProfitDecider: segmentProfitDecider,
-        revenueRecognitionRowRoleDecider: revenueRecognitionRowRoleDecider)
+        segmentProfitDecider: segmentProfitDecider)
 }
 
 // MARK: - REST Facade
