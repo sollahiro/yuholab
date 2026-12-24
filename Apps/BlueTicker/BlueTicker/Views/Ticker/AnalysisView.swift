@@ -1,7 +1,7 @@
 import Charts
 import SwiftUI
 
-/// 銘柄の分析結果。売上高・純利益、利益率、セグメント、地域、資本効率、EPS、設備投資とフリーCF、
+/// 銘柄の分析結果。売上高・純利益、利益率、セグメント、地域、資本効率、EPS、キャッシュ創出力、
 /// 財務の健全性、従業員数（9 枚）を縦に並べ、スクロールで見る。
 /// 入力は Waterfall（`/waterfall`）。Summary の水準値に前年差を足した上位集合なので 1 本で足りる。
 /// 分析カードの並べ方。`.single` が現行（縦 1 列）。大画面だけ他を使う。
@@ -63,6 +63,7 @@ struct AnalysisView: View {
         // 銀行は API の `roic` が RORA（当期純利益 ÷ 期末リスク・アセット）。キーは同じでラベルだけ変える。
         let ratioName = response.sector == "銀行業" ? "RORA" : "ROIC"
         let healthKind = FinancialHealthKind(sector: response.sector)
+        let showsCashPower = CashPowerSection.isShown(sector: response.sector)
         let currency = response.currency ?? Format.latestYear(response.years)?.currency
         // 売上高・純利益だけは通期 5 年度と、その後の上期だけの年度を出す。
         let performanceYears = PerformanceSection.shownYears(
@@ -77,8 +78,8 @@ struct AnalysisView: View {
                     BreakdownSections(model: breakdown)
                     ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
                     EpsNetProfitSection(code: code, years: years, currency: currency)
-                    CapexFreeCashFlowSection(years: years, currency: currency)
-                    FinancialHealthSection(years: years, currency: currency, kind: healthKind)
+                    if showsCashPower { CashPowerSection(years: years, currency: currency) }
+                    FinancialHealthSection(years: years, kind: healthKind)
                     ProductivitySection(years: years, currency: currency)
                 }
                 .padding(Theme.cardContentInset)
@@ -93,8 +94,8 @@ struct AnalysisView: View {
                     VStack(spacing: Theme.cardContentInset) {
                         BusinessProfitSection(years: years, currency: currency)
                         ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
-                        CapexFreeCashFlowSection(years: years, currency: currency)
-                        FinancialHealthSection(years: years, currency: currency, kind: healthKind)
+                        if showsCashPower { CashPowerSection(years: years, currency: currency) }
+                        FinancialHealthSection(years: years, kind: healthKind)
                     }
                 }
                 .padding(Theme.cardContentInset)
@@ -115,9 +116,11 @@ struct AnalysisView: View {
                         ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName),
                         rows: rows.efficiency(ratioName: ratioName))
                     b.mergedCard(EpsNetProfitSection(code: code, years: years, currency: currency), rows: rows.epsNetProfit)
-                    b.mergedCard(CapexFreeCashFlowSection(years: years, currency: currency), rows: rows.capexFreeCashFlow)
+                    if showsCashPower {
+                        b.mergedCard(CashPowerSection(years: years, currency: currency), rows: rows.cashPower)
+                    }
                     b.mergedCard(
-                        FinancialHealthSection(years: years, currency: currency, kind: healthKind),
+                        FinancialHealthSection(years: years, kind: healthKind),
                         rows: rows.financialHealth(kind: healthKind))
                     b.mergedCard(ProductivitySection(years: years, currency: currency), rows: rows.productivity)
                 }
