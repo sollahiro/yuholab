@@ -389,15 +389,7 @@ struct FinancialHealthSection: View {
                     shape: .line,
                     detail: Self.debtYearsText(latest).map { "\($0)（\(Format.fy(latest.fyEnd))）" })
             ])
-            AnalysisExplainerNote(
-                title: "有利子負債は純利益の何年分か",
-                text: debtExplanation)
         }
-    }
-
-    private var debtExplanation: String {
-        let base: String = "有利子負債が、その年の純利益の何年分にあたるかです。短いほど、稼ぎに対して借金が軽いことを示します。"
-        return kind == .business ? base : base + "預金や保険契約の準備金は、有利子負債に含みません。"
     }
 
     private var debtChart: some View {
