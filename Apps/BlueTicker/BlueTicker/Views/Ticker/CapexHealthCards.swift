@@ -16,8 +16,7 @@ extension FinancialsYear {
     }
 }
 
-/// キャッシュ創出力。営業CF÷総資産（稼ぐ効率）、営業CFとフリーCF（手元に入ったか）、
-/// ネットキャッシュ（溜めているか）の 3 つを推移で出す。
+/// キャッシュ創出力。営業CFとフリーCFの棒（手元に入ったか）に、期末のネットキャッシュの折れ線（溜めているか）を重ねる。
 /// 銀行・保険・証券は、営業CFが預金や保険料などの出入りで振れるのでカードごと出さない。
 struct CashPowerSection: View {
     var years: [FinancialsYear]
@@ -30,12 +29,6 @@ struct CashPowerSection: View {
         }
     }
 
-    /// 営業CF÷総資産（％）。総資産は期末の値。どちらかが欠ける年は nil。
-    static func cashReturnOnAssets(_ year: FinancialsYear) -> Double? {
-        guard let cfo = year.cfo, let assets = year.totalAssets, assets > 0 else { return nil }
-        return cfo / assets * 100
-    }
-
     private var hasData: Bool {
         years.contains { $0.cfo != nil || $0.capex != nil }
     }
@@ -43,68 +36,31 @@ struct CashPowerSection: View {
     var body: some View {
         AnalysisCard(title: "キャッシュ創出力") {
             if hasData {
-                returnPart
-                cashFlowPart
-                netCashPart
+                CapexFreeCashFlowChart(years: years, currency: currency)
+                cashFlowLegend
+                AnalysisNote(text: "フリーCF＝営業CF−設備投資−リース返済（財務CF）。財務CFにリース返済の行が無い会社は0として引きます。")
+                if years.contains(where: { $0.netCash != nil }) {
+                    AnalysisExplainerNote(
+                        title: "ネットキャッシュ",
+                        text: "期末の現金から有利子負債を引いた金額です。プラスなら手元の現金で借金を全部返せます。マイナスは借り入れが上回る状態で、投資が先行している場合もあります。")
+                }
             } else {
                 AnalysisNote(text: "営業CFと設備投資の開示がありません。")
             }
         }
     }
 
-    @ViewBuilder private var returnPart: some View {
-        if let latest = years.last(where: { Self.cashReturnOnAssets($0) != nil }) {
-            heading("営業CF÷総資産")
-            returnChart
-            ChartLegend(items: [
-                LegendItem(
-                    title: "営業CF÷総資産",
-                    color: ChartStyle.line,
-                    shape: .line,
-                    detail: "\(Format.percent(Self.cashReturnOnAssets(latest), digits: 1))（\(Format.fy(latest.fyEnd))）")
-            ])
-            AnalysisExplainerNote(
-                title: "営業CF÷総資産",
-                text: "持っている資産全体から、本業でどれだけ現金が入ったかです。資産を膨らませずに現金を生むほど高くなります。運転資本の増減で年ごとに振れ、設備の重い業種ほど高く出やすい点に注意してください。")
-        }
-    }
-
-    @ViewBuilder private var cashFlowPart: some View {
-        heading("営業CFとフリーCF")
-        CapexFreeCashFlowChart(years: years, currency: currency)
-        cashFlowLegend
-        AnalysisNote(text: "フリーCF＝営業CF−設備投資−リース返済（財務CF）。財務CFにリース返済の行が無い会社は0として引きます。")
-    }
-
-    @ViewBuilder private var netCashPart: some View {
-        if let latest = years.last(where: { $0.netCash != nil }), let netCash = latest.netCash {
-            heading("ネットキャッシュ")
-            netCashChart
-            ChartLegend(items: [
-                LegendItem(
-                    title: "ネットキャッシュ",
-                    color: Theme.growthTint,
-                    shape: .line,
-                    detail: "\(Format.autoYen(netCash, currency: currency))（\(Format.fy(latest.fyEnd))）")
-            ])
-            AnalysisExplainerNote(
-                title: "ネットキャッシュ",
-                text: "現金から有利子負債を引いた金額です。プラスなら手元の現金で借金を全部返せます。マイナスは借り入れが上回る状態で、投資が先行している場合もあります。")
-        }
-    }
-
-    private func heading(_ text: String) -> some View {
-        Text(text)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.text)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private var cashFlowLegend: some View {
         let unit = Format.commonScale(for: CapexFreeCashFlowChart.extremes(years), currency: currency)?.unit
+        let latest = years.last { $0.netCash != nil }
         return CapexLegendFlow {
             CapexLegendItem(title: "営業CF", color: CapexFreeCashFlowChart.cashFlowColor)
             CapexLegendItem(title: "フリーCF", color: CapexFreeCashFlowChart.freeCashFlowColor)
+            if let latest, let netCash = latest.netCash {
+                CapexLegendItem(
+                    title: "ネットキャッシュ（期末） \(Format.autoYen(netCash, currency: currency))（\(Format.fy(latest.fyEnd))）",
+                    color: CapexFreeCashFlowChart.netCashColor, isLine: true)
+            }
             if let unit, !unit.isEmpty {
                 Text("単位：\(unit)")
                     .font(.caption)
@@ -112,107 +68,17 @@ struct CashPowerSection: View {
             }
         }
     }
-
-    private var returnChart: some View {
-        let values: [Double] = years.compactMap(Self.cashReturnOnAssets)
-        let ticks: [Double] = ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
-        return CashLineChart(
-            name: "営業CF÷総資産",
-            points: ChartMath.linePoints(years, value: Self.cashReturnOnAssets),
-            labels: years.map { Format.fy($0.fyEnd) },
-            ticks: ticks,
-            color: ChartStyle.line,
-            axisText: { Format.percent($0, digits: $0 == $0.rounded() ? 0 : 1) },
-            valueText: { Format.percent($0, digits: 1) })
-    }
-
-    private var netCashChart: some View {
-        let values: [Double] = years.compactMap(\.netCash)
-        let ticks: [Double] = ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
-        let scale = Format.commonScale(for: values, currency: currency)
-        let currency = self.currency
-        return CashLineChart(
-            name: "ネットキャッシュ",
-            points: ChartMath.linePoints(years, value: \.netCash),
-            labels: years.map { Format.fy($0.fyEnd) },
-            ticks: ticks,
-            color: Theme.growthTint,
-            axisText: { number in scale.map { Format.scaledYen(number, scale: $0) } ?? Format.autoYen(number) },
-            valueText: { Format.autoYen($0, currency: currency) })
-    }
-}
-
-/// キャッシュ創出力の折れ線 1 本。目安の線は引かず、0 の線だけ引く。
-private struct CashLineChart: View {
-    var name: String
-    var points: [LinePoint]
-    var labels: [String]
-    var ticks: [Double]
-    var color: Color
-    var axisText: (Double) -> String
-    var valueText: (Double) -> String
-
-    private var domain: ClosedRange<Double> {
-        let lower: Double = ticks.first ?? 0
-        let upper: Double = ticks.last ?? 0
-        return lower...(upper > lower ? upper : lower + 1)
-    }
-
-    var body: some View {
-        Chart {
-            ForEach(points) { point in
-                marks(point)
-            }
-            RuleMark(y: .value("zero", 0))
-                .foregroundStyle(ChartStyle.zeroLine)
-                .lineStyle(ChartStyle.zeroLineStroke)
-        }
-        .chartXScale(domain: labels)
-        .chartYScale(domain: domain)
-        .chartXAxis {
-            AxisMarks { _ in
-                AxisValueLabel()
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textMuted)
-            }
-        }
-        .chartYAxis {
-            AxisMarks(position: .leading, values: ticks) { value in
-                AxisGridLine(stroke: ChartStyle.grid)
-                    .foregroundStyle(ChartStyle.gridColor)
-                AxisValueLabel {
-                    if let number = value.as(Double.self) {
-                        Text(axisText(number))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-            }
-        }
-        .chartLegend(.hidden)
-        .frame(height: ChartStyle.height)
-    }
-
-    @ChartContentBuilder private func marks(_ point: LinePoint) -> some ChartContent {
-        let series: String = "cash-\(point.run)"
-        LineMark(x: .value("年度", point.label), y: .value("値", point.value), series: .value("線", series))
-            .foregroundStyle(color)
-            .lineStyle(StrokeStyle(lineWidth: 2.5))
-        PointMark(x: .value("年度", point.label), y: .value("値", point.value))
-            .foregroundStyle(color)
-            .symbolSize(40)
-            .accessibilityLabel("\(point.label) \(name)")
-            .accessibilityValue(valueText(point.value))
-    }
 }
 
 private struct CapexLegendItem: View {
     var title: String
     var color: Color
+    /// 折れ線の項目は丸で示す。
+    var isLine = false
 
     var body: some View {
         HStack(spacing: 5) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 10)
+            RoundedRectangle(cornerRadius: isLine ? 5 : 2).fill(color).frame(width: 10, height: 10)
             Text(title)
                 .font(.caption)
                 .foregroundStyle(Theme.textMuted)
@@ -279,6 +145,7 @@ private struct CapexFreeCashFlowChart: View {
 
     static let cashFlowColor = ChartStyle.secondaryBar
     static let freeCashFlowColor = ChartStyle.line
+    static let netCashColor = Theme.growthTint
 
     private static let axisWidth: CGFloat = 40
     private static let axisGap: CGFloat = 6
@@ -287,10 +154,10 @@ private struct CapexFreeCashFlowChart: View {
     private static let barWidth: CGFloat = 16
     private static let barGap: CGFloat = 3
 
-    /// 目盛り・単位を決める値（営業CF・フリーCF）。
+    /// 目盛り・単位を決める値（営業CF・フリーCF・ネットキャッシュ）。目盛りは 3 つで共通。
     static func extremes(_ years: [FinancialsYear]) -> [Double] {
         years.flatMap { year -> [Double] in
-            [year.cfo, year.freeCashFlow].compactMap { $0 }
+            [year.cfo, year.freeCashFlow, year.netCash].compactMap { $0 }
         }
     }
 
@@ -308,7 +175,7 @@ private struct CapexFreeCashFlowChart: View {
             canvas
                 .frame(height: Self.plotHeight + Self.verticalInset * 2)
                 .accessibilityElement()
-                .accessibilityLabel("営業CFとフリーCFの棒グラフ")
+                .accessibilityLabel("営業CFとフリーCFの棒と、ネットキャッシュの折れ線のグラフ")
                 .accessibilityValue(accessibilityText)
             labels
         }
@@ -316,9 +183,11 @@ private struct CapexFreeCashFlowChart: View {
 
     private var accessibilityText: String {
         years.compactMap { year in
-            guard let fcf = year.freeCashFlow else { return nil }
-            var parts = ["フリーCF \(Format.autoYen(fcf, currency: currency))"]
-            if let cfo = year.cfo { parts.insert("営業CF \(Format.autoYen(cfo, currency: currency))", at: 0) }
+            var parts: [String] = []
+            if let cfo = year.cfo { parts.append("営業CF \(Format.autoYen(cfo, currency: currency))") }
+            if let fcf = year.freeCashFlow { parts.append("フリーCF \(Format.autoYen(fcf, currency: currency))") }
+            if let netCash = year.netCash { parts.append("ネットキャッシュ \(Format.autoYen(netCash, currency: currency))") }
+            guard !parts.isEmpty else { return nil }
             return "\(Format.fy(year.fyEnd)) " + parts.joined(separator: "、")
         }
         .joined(separator: "。")
@@ -391,6 +260,30 @@ private struct CapexFreeCashFlowChart: View {
                 // 左が営業CF、右がフリーCF（赤字なら 0 の下へ）。
                 if let cfo = year.cfo { fill(rect(0, cfo, x: leftX), Self.cashFlowColor) }
                 if let fcf = year.freeCashFlow { fill(rect(0, fcf, x: rightX), Self.freeCashFlowColor) }
+            }
+
+            // ネットキャッシュは棒の上に重ねる。値の無い年で線を切る。
+            var netCashLine = Path()
+            var dots: [CGPoint] = []
+            var connected = false
+            for (index, year) in years.enumerated() {
+                guard let netCash = year.netCash else {
+                    connected = false
+                    continue
+                }
+                let point = CGPoint(x: centerX(index, width: size.width), y: y(netCash))
+                if connected {
+                    netCashLine.addLine(to: point)
+                } else {
+                    netCashLine.move(to: point)
+                }
+                connected = true
+                dots.append(point)
+            }
+            context.stroke(netCashLine, with: .color(Self.netCashColor), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
+            for point in dots {
+                let dot = CGRect(x: point.x - 3.5, y: point.y - 3.5, width: 7, height: 7)
+                context.fill(Path(ellipseIn: dot), with: .color(Self.netCashColor))
             }
         }
     }
@@ -658,7 +551,6 @@ extension AnalysisTableRows {
     var cashPower: [AnalysisTableRow] {
         let scale = commonScale(\.cfo, \.depreciation, \.capex, \.leaseRepayment, \.freeCashFlow)
         return [
-            percent("営業CF÷総資産") { CashPowerSection.cashReturnOnAssets($0) },
             amount("営業CF", scale: scale) { $0.cfo },
             amount("減価償却費", scale: scale) { $0.depreciation },
             amount("設備投資", scale: scale) { $0.capex },
