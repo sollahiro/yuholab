@@ -670,6 +670,61 @@ enum NiceTicks {
     }
 }
 
+struct CurveSample {
+    var run: Int
+    var label: String
+    var value: Double
+}
+
+/// グラフの背面に、線と 0% の間を塗った面と、その縁の線を描く。点は欠けた年で別の区間に分ける。
+struct CurveFillLayer: View {
+    var proxy: ChartProxy
+    var runs: [CurveSample]
+    var color: Color
+    var lineWidth: CGFloat
+
+    var body: some View {
+        GeometryReader { geo in
+            content(geo)
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ geo: GeometryProxy) -> some View {
+        if let plotFrame = proxy.plotFrame {
+            let origin: CGPoint = geo[plotFrame].origin
+            let zeroY: CGFloat = (proxy.position(forY: 0.0) ?? 0) + origin.y
+            let segments = segmentPoints(origin: origin)
+            ForEach(0..<segments.count, id: \.self) { index in
+                segmentView(segments[index], zeroY: zeroY)
+            }
+        }
+    }
+
+    private func segmentPoints(origin: CGPoint) -> [[CGPoint]] {
+        let grouped = Dictionary(grouping: runs, by: { $0.run })
+        return grouped.keys.sorted().map { key in
+            var result: [CGPoint] = []
+            for sample in grouped[key] ?? [] {
+                guard let x = proxy.position(forX: sample.label),
+                      let y = proxy.position(forY: sample.value) else { continue }
+                result.append(CGPoint(x: x + origin.x, y: y + origin.y))
+            }
+            return result
+        }
+    }
+
+    @ViewBuilder
+    private func segmentView(_ points: [CGPoint], zeroY: CGFloat) -> some View {
+        if points.count > 1, let first = points.first, let last = points.last {
+            let curve = Path.monotone(points)
+            curve.addingFill(to: CGPoint(x: last.x, y: zeroY), from: CGPoint(x: first.x, y: zeroY))
+                .fill(color.opacity(0.28))
+            curve.stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+        }
+    }
+}
+
 extension Path {
     /// 単調（Fritsch–Carlson）な三次補間の曲線。点が 1 つなら空、2 つなら直線。
     static func monotone(_ points: [CGPoint]) -> Path {
