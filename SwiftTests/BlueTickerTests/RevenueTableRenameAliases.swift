@@ -9,3 +9,4 @@ typealias RevenueRecognitionRowRoleDeciding = RevenueTableRowRoleDeciding
 typealias RevenueRecognitionRowRoleJev = RevenueTableRowRoleJev
 typealias RevenueRecognitionTableStructure = RevenueTableStructure
 typealias FakeRevenueRecognitionColumnDecider = FakeRevenueTableColumnDecider
+typealias RevenueRecognitionTableStructureTests = RevenueTableStructureTests
