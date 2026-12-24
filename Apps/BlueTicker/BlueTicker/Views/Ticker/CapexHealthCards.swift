@@ -196,12 +196,8 @@ private struct CapexFreeCashFlowChart: View {
 
     private var ticks: [Double] {
         let values = Self.extremes(years)
-        return NiceTicks.make(lower: values.min() ?? 0, upper: upper ?? (values.max() ?? 0), count: 4)
-            .filter { upper == nil || $0 <= upper! }
+        return NiceTicks.make(lower: values.min() ?? 0, upper: values.max() ?? 0, count: 4)
     }
-
-    /// 事業会社の自己資本比率は最大 100%。銀行（CET1）・保険（ESR）は値に合わせる。
-    private var upper: Double? { kind == .business ? 100 : nil }
 
     private var scale: Format.YenScale? {
         Format.commonScale(for: Self.extremes(years), currency: currency)
