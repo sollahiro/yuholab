@@ -152,7 +152,7 @@ import Testing
 
     /// 2. 地域別の報告セグメントと製品別が同じ合計 → 製品だけ。
     @Test func type2GeographicSegmentsWithProductBreakdownTakesProduct() async throws {
-        let html = RevenueTableTableStructureTests.telHTML
+        let html = RevenueTableStructureTests.telHTML
         let sales = 2_443_533 * Financial.millionYen
         let (snapshotOrNil, _) = await Self.snapshot(
             html: html, sales: sales, heading: "セグメント情報")
@@ -230,7 +230,7 @@ import Testing
 
     /// デンソー型（2 列ラベル域・分野計）がセグメント情報見出しでも製品行を採る。
     @Test func densoStyleProductRowsUnderSegmentInfoHeading() async throws {
-        let html = RevenueTableTableStructureTests.densoHTML
+        let html = RevenueTableStructureTests.densoHTML
         let sales = 7_161_777 * Financial.millionYen
         let (snapshotOrNil, _) = await Self.snapshot(html: html, sales: sales)
         let snapshot = try #require(snapshotOrNil)

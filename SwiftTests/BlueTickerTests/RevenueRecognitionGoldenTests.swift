@@ -320,7 +320,7 @@ import Testing
             facts: [])
         let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
         let columns = RevenueTableCandidates.amountColumns(in: parsed)
-        let constraint = RevenueTableTableStructure.axisConstraint(tables: parsed)
+        let constraint = RevenueTableStructure.axisConstraint(tables: parsed)
         let offered = RevenueTableColumnNormalizer.offeredColumns(
             columns, tables: parsed, constraint: constraint)
         let offeredIndexes: Set<Int> = Set(offered.map(\.tableIndex))
@@ -380,12 +380,12 @@ import Testing
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
         let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
-        let productAxis: RevenueTableTableStructure.TableAxis =
-            RevenueTableTableStructure.tableAxis(of: parsed[0])
-        let customerAxis: RevenueTableTableStructure.TableAxis =
-            RevenueTableTableStructure.tableAxis(of: parsed[1])
-        let constraint: RevenueTableTableStructure.AxisConstraint =
-            RevenueTableTableStructure.axisConstraint(tables: parsed)
+        let productAxis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
+        let customerAxis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[1])
+        let constraint: RevenueTableStructure.AxisConstraint =
+            RevenueTableStructure.axisConstraint(tables: parsed)
         #expect(productAxis == .productOrBusiness)
         #expect(customerAxis == .customer)
         #expect(constraint == .productOnly)
@@ -919,13 +919,13 @@ import Testing
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
         let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
-        let axis: RevenueTableTableStructure.TableAxis =
-            RevenueTableTableStructure.tableAxis(of: parsed[0])
-        let constraint: RevenueTableTableStructure.AxisConstraint =
-            RevenueTableTableStructure.axisConstraint(tables: parsed)
-        let timingWins: Bool = RevenueTableTableStructure.isTimingAxisLabel(
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
+        let constraint: RevenueTableStructure.AxisConstraint =
+            RevenueTableStructure.axisConstraint(tables: parsed)
+        let timingWins: Bool = RevenueTableStructure.isTimingAxisLabel(
             "一時点で移転される財又はサービス")
-        let notProduct: Bool = RevenueTableTableStructure.isProductAxisLabel(
+        let notProduct: Bool = RevenueTableStructure.isProductAxisLabel(
             "一時点で移転される財又はサービス")
         #expect(axis == .timing)
         #expect(constraint == .customerOrTimingOnly)
@@ -957,10 +957,10 @@ import Testing
             facts: [])
         let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
         let data = try #require(parsed.first { !$0.items.isEmpty } ?? parsed.last)
-        let axis: RevenueTableTableStructure.TableAxis =
-            RevenueTableTableStructure.tableAxis(of: data)
-        let constraint: RevenueTableTableStructure.AxisConstraint =
-            RevenueTableTableStructure.axisConstraint(tables: parsed)
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: data)
+        let constraint: RevenueTableStructure.AxisConstraint =
+            RevenueTableStructure.axisConstraint(tables: parsed)
         #expect(axis == .timing)
         #expect(constraint == .customerOrTimingOnly)
         let snapshot = try await run(
@@ -991,10 +991,10 @@ import Testing
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
         let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
-        let axis: RevenueTableTableStructure.TableAxis =
-            RevenueTableTableStructure.tableAxis(of: parsed[0])
-        let constraint: RevenueTableTableStructure.AxisConstraint =
-            RevenueTableTableStructure.axisConstraint(tables: parsed)
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
+        let constraint: RevenueTableStructure.AxisConstraint =
+            RevenueTableStructure.axisConstraint(tables: parsed)
         #expect(axis == .customer)
         #expect(constraint == .customerOrTimingOnly)
         let snapshot = try await run(
@@ -1028,10 +1028,10 @@ import Testing
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
         let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
-        let axis: RevenueTableTableStructure.TableAxis =
-            RevenueTableTableStructure.tableAxis(of: parsed[0])
-        let constraint: RevenueTableTableStructure.AxisConstraint =
-            RevenueTableTableStructure.axisConstraint(tables: parsed)
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
+        let constraint: RevenueTableStructure.AxisConstraint =
+            RevenueTableStructure.axisConstraint(tables: parsed)
         #expect(axis == .customer)
         #expect(constraint == .customerOrTimingOnly)
         let snapshot = try await run(
@@ -1232,10 +1232,10 @@ import Testing
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
         let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
-        let axis: RevenueTableTableStructure.TableAxis =
-            RevenueTableTableStructure.tableAxis(of: parsed[0])
-        let constraint: RevenueTableTableStructure.AxisConstraint =
-            RevenueTableTableStructure.axisConstraint(tables: parsed)
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
+        let constraint: RevenueTableStructure.AxisConstraint =
+            RevenueTableStructure.axisConstraint(tables: parsed)
         #expect(axis == .geography)
         #expect(constraint == .geographyOnly)
         let snapshot = try await run(
@@ -1268,8 +1268,8 @@ import Testing
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
         let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
-        let axis: RevenueTableTableStructure.TableAxis =
-            RevenueTableTableStructure.tableAxis(of: parsed[0])
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
         #expect(axis == .geography)
         let snapshot = try await run(
             html: html, docID: "S100YG3Q", fyEnd: "2026-03-31", pick: "t0_c1")
@@ -1317,8 +1317,8 @@ import Testing
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
         let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
-        let axis: RevenueTableTableStructure.TableAxis =
-            RevenueTableTableStructure.tableAxis(of: parsed[0])
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
         #expect(axis == .customer)
         let snapshot = try await run(
             html: html, docID: "S100VTPA", fyEnd: "2025-02-28", pick: "t0_c2")
@@ -1350,8 +1350,8 @@ import Testing
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
         let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
-        let axis: RevenueTableTableStructure.TableAxis =
-            RevenueTableTableStructure.tableAxis(of: parsed[0])
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
         #expect(axis == .customer)
         let snapshot = try await run(
             html: html, docID: "S100P7P6", fyEnd: "2025-03-31", pick: "t0_c1")
@@ -1382,8 +1382,8 @@ import Testing
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
         let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
-        let axis: RevenueTableTableStructure.TableAxis =
-            RevenueTableTableStructure.tableAxis(of: parsed[0])
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
         #expect(axis == .customer)
         let snapshot = try await run(
             html: html, docID: "S100OHPV", fyEnd: "2026-03-31", pick: "t0_c1")
@@ -1670,7 +1670,7 @@ import Testing
               <tr><td>外部顧客への売上高</td><td>83</td></tr>
             </table>
             """
-        let heading: Bool = RevenueTableTableStructure.isProductOrBusinessHeading("品種別")
+        let heading: Bool = RevenueTableStructure.isProductOrBusinessHeading("品種別")
         #expect(heading)
         let snapshot = try await run(html: html, docID: "S100YKHR", fyEnd: "2026-03-31", pick: "t0_c1")
         let segments = snapshot.rows.filter { $0.rowKind == "segment" }
