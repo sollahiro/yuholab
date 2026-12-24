@@ -31,7 +31,7 @@ import Testing
         return await SegmentInfoLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
             consolidatedSales: sales,
-            decider: FakeRevenueRecognitionColumnDecider(),
+            decider: FakeRevenueTableColumnDecider(),
             fiscalYearEnd: "2026-03-31",
             docID: "S-seg-golden")
     }
@@ -121,7 +121,7 @@ import Testing
             """
         for (html, nonSales) in [(profitHTML, true), (goodwillHTML, true), (salesHTML, false)] {
             let tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "セグメント情報")
-            let parsed = RevenueRecognitionCandidates.parse(tables: tables)
+            let parsed = RevenueTableCandidates.parse(tables: tables)
             let table = parsed.first
             let flagged: Bool? = table.map(SegmentInfoLLMNormalizer.isNonSalesMetricTable)
             #expect(flagged == nonSales)
@@ -152,7 +152,7 @@ import Testing
 
     /// 2. 地域別の報告セグメントと製品別が同じ合計 → 製品だけ。
     @Test func type2GeographicSegmentsWithProductBreakdownTakesProduct() async throws {
-        let html = RevenueRecognitionTableStructureTests.telHTML
+        let html = RevenueTableTableStructureTests.telHTML
         let sales = 2_443_533 * Financial.millionYen
         let (snapshotOrNil, _) = await Self.snapshot(
             html: html, sales: sales, heading: "セグメント情報")
@@ -230,7 +230,7 @@ import Testing
 
     /// デンソー型（2 列ラベル域・分野計）がセグメント情報見出しでも製品行を採る。
     @Test func densoStyleProductRowsUnderSegmentInfoHeading() async throws {
-        let html = RevenueRecognitionTableStructureTests.densoHTML
+        let html = RevenueTableTableStructureTests.densoHTML
         let sales = 7_161_777 * Financial.millionYen
         let (snapshotOrNil, _) = await Self.snapshot(html: html, sales: sales)
         let snapshot = try #require(snapshotOrNil)
@@ -352,7 +352,7 @@ import Testing
             """
         let tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "セグメント情報")
         let collapsed = tables.map(SegmentInfoLLMNormalizer.collapsingSegmentBlocks)
-        let parsed = RevenueRecognitionCandidates.parse(tables: collapsed)
+        let parsed = RevenueTableCandidates.parse(tables: collapsed)
         let labels = parsed.first?.items.map(\.label) ?? []
         #expect(labels == ["コンポーネント", "モジュール", "その他"])
         let preferred = SegmentInfoLLMNormalizer.preferredTables(parsed).map(\.tableIndex)
@@ -361,7 +361,7 @@ import Testing
         let (snapshotOrNil, _) = await SegmentInfoLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
             consolidatedSales: 1_630_193 * Financial.millionYen,
-            decider: FakeRevenueRecognitionColumnDecider(selected: "t0_c4"),
+            decider: FakeRevenueTableColumnDecider(selected: "t0_c4"),
             fiscalYearEnd: "2021-03-31", docID: "S-seg-golden")
         let snapshot = try #require(snapshotOrNil)
         let rows = Self.segmentRows(snapshot)
@@ -412,7 +412,7 @@ import Testing
         let (snapshotOrNil, _) = await SegmentInfoLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: [domestic, overseas], facts: []),
             consolidatedSales: 3_330_831 * Financial.millionYen,
-            decider: FakeRevenueRecognitionColumnDecider(),
+            decider: FakeRevenueTableColumnDecider(),
             fiscalYearEnd: "2026-03-31", docID: "S-seg-golden")
         let snapshot = try #require(snapshotOrNil)
         let rows = Self.segmentRows(snapshot)
@@ -504,7 +504,7 @@ import Testing
         let (snapshotOrNil, audit) = await SegmentInfoLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: [table], facts: []),
             consolidatedSales: 8_999_360 * yen,
-            decider: FakeRevenueRecognitionColumnDecider(selected: "t0_c2"),
+            decider: FakeRevenueTableColumnDecider(selected: "t0_c2"),
             fiscalYearEnd: "2021-03-31", docID: "S100LM4N-golden",
             publishedAxis: breakdownAxisSegment)
         let snapshot = try #require(

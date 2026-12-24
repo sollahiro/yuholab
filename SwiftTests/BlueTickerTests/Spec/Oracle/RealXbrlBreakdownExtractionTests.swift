@@ -206,7 +206,7 @@ import Foundation
     @Test func tokyoCenturyNestedEuropeAmericaHeaderKeepsFirstChild() async throws {
         guard await Self.ensureAvailable("S100YDRI") else { return }
         let result = BreakdownExtractor.extractGeographyInfo(xbrlDir: Self.xbrlDir("S100YDRI"))
-        let parsed = RevenueRecognitionCandidates.parse(tables: result.tables)
+        let parsed = RevenueTableCandidates.parse(tables: result.tables)
         let table = try #require(parsed.first { table in
             table.columnHeaders.values.contains { $0.contains("アイルランド") }
         })

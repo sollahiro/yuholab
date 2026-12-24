@@ -414,6 +414,39 @@ def has_source_note(text: str) -> bool:
     return False
 
 
+RENAMES = "scripts/ci/golden-renames.tsv"
+
+
+def declares_type(rev: str, name: str) -> bool:
+    pattern = rf"(struct|enum|class|protocol|actor|typealias)[[:space:]]+{name}([^A-Za-z0-9_]|$)"
+    return bool(git("grep", "-E", pattern, rev, "--", "Sources", "SwiftTests", check=False).strip())
+
+
+def type_renames(base: str, head: str) -> dict[str, str]:
+    """Entries of RENAMES (at head) that are real type renames in base..head."""
+    out = {}
+    for row in (show(head, RENAMES) or "").splitlines():
+        f = row.split("\t")
+        if row.startswith("#") or len(f) != 2 or not all(re.fullmatch(r"[A-Z][A-Za-z0-9_]*", x) for x in f):
+            continue
+        old, new = f
+        if declares_type(base, old) and not declares_type(head, old) \
+                and declares_type(head, new) and not declares_type(base, new):
+            out[old] = new
+    return out
+
+
+def rename_only(base: str, head: str, old_path: str, new_path: str, renames: dict[str, str]) -> bool:
+    """True when the Swift file differs from base only by the listed type renames."""
+    if not renames or not new_path.endswith(".swift"):
+        return False
+    before, after = show(base, old_path), show(head, new_path)
+    if before is None or after is None:
+        return False
+    names = "|".join(sorted(map(re.escape, renames), key=len, reverse=True))
+    return re.sub(rf"\b(?:{names})\b", lambda m: renames[m.group(0)], before) == after
+
+
 def cmd_golden_rules(ns) -> int:
     base, head = resolve_range(ns)
     touched = [(s, o, n) for s, o, n in changed_files(base, head) if is_golden(n) or is_golden(o)]
@@ -433,6 +466,7 @@ def cmd_golden_rules(ns) -> int:
     for path, ln, t in added_lines(base, head, sorted(paths)):
         added.setdefault(path, []).append(t)
 
+    renames = type_renames(base, head)
     smoke_changed = False
     total_lines = 0
     data_files = 0
@@ -446,7 +480,7 @@ def cmd_golden_rules(ns) -> int:
         # 行を消すだけの変更（ファイルごとの削除と同じく、新しい値を入れていない）は出典メモを求めない。
         # 件数の上限と checksums は下で見る。
         deletion_only = s == "M" and not added.get(n)
-        if not (deletion_only or n in notes_in_commits or has_source_note("\n".join(added.get(n, [])))):
+        if not (deletion_only or rename_only(base, head, o, n, renames) or n in notes_in_commits or has_source_note("\n".join(added.get(n, [])))):
             failures.append(f"{n}: no source note (code=, fy_end=, doc_id=S100…, page=, field=) next to the change or in a commit message touching it")
         if is_golden_data(n):
             a, d = diff_counts(base, head, o, n)
