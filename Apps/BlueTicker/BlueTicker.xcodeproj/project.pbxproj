@@ -32,6 +32,7 @@
 		AA0000000000000000000027 /* HAPISTokenStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000027 /* HAPISTokenStore.swift */; };
 		AA0000000000000000000028 /* HAPISConsumerClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000028 /* HAPISConsumerClient.swift */; };
 		AA0000000000000000000031 /* HAPISOriginGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000031 /* HAPISOriginGate.swift */; };
+		AA0000000000000000000400 /* AmountScale.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000400 /* AmountScale.swift */; };
 		AA0000000000000000000032 /* ZeroAxisFill.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000032 /* ZeroAxisFill.swift */; };
 		AA0000000000000000000091 /* SplitAdjust.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000091 /* SplitAdjust.swift */; };
 		AA0000000000000000000037 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000037 /* PrivacyInfo.xcprivacy */; };
@@ -89,6 +90,7 @@
 		BB0000000000000000000029 /* BlueTicker-Debug.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "BlueTicker-Debug.entitlements"; sourceTree = "<group>"; };
 		BB0000000000000000000030 /* BlueTicker-Release.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "BlueTicker-Release.entitlements"; sourceTree = "<group>"; };
 		BB0000000000000000000031 /* HAPISOriginGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HAPISOriginGate.swift; sourceTree = "<group>"; };
+		BB0000000000000000000400 /* AmountScale.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmountScale.swift; sourceTree = "<group>"; };
 		BB0000000000000000000032 /* ZeroAxisFill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZeroAxisFill.swift; sourceTree = "<group>"; };
 		BB0000000000000000000091 /* SplitAdjust.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitAdjust.swift; sourceTree = "<group>"; };
 		BB0000000000000000000037 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -134,6 +136,7 @@
 				DD0000000000000000000002 /* BlueTicker */,
 				DD0000000000000000000009 /* HAPISConsumer */,
 				DD0000000000000000000010 /* ZeroAxisFill */,
+				DD0000000000000000000C00 /* AmountScale */,
 				DD0000000000000000000091 /* SplitAdjust */,
 				DD0000000000000000000020 /* SegmentBreakdown */,
 				DD0000000000000000000012 /* FeedRSS */,
@@ -241,6 +244,15 @@
 			);
 			name = HAPISConsumer;
 			path = HAPISConsumer/Sources/HAPISConsumer;
+			sourceTree = "<group>";
+		};
+		DD0000000000000000000C00 /* AmountScale */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000000000000000000400 /* AmountScale.swift */,
+			);
+			name = AmountScale;
+			path = AmountScale/Sources/AmountScale;
 			sourceTree = "<group>";
 		};
 		DD0000000000000000000010 /* ZeroAxisFill */ = {
@@ -407,6 +419,7 @@
 				AA0000000000000000000017 /* OverviewText.swift in Sources */,
 				AA0000000000000000000018 /* AnalysisView.swift in Sources */,
 				AA0000000000000000000032 /* ZeroAxisFill.swift in Sources */,
+				AA0000000000000000000400 /* AmountScale.swift in Sources */,
 				AA0000000000000000000091 /* SplitAdjust.swift in Sources */,
 				AA0000000000000000000080 /* BreakdownDTOs.swift in Sources */,
 				AA0000000000000000000081 /* StackedLayout.swift in Sources */,
