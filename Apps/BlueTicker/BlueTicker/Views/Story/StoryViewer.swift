@@ -729,11 +729,7 @@ private struct StoryCardContent: View {
     var body: some View {
         switch kind {
         case .segment:
-            if SegmentSection.hasContent(data.breakdown) {
-                SegmentSection(model: data.breakdown)
-            } else {
-                StoryPlaceholderCard(title: kind.title, message: nil)
-            }
+            StoryPlaceholderCard(title: kind.title, message: nil)
         case .region:
             if RegionSection.hasContent(data.breakdown) {
                 RegionSection(model: data.breakdown)
