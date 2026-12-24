@@ -1478,12 +1478,9 @@ private struct PerShareCharts: View {
         }
     }
 
-    /// 分割・併合の補正をした年度の注記。補正した年度が無ければ nil。
-    private var splitAdjustmentNote: String? {
-        let adjusted = years.filter { $0.epsSplitFactor != nil }
-        guard !adjusted.isEmpty else { return nil }
-        let labels = adjusted.map { Format.fy($0.fyEnd) }.joined(separator: "・")
-        return "分割補正済み：\(labels)のEPSは、有報の推移表で株式分割・併合の修正が抜けていたため、純利益と1株純資産の推移から倍率を推定して直しています。"
+    /// 分割・併合の補正をした年度（`epsSplitFactor` あり）。年度ラベルの下に補正マークを付ける。
+    private var splitAdjustedLabels: Set<String> {
+        Set(years.filter { $0.epsSplitFactor != nil }.map { Format.fy($0.fyEnd) })
     }
 
     var body: some View {
@@ -1498,7 +1495,6 @@ private struct PerShareCharts: View {
                         }),
                 ], stacked: true)
                 perShareFigures
-                if let note = splitAdjustmentNote { AnalysisNote(text: note) }
                 AnalysisExplainerNote(
                     title: "EPS（1株あたり純利益）",
                     text: "純利益を発行済み株式数で割った、1株あたりの利益です。純利益が増えるか、株数が減る（自社株買い・消却）と大きくなります。")
@@ -1533,7 +1529,8 @@ private struct PerShareCharts: View {
     }
 
     private var epsNetProfitChart: some View {
-        Chart {
+        let adjusted = splitAdjustedLabels
+        return Chart {
             ForEach(years) { year in
                 if let eps = year.eps {
                     let label = Format.fy(year.fyEnd)
@@ -1551,10 +1548,23 @@ private struct PerShareCharts: View {
         .chartXScale(domain: labels)
         .chartYScale(domain: epsDomain)
         .chartXAxis {
-            AxisMarks { _ in
-                AxisValueLabel()
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textMuted)
+            AxisMarks { value in
+                AxisValueLabel {
+                    if let label = value.as(String.self) {
+                        VStack(spacing: 2) {
+                            Text(label)
+                                .font(.caption2)
+                                .foregroundStyle(Theme.textMuted)
+                            // 分割・併合の補正をした年度の印。
+                            if adjusted.contains(label) {
+                                Text("補")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(Theme.textMuted)
+                                    .accessibilityLabel("分割補正済み")
+                            }
+                        }
+                    }
+                }
             }
         }
         .chartYAxis {
