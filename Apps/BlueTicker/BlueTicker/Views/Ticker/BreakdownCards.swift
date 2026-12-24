@@ -119,7 +119,9 @@ struct BreakdownModel {
         let segmentRows = detailRows.filter { $0.rowKind == "segment" }
         // 区分が 2 つ未満では構成が見えない。内訳が「単一セグメントのため省略」と返る会社は、その旨のカードを出す。
         guard segmentRows.count >= 2 else {
-            if segmentRows.isEmpty,
+            // 内訳が 200 で返るのに事業の行が無い会社（単一セグメントで連結合計の行 `EntityTotal` だけ）も、
+            // 単一セグメントとして扱う。ここで抜けると地域カードまで出なくなる。
+            if segmentRows.isEmpty, detailResponse?.breakdown == nil,
                 await APIClient.shared.segmentNotFoundReason(code: code) != singleSegmentReason
             {
                 return (await regionResult).missingReason
