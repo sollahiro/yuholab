@@ -788,7 +788,10 @@ enum Xbrl {
     /// 「その他」で始まらないが、有利子負債の受け皿以外と分かる明細表の行のラベル語。
     static let ibdResidualScheduleLabelWords = ["内部取引の消去", "株式買取", "伐採権"]
     /// 「借入」「負債」「リース」を含むが利息の付かない BS 科目のラベル語。
-    static let ibdNonDebtBSLabelWords = ["返金負債", "金融保証", "有償支給", "未経過リース料引当金"]
+    static let ibdUSGAAPBorrowingBSLabels: Set<String> = ["短期借入", "長期借入", "その他の担保付借入"]
+    static let ibdNonDebtBSLabelWords = [
+        "返金負債", "金融保証", "有償支給", "未経過リース料引当金", "支払引受債務", "再生債務",
+    ]
 
     static let ibdNonInterestBearingBSTags: Set<String> = [
         "LongTermLeaseAndGuaranteeDeposited",

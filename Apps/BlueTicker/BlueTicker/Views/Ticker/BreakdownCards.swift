@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// 銘柄ページの「セグメント」「地域」カード。利益率の次に並べる。
-/// 事業別は最新年度の `/breakdown?axis=segment` だけ（年次推移は取らない）、
-/// 地域は `/waterfall/geography`、取れなければ `/breakdown?axis=geography` を年ごとに取る。取れない会社は、単一セグメント・地域の開示省略（理由つき）
+/// 銘柄ページの「地域」カード。利益率の次に並べる。事業別カードは出さない（最新年度だけで一貫性に欠けるため、12/25 そらひろ決定）。
+/// 地域は `/waterfall/geography`、取れなければ `/breakdown?axis=geography` を年ごとに取る。取れない会社は、地域の開示省略（理由つき）
 /// ではその旨のカードを出し、未算出・地域がセグメントそのものの会社ではカードを出さない。
 struct BreakdownSections: View {
     /// 読み込み前・取得失敗は nil。読み込みは親が持つ（中身が空の View に付けた `.task` は動かないため）。
@@ -10,30 +9,7 @@ struct BreakdownSections: View {
 
     var body: some View {
         Group {
-            SegmentSection(model: model)
             RegionSection(model: model)
-        }
-    }
-}
-
-/// セグメントカードだけ。ストーリーでは 1 枚ずつ見せるため、地域と分けて置けるようにしている。
-struct SegmentSection: View {
-    var model: BreakdownModel?
-
-    /// このカードに出す中身があるか（ストーリーでカードを飛ばす判定に使う）。
-    static func hasContent(_ model: BreakdownModel?) -> Bool {
-        model?.segment != nil || model?.businessBar != nil || model?.singleSegment == true
-    }
-
-    var body: some View {
-        // 最新年度の事業別（横棒 1 本）。作れない会社は、年次推移のカードで補わず、その旨だけ出す。
-        if let bar = model?.businessBar {
-            BusinessBarCard(
-                model: bar, salesBasis: model?.segment?.salesBasis, yearLabel: model?.businessBarYear)
-        } else if model?.segment != nil {
-            BusinessBarUnavailableCard(regionIsSegment: model?.regionIsSegment == true)
-        } else if model?.singleSegment == true {
-            SingleSegmentCard()
         }
     }
 }
@@ -57,11 +33,6 @@ struct RegionSection: View {
 
 // MARK: - 取得
 
-struct SegmentCardModel {
-    /// 最新期の `sales_basis`。`bank` は、売上高に代えて業務粗利益を載せた銀行。
-    var salesBasis: String? = nil
-}
-
 struct RegionCardModel {
     var columns: [BreakdownColumnInput]
     var layout: BreakdownLayout
@@ -71,24 +42,17 @@ struct RegionCardModel {
 }
 
 struct BreakdownModel {
-    var segment: SegmentCardModel?
-    /// 最新年度の事業別（横棒 1 本）。最新の有報の事業別の行から組む。
-    var businessBar: BusinessBarModel?
-    /// 事業別の年度（「26年2月期」）。最新の有報の期。
-    var businessBarYear: String?
     var region: RegionCardModel?
-    /// 単一セグメントの会社（セグメントの内訳が無い）。カードに「単一セグメント」と出す。
-    var singleSegment = false
     /// 地域のカードが組めない会社の理由（内訳 API の 404 reason。省略以外は `unavailable`）。カードに省略・未取得の旨を出す。
     var regionOmission: String?
-    /// 地域がセグメントそのもの（セグメントカードで足りる）ので、地域カードは出さない。
+    /// 報告セグメントが地域そのもの。地域の省略カードは出さない。
     var regionIsSegment = false
 
     /// 直近 5 年（取れる分だけ）。
     static let years = APIClient.breakdownYears
 
     /// 失敗や 404 はカードを出さないだけ（分析ページ全体のエラーにしない）。
-    /// 取れたところから `update` で順に渡す（セグメントの棒 → 利益 → 地域）。全部そろうのを待たない。
+    /// 取れたところから `update` で順に渡す（地域）。全部そろうのを待たない。
     static func load(code: String, update: @MainActor (BreakdownModel) -> Void) async {
         var latest = BreakdownModel()
         let missingReason = await loadCards(code: code) { model in
@@ -106,7 +70,7 @@ struct BreakdownModel {
     private static func loadCards(
         code: String, update: @MainActor (BreakdownModel) -> Void
     ) async -> String? {
-        // 事業別は最新年度の内訳（`breakdown?axis=segment`）だけで組む。年次推移（`waterfall/segment`）は取らない。
+        // 事業別カードは出さない。報告セグメントが地域の会社かの判定にだけ、最新年度のセグメント内訳（`breakdown?axis=segment`）を使う。
         async let detail = try? APIClient.shared.breakdown(code: code, axis: "segment")
         // 年度の見出しと、地域の年ごとの取得に使う決算期（最新が先頭）。
         async let financials = try? APIClient.shared.financials(code: code)
@@ -117,42 +81,19 @@ struct BreakdownModel {
         let detailResponse = await detail
         let detailRows = detailResponse?.breakdown?.rows ?? []
         let segmentRows = detailRows.filter { $0.rowKind == "segment" }
-        // 区分が 2 つ未満では構成が見えない。内訳が「単一セグメントのため省略」と返る会社は、その旨のカードを出す。
-        guard segmentRows.count >= 2 else {
-            if segmentRows.isEmpty,
-                await APIClient.shared.segmentNotFoundReason(code: code) != singleSegmentReason
-            {
-                return (await regionResult).missingReason
-            }
-            await loadSingleSegment(
-                code: code,
-                latestGeographyMissing: (await regionResult).missingReason,
-                regionWaterfall: (await regionResult).response, update: update)
-            return (await regionResult).missingReason
-        }
-        let segment = SegmentCardModel(salesBasis: detailResponse?.breakdown?.salesBasis)
-
-        // 最新年度の事業別（横棒 1 本）。最初の表示から出すため、ここで待つ。
-        let bar = BusinessBar.build(rows: detailRows)
         // 決算期の新しい順（直近 `years` 年）。
         let fyYears = Array(
             ((await financials)?.years ?? []).filter { $0.fyEnd != nil }
                 .sorted { ($0.fyEnd ?? "") > ($1.fyEnd ?? "") }.prefix(years))
-        let barYear = (fyYears.first { $0.docId != nil && $0.docId == detailResponse?.docId } ?? fyYears.first)?
-            .fyEnd.map { Format.fyJapanese($0) }
-
-        // 1 段目: 事業別の棒。地域は続けて取る。
-        await update(BreakdownModel(segment: segment, businessBar: bar, businessBarYear: barYear, region: nil))
-
-        // 2 段目: 地域。
-        // 事業名の区分が 1 つも無いときだけ（地域カードが同じ内容の繰り返しになる）。事業と地域が混ざる会社（日本ペイント）は出す。
-        let geographic = !segmentRows.isEmpty
+        // 報告セグメントが全部地域名の会社（事業名の区分が無い）。事業と地域が混ざる会社（日本ペイント）は含めない。
+        // 区分が 2 つ未満（単一セグメント・連結合計だけ）は対象外。
+        let geographic = segmentRows.count >= 2
             && segmentRows.allSatisfy {
                 $0.segmentBasis == "geographic" || BreakdownBuilder.isRegionalLabel($0.label)
             }
         var region: RegionCardModel?
         if geographic {
-            // 報告セグメントが地域の会社は、報告セグメントの値で地域別を出す（事業別の欄は理由だけ残す）。
+            // 報告セグメントが地域の会社は、報告セグメントの値で地域別を出す。
             // 年次推移（`waterfall/geography`）が読み替えた年と地理タグのつなぎ（帯）を返すときはそれで組む。
             // 古いサーバー・取れないときは、最新年度の 1 列だけ（過去年度の報告セグメントは取らない）。
             if let response = (await regionResult).response,
@@ -194,38 +135,10 @@ struct BreakdownModel {
                 region?.map = RegionMapModel.make(response: latest, regions: regions)
             }
         }
-        var final = BreakdownModel(segment: segment, businessBar: bar, businessBarYear: barYear, region: region)
+        var final = BreakdownModel(region: region)
         final.regionIsSegment = geographic
         await update(final)
         return (await regionResult).missingReason
-    }
-
-    /// 内訳 API が単一セグメントと返す理由。
-    private static let singleSegmentReason = "single_segment_disclosed"
-
-    /// 単一セグメントの会社: 「単一セグメント」のカードを出し、地域は取れれば続けて出す。
-    private static func loadSingleSegment(
-        code: String, latestGeographyMissing: String?, regionWaterfall: GeographyWaterfallResponse?,
-        update: @MainActor (BreakdownModel) -> Void
-    ) async {
-        await update(BreakdownModel(segment: nil, region: nil, singleSegment: true))
-        // 直近の有報の地域別が省略・未取得なら、古い年の地域カードは出さない。
-        guard latestGeographyMissing == nil else { return }
-        if let response = regionWaterfall,
-            let region = regionModel(columns: BreakdownBuilder.geographyColumns(response) { Format.fy($0.fyEnd) })
-        {
-            await update(BreakdownModel(segment: nil, region: region, singleSegment: true))
-            // 最新年度の世界地図。取れない・塗れないときは地図なし（グラフだけ）。
-            async let geoRegions = try? APIClient.shared.geoRegions()
-            let latest = try? await APIClient.shared.breakdown(code: code, axis: "geography")
-            var mapped = region
-            if let latest, let regions = await geoRegions {
-                mapped.map = RegionMapModel.make(response: latest, regions: regions)
-            }
-            if mapped.map != nil {
-                await update(BreakdownModel(segment: nil, region: mapped, singleSegment: true))
-            }
-        }
     }
 
     /// 年ごとの地域別売上を並列に取る。取れなかった年は nil。結果は `years` と同じ並び（新しい年が先頭）。
@@ -268,169 +181,6 @@ struct BreakdownModel {
 }
 
 // MARK: - カード
-
-/// 収益構造カードの事業別。最新年度の外部売上を横棒 1 本で塗り分け、一覧に金額・構成比・前年値・前年比を出す。
-private struct BusinessBarCard: View {
-    var model: BusinessBarModel
-    var salesBasis: String?
-    var yearLabel: String?
-
-    private var amountColumn: AmountColumn {
-        AmountColumn(values: model.slices.flatMap { slice -> [Double] in
-            if case .value(let prior) = slice.prior { return [slice.value, prior] }
-            return [slice.value]
-        })
-    }
-
-    var body: some View {
-        let amounts = amountColumn
-        AnalysisCard(title: "セグメント別売上高・利益率") {
-            Text(yearLabel.map { "\($0)（最新年度）" } ?? "最新年度")
-                .font(.subheadline)
-                .foregroundStyle(Theme.textMuted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            BusinessBarShape(slices: model.slices)
-            BusinessColumnHeader(unit: amounts.unit)
-            VStack(spacing: 12) {
-                ForEach(model.slices) { slice in
-                    BusinessSliceRow(slice: slice, amounts: amounts)
-                }
-            }
-            AnalysisNote(text: "利益率は、区分の利益 ÷ 外部顧客への売上高です。")
-            if salesBasis == "bank" {
-                AnalysisNote(text: "銀行のため、一般企業の売上高に代えて業務粗利益を表示しています。")
-            }
-        }
-    }
-}
-
-/// 一覧の列見出し（売上高・構成比）。
-private struct BusinessColumnHeader: View {
-    var unit: String
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Spacer(minLength: 8)
-            Text(unit.isEmpty ? "売上高" : "売上高（\(unit)）")
-            Text("構成比").frame(width: 56, alignment: .trailing)
-        }
-        .font(.caption)
-        .foregroundStyle(Theme.textMuted)
-        .accessibilityHidden(true)
-    }
-}
-
-/// 横棒 1 本。区分の構成比の長さで、色を塗り分ける。
-private struct BusinessBarShape: View {
-    var slices: [BusinessSlice]
-
-    var body: some View {
-        GeometryReader { proxy in
-            let gap: CGFloat = 1
-            let available = max(0, proxy.size.width - gap * CGFloat(max(0, slices.count - 1)))
-            HStack(spacing: gap) {
-                ForEach(slices) { slice in
-                    Rectangle()
-                        .fill(BreakdownPalette.color(slice.colorIndex))
-                        .frame(width: available * slice.share)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-        }
-        .frame(height: 28)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            "セグメント別の外部売上の構成比。"
-                + slices.map { "\($0.label) \(shareText($0.share))" }.joined(separator: "、"))
-    }
-}
-
-/// 一覧の 1 行。上段は区分・金額・構成比、下段は前年値と前年比。
-private struct BusinessSliceRow: View {
-    var slice: BusinessSlice
-    var amounts: AmountColumn
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Circle()
-                    .fill(BreakdownPalette.color(slice.colorIndex))
-                    .frame(width: 10, height: 10)
-                Text(slice.label)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(2)
-                Spacer(minLength: 8)
-                Text(amounts.text(slice.value))
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(Theme.text)
-                Text(shareText(slice.share))
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(Theme.textMuted)
-                    .frame(width: 56, alignment: .trailing)
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                priorLine
-                Spacer(minLength: 8)
-                if let margin = slice.margin {
-                    Text("利益率 \(Format.percent(margin * 100))")
-                        .font(.footnote.monospacedDigit())
-                        .foregroundStyle(margin < 0 ? Theme.negative : Theme.textMuted)
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private var priorLine: some View {
-        switch slice.prior {
-        case .value(let prior):
-            HStack(spacing: 8) {
-                Text("前年 \(amounts.text(prior))")
-                    .foregroundStyle(Theme.textMuted)
-                if let yoy = slice.yoy {
-                    Text(BreakdownFormat.signedPercent(yoy))
-                        .foregroundStyle(BreakdownFormat.signColor(yoy))
-                }
-            }
-            .font(.footnote.monospacedDigit())
-            .padding(.leading, 18)
-        case .newSegment:
-            Text("前年なし")
-                .font(.footnote)
-                .foregroundStyle(Theme.textMuted)
-                .padding(.leading, 18)
-        case .unavailable:
-            EmptyView()
-        }
-    }
-}
-
-/// 最新年度の事業別が組めない会社（内訳が取れない・区分の外部売上が足りない・報告セグメントが地域）。
-private struct BusinessBarUnavailableCard: View {
-    var regionIsSegment: Bool
-
-    var body: some View {
-        AnalysisCard(title: "セグメント別売上高") {
-            AnalysisNote(
-                text: regionIsSegment
-                    ? "報告セグメントが地域別のため、事業別の内訳はありません。"
-                    : "最新の有価証券報告書から事業別の内訳を表示できません。")
-        }
-    }
-}
-
-/// 単一セグメントの会社。報告セグメントが 1 つ（または省略）なので、内訳のグラフは出さない。
-private struct SingleSegmentCard: View {
-    var body: some View {
-        AnalysisCard(title: "セグメント別売上高") {
-            Text("単一セグメント")
-                .font(.headline)
-                .foregroundStyle(Theme.text)
-            AnalysisNote(text: "報告セグメントは1つです。")
-        }
-    }
-}
 
 /// 地域ごとの情報を有報が省略している会社。理由は有報の記載（内訳 API の reason）に沿う。
 private struct RegionOmittedCard: View {

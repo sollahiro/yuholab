@@ -426,10 +426,18 @@ enum InterestBearingDebtBreakdown {
             guard row.current != nil || row.prior != nil else { return nil }
             let labelRaw = row.sourceLabel ?? row.label
             let operating = isSecuritiesBusinessBorrowingLabel(labelRaw) || isInKindBorrowingLabel(labelRaw)
-            let preset: IBDRowClass? = operating
+            var preset: IBDRowClass? = operating
                 ? .notInterestBearing
                 : scheduleRowPreset(labelRaw, stackHeading: row.stackHeading)
                     ?? annexedScheduleRowPreset(labelRaw, sourceTag: row.sourceTag)
+            // 「その他の金融負債」注記の素の未払金は営業上の支払義務（オプトホールディング 4293）
+            if row.sourceTag == Xbrl.ifrsOtherFinancialLiabilitiesTextblockTag, cleanedLabel(labelRaw) == "未払金" {
+                preset = .notInterestBearing
+            }
+            // 借入金等明細表が平均利率つきで載せた預り金・保証金は利息の付く負債
+            if !operating, preset != .interestBearingDebt, isRatedDeposit(row) {
+                preset = .interestBearingDebt
+            }
             return IBDCandidate(
                 labelRaw: labelRaw, label: row.label, tag: nil,
                 opening: row.prior, closing: row.current,
@@ -585,6 +593,12 @@ enum InterestBearingDebtBreakdown {
         let cleaned = cleanedLabel(label)
         if Xbrl.ibdNonDebtBSLabelWords.contains(where: { cleaned.contains($0) }) {
             return .notInterestBearing
+        }
+        // 信託勘定借（信託勘定からの借入）と、「借入金」と書かない US-GAAP の借入科目（野村 8604）
+        if cleaned == "信託勘定借"
+            || tag.hasPrefix("USGAAP_HTML") && Xbrl.ibdUSGAAPBorrowingBSLabels.contains(cleaned)
+        {
+            return .interestBearingDebt
         }
         if Xbrl.ibdAdditionalInterestBearingBSTags.contains(tag)
             || Xbrl.ibdProjectLoanBSLabelWords.contains(where: { cleaned.contains($0) })
@@ -850,6 +864,8 @@ enum InterestBearingDebtBreakdown {
                 otherInterestBearingSum += row.closing ?? 0
             }
         }
+        // 内部取引の消去（負の行）は BS の金額では控除済み。分母から二重に引かない。
+        otherInterestBearingSum = max(0, otherInterestBearingSum)
         if otherInterestBearingSum > 0 {
             sentences.append("schedule_other_interest_bearing_in_denominator sum=\(yen(otherInterestBearingSum))")
         }
@@ -885,7 +901,11 @@ enum InterestBearingDebtBreakdown {
             sentences.append(
                 "schedule_bonds_from_balance_sheet " + bsBondRows.map { "\($0.labelRaw)=\($0.closing.map(yen) ?? "null")" }.joined(separator: ", "))
         }
-        let schedDebt = schedDebtRows + bsBondRows
+        // 信託勘定借も借入金等明細表に載らない借入なので、社債と同じく BS の行を足す。
+        let bsTrustRows = schedDebtRows.isEmpty || schedDebtRows.contains { $0.labelRaw.contains("信託勘定借") }
+            ? [] : bsDebt.filter { cleanedLabel($0.labelRaw) == "信託勘定借" }
+        let bsAddedRows = bsBondRows + bsTrustRows
+        let schedDebt = schedDebtRows + bsAddedRows
         // 明細表の全行が分類でき、行の和が明細表自身の合計と一致する。貸借対照表側に照合先が
         // 足りない書類は、この合計を検算にする。
         let scheduleStatedTotal: Double? = inputs.scheduleStatedTotal.flatMap { stated in
@@ -894,6 +914,12 @@ enum InterestBearingDebtBreakdown {
             return abs(sum - stated) <= statedTotalTolerance(stated, rows: inputs.schedule.count)
                 ? stated : nil
         }
+        // 消去行のある明細表は区分ごとの行が BS より大きく、BS の行と組み合わせられない。
+        // 明細表自身の合計と一致するなら明細表をそのまま使い、その合計で検算する。
+        let scheduleNetsEliminations = scheduleStatedTotal != nil
+            && inputs.schedule.contains {
+                ($0.closing ?? 0) < 0 && cleanedLabel($0.labelRaw).contains("消去")
+            }
         // BS の債務・リース科目が無いか、すべて 0（分母を作れない）。
         let bsHasNoDebtAmount = (bsDebt + bsLease).allSatisfy { ($0.closing ?? 0) == 0 }
         // BS のリース科目（コード分類）があれば、明細表・注記のリースより BS を合計に入れる。
@@ -917,6 +943,7 @@ enum InterestBearingDebtBreakdown {
                 let ratio = schedTotal / selectionDenominator
                 if coverageBand.contains(ratio)
                     || (scheduleStatedTotal != nil && bsHasNoDebtAmount)
+                    || scheduleNetsEliminations
                 {
                     primary = ibdRowSourceBorrowingsSchedule
                     leaseRows = picked
@@ -969,14 +996,15 @@ enum InterestBearingDebtBreakdown {
                 balanceSheet: bsDebt.filter { $0.presetClass != nil }, bsUnresolved: bsUnresolved,
                 children: schedDebtRows + leaseRows)
             : .notApplicable
+        // 親を割り当てられないことだけでは保留にしない。合計が貸借対照表と合うかを 7 の後で見る。
+        var aggregateNestingUnresolved = false
         var aggregateNesting: (parents: [IBDCandidate], children: [(row: IBDCandidate, parent: IBDCandidate?)], sentences: [String])?
         switch nestingOutcome {
         case .nested(let parents, let children, let nestSentences):
             aggregateNesting = (parents, children, nestSentences)
         case .unresolved(let reason):
             // 集約を親にできる形なのに内訳を割り当てられない。明細表の行を数えるが、黙って戻さない
-            needsReview = true
-            warnings.append(breakdownWarningIBDNestingParentUnresolved)
+            aggregateNestingUnresolved = true
             sentences.append("nesting_lease_inclusive_aggregate_unresolved \(reason)")
         case .notApplicable:
             break
@@ -999,10 +1027,28 @@ enum InterestBearingDebtBreakdown {
                 ledger.exclude(row, reason: row.excludedReason ?? ibdExcludedReasonNonInterestBearing, pairedTo: nil)
             }
         } else if primary == ibdRowSourceBorrowingsSchedule {
-            let reconciled = reconcileScheduleDebt(
+            var reconciled = reconcileScheduleDebt(
                 schedule: schedDebtRows,
-                balanceSheet: bsDebt.filter { $0.presetClass != nil })
-            ledger.include(reconciled.included + bsBondRows)
+                balanceSheet: bsDebt.filter { $0.presetClass != nil && !bsTrustRows.contains($0) })
+            // BS の行へ置き換えると合計がずれ、明細行のままなら BS と一致するときは明細行を使う
+            // （S100WQDW / S100XUCR / S100TQW2: 親と内訳の対応を取り違える）。
+            if scheduleNetsEliminations {
+                reconciled = (schedDebtRows, [], false, [])
+            } else if let denominator {
+                let rowCount = schedDebtRows.count + leaseRows.count + bsAddedRows.count
+                let sum = { (values: [IBDCandidate]) in values.reduce(0.0) { $0 + ($1.closing ?? 0) } }
+                let leaseSum = sum(bsLeaseWins
+                    ? reconcileLease(balanceSheet: bsLeaseCode, schedule: schedLease, note: noteRows).included
+                    : leaseRows)
+                let asDisclosed = sum(schedDebtRows) + sum(bsAddedRows) + leaseSum
+                let replaced = sum(reconciled.included) + sum(bsAddedRows) + leaseSum
+                if sameAmount(asDisclosed, denominator, rows: rowCount),
+                   !sameAmount(replaced, denominator, rows: rowCount)
+                {
+                    reconciled = (schedDebtRows, [], false, ["schedule_matches_balance_sheet_as_disclosed"])
+                }
+            }
+            ledger.include(reconciled.included + bsAddedRows)
             if reconciled.parentUnresolved {
                 needsReview = true
                 if !warnings.contains(breakdownWarningIBDNestingParentUnresolved) {
@@ -1044,6 +1090,24 @@ enum InterestBearingDebtBreakdown {
             }
         }
 
+        // 明細表の受け皿の行（「その他の債務」等）が未分類で、その和が BS の分母と合計の差に一致する
+        // ときは、BS の有利子負債に含まれる行なので合計に入れる（キヤノン S100XTLJ）。
+        var residualFill: [IBDCandidate] = []
+        if primary == ibdRowSourceBorrowingsSchedule, let denominator {
+            let counted = ledger.entries.filter(\.inTotal).reduce(0) { $0 + ($1.row.closing ?? 0) }
+            let unresolved = zip(inputs.schedule, schedClassified.classes).filter { $0.1 == nil }.map(\.0)
+            let residual = unresolved.filter { ($0.closing ?? 0) != 0 }
+            if abs(counted / denominator - 1) > 0.005, !residual.isEmpty,
+               unresolved.allSatisfy({ isResidualScheduleLabel($0.labelRaw) }),
+               sameAmount(denominator - counted, residual.reduce(0) { $0 + ($1.closing ?? 0) }, rows: residual.count + 1)
+            {
+                residualFill = residual
+                ledger.include(residual)
+                sentences.append(
+                    "residual_fills_balance_sheet_gap " + residual.map { "\($0.labelRaw)=\(yen($0.closing ?? 0))" }.joined(separator: ", "))
+            }
+        }
+
         // 7. 合計と coverage は in_total 行だけ（Jev の判断で帯判定は覆らない）。
         let includedRows = ledger.entries.filter(\.inTotal).map(\.row)
         let total = includedRows.reduce(0) { $0 + ($1.closing ?? 0) }
@@ -1063,7 +1127,7 @@ enum InterestBearingDebtBreakdown {
                 .reduce(0.0) { $0 + ($1.closing ?? 0) }
             // 明細表に無く BS から足した行（社債、明細表にリースが無いときのリース）は差し引いて比べる。
             let fromBalanceSheet = includedRows
-                .filter { bsBondRows.contains($0) || (schedLease.isEmpty && bsLease.contains($0)) }
+                .filter { bsAddedRows.contains($0) || (schedLease.isEmpty && bsLease.contains($0)) }
                 .reduce(0.0) { $0 + ($1.closing ?? 0) }
             return abs((total - fromBalanceSheet) - (stated - nonDebt))
                 <= statedTotalTolerance(stated, rows: inputs.schedule.count)
@@ -1091,6 +1155,12 @@ enum InterestBearingDebtBreakdown {
         let matchesBalanceSheet = publishedDenominator.map { abs(total / $0 - 1) <= 0.005 } ?? false
         let onlyResidualUnresolved = zip(inputs.schedule, schedClassified.classes)
             .allSatisfy { $0.1 != nil || isResidualScheduleLabel($0.0.labelRaw) }
+        if aggregateNestingUnresolved, !matchesBalanceSheet {
+            needsReview = true
+            if !warnings.contains(breakdownWarningIBDNestingParentUnresolved) {
+                warnings.append(breakdownWarningIBDNestingParentUnresolved)
+            }
+        }
         if bsUnresolved
             || (schedClassified.classes.contains(nil) && !scheduleRejected
                 && !(matchesBalanceSheet && onlyResidualUnresolved))
@@ -1106,7 +1176,7 @@ enum InterestBearingDebtBreakdown {
         // 未分類行は合計に入れないが、金額ごと監査に残す（黙って落とさない）
         for (candidate, rowClass) in zip(inputs.balanceSheet + inputs.schedule,
                                          bsClassified.classes + schedClassified.classes)
-        where rowClass == nil {
+        where rowClass == nil && !residualFill.contains(candidate) {
             sentences.append(
                 "unclassified \(candidate.source): \(candidate.labelRaw) closing=\(candidate.closing.map(yen) ?? "null")")
         }
@@ -1722,6 +1792,15 @@ enum InterestBearingDebtBreakdown {
 
     /// 候補行を分類する。preset 済みはそのまま、Jev 未設定なら未解決、応答無しなら
     /// `.unavailable`（行を作らず再試行）。閾値未満・選択肢外は未解決。
+    private static func isRatedDeposit(_ row: BorrowingsSchedule.Row) -> Bool {
+        guard row.sourceTag == Xbrl.borrowingsScheduleTextblockTag
+            || row.sourceTag == Xbrl.borrowingsScheduleNonConsolidatedTextblockTag,
+            (row.averageInterestRatePercent ?? 0) > 0
+        else { return false }
+        let cleaned = cleanedLabel(row.sourceLabel ?? row.label)
+        return ["預り金", "保証金", "社内預金"].contains { cleaned.contains($0) }
+    }
+
     private static func classifyRows(
         _ candidates: [IBDCandidate], decider: (any InterestBearingDebtDeciding)?
     ) async -> (
