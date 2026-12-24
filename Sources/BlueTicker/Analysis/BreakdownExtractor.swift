@@ -2297,7 +2297,7 @@ enum BreakdownExtractor {
     static func isGeographicRegionHeader(_ cell: String) -> Bool {
         let trimmed = cell.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
-        if RevenueRecognitionCandidates.geographyParentBeforeOfWhichAnnotation(trimmed) != nil {
+        if RevenueTableCandidates.geographyParentBeforeOfWhichAnnotation(trimmed) != nil {
             return true
         }
         guard !trimmed.contains("うち") else { return false }
@@ -2310,7 +2310,7 @@ enum BreakdownExtractor {
         _ cell: String, parentIsRegion: Bool = false
     ) -> Bool {
         let trimmed = cell.trimmingCharacters(in: .whitespacesAndNewlines)
-        if RevenueRecognitionCandidates.geographyParentBeforeOfWhichAnnotation(trimmed) != nil {
+        if RevenueTableCandidates.geographyParentBeforeOfWhichAnnotation(trimmed) != nil {
             return false
         }
         guard trimmed.contains("うち") || trimmed.contains("内、") || trimmed.hasPrefix("内,")

@@ -14,16 +14,16 @@ struct SegmentInfoMetricRow: Equatable, Sendable {
 }
 
 struct SegmentInfoChoice: Equatable, Sendable {
-    var column: RevenueRecognitionColumnChoice
-    var salesRow: RevenueRecognitionColumnChoice?
-    var profitRow: RevenueRecognitionColumnChoice?
+    var column: RevenueTableColumnChoice
+    var salesRow: RevenueTableColumnChoice?
+    var profitRow: RevenueTableColumnChoice?
 }
 
 protocol SegmentInfoDeciding: Sendable {
     func choose(
-        columns: [RevenueRecognitionCandidates.AmountColumn],
+        columns: [RevenueTableCandidates.AmountColumn],
         metricRows: [SegmentInfoMetricRow],
-        tables: [RevenueRecognitionCandidates.ParsedTable],
+        tables: [RevenueTableCandidates.ParsedTable],
         fiscalYearEnd: String?,
         docID: String
     ) async -> SegmentInfoChoice
@@ -32,12 +32,12 @@ protocol SegmentInfoDeciding: Sendable {
 /// 列選択だけを持つ Jev（収益認識と同じ `Fake` / OpenRouter 列デサイダ）を、
 /// 売上・利益行は決定論の優先ラベルで埋めてセグメント情報に渡す。
 struct SegmentInfoDeciderFromColumnDecider: SegmentInfoDeciding {
-    let columnDecider: any RevenueRecognitionColumnDeciding
+    let columnDecider: any RevenueTableColumnDeciding
 
     func choose(
-        columns: [RevenueRecognitionCandidates.AmountColumn],
+        columns: [RevenueTableCandidates.AmountColumn],
         metricRows: [SegmentInfoMetricRow],
-        tables: [RevenueRecognitionCandidates.ParsedTable],
+        tables: [RevenueTableCandidates.ParsedTable],
         fiscalYearEnd: String?,
         docID: String
     ) async -> SegmentInfoChoice {
@@ -51,11 +51,11 @@ struct SegmentInfoDeciderFromColumnDecider: SegmentInfoDeciding {
 enum SegmentInfoLLMNormalizer {
     static let salesRowQuestion = "sales_row"
     static let profitRowQuestion = "profit_row"
-    static let warningLowConfidence = RevenueRecognitionColumnNormalizer.warningLowConfidence
+    static let warningLowConfidence = RevenueTableColumnNormalizer.warningLowConfidence
     static let warningNoneOfTheseOverridden =
-        RevenueRecognitionColumnNormalizer.warningNoneOfTheseOverridden
+        RevenueTableColumnNormalizer.warningNoneOfTheseOverridden
     static let warningParallelDimensions =
-        RevenueRecognitionColumnNormalizer.warningParallelDimensions
+        RevenueTableColumnNormalizer.warningParallelDimensions
     /// 旧: 地域のみの報告セグメントを business に載せるときの warning。
     /// 現行: その形は `not_applicable` / `geography_only`。公開経路には使わない。
     static let warningGeographyTaken = "segment_info_geography_only_taken"
@@ -94,10 +94,10 @@ enum SegmentInfoLLMNormalizer {
             result.tables = result.tables.filter(isReportableSegmentInfoTable)
         }
         guard !result.tables.isEmpty else { return (nil, nil) }
-        let parsed = RevenueRecognitionCandidates.parse(
+        let parsed = RevenueTableCandidates.parse(
             tables: mergingSplitSegmentMatrices(
                 result.tables.map { collapsingSegmentBlocks(rebasingStackedExternalBlocks($0)) }))
-        let columns = RevenueRecognitionCandidates.amountColumns(in: parsed)
+        let columns = RevenueTableCandidates.amountColumns(in: parsed)
         guard !columns.isEmpty else { return (nil, nil) }
 
         let scopedTables = dropPriorEraTables(
@@ -107,7 +107,7 @@ enum SegmentInfoLLMNormalizer {
         }
         let tablesForChoice = scopedTables.isEmpty ? parsed : scopedTables
         let columnsForChoice = scopedColumns.isEmpty ? columns : scopedColumns
-        let constraint = RevenueRecognitionTableStructure.axisConstraint(tables: tablesForChoice)
+        let constraint = RevenueTableStructure.axisConstraint(tables: tablesForChoice)
         // 報告セグメントが地域のみで、使える製品・事業表が無い（製品90％省略の文は製品表ではない）。
         // 製品表は preferredTables が先に残す。日本事業などの事業ユニットは対象外。
         // business に日本/アジアを載せない。地域は geography 軸。
@@ -119,7 +119,7 @@ enum SegmentInfoLLMNormalizer {
             audit.notApplicableReason = BusinessBreakdownNotApplicableReason.geographyOnly.rawValue
             return (nil, audit)
         }
-        let offered = RevenueRecognitionColumnNormalizer.offeredColumns(
+        let offered = RevenueTableColumnNormalizer.offeredColumns(
             columnsForChoice, tables: tablesForChoice, constraint: constraint)
         let offeredTables = tablesForChoice.filter { table in
             offered.contains { $0.tableIndex == table.tableIndex }
@@ -129,7 +129,7 @@ enum SegmentInfoLLMNormalizer {
             ? offeredTables.flatMap(candidateMetricRows(in:))
             : offeredTables.flatMap(metricRows(in:))
         let choiceSamples = await JevDecisionSampler.collect(
-            count: RevenueRecognitionColumnNormalizer.jevPolicy.sampling.sampleCount
+            count: RevenueTableColumnNormalizer.jevPolicy.sampling.sampleCount
         ) {
             await decider.choose(
                 columns: offered, metricRows: metricRows, tables: offeredTables,
@@ -144,9 +144,9 @@ enum SegmentInfoLLMNormalizer {
             column: columnChoice,
             salesRow: consensusMetricRow(choiceSamples.map(\.salesRow)) ?? filledMetrics.salesRow,
             profitRow: consensusMetricRow(choiceSamples.map(\.profitRow)) ?? filledMetrics.profitRow)
-        var resolved = RevenueRecognitionColumnNormalizer.resolveSelection(
+        var resolved = RevenueTableColumnNormalizer.resolveSelection(
             choice.column, columns: offered)
-        resolved = RevenueRecognitionColumnNormalizer.preferProductAxis(
+        resolved = RevenueTableColumnNormalizer.preferProductAxis(
             resolved, columns: offered, tables: tablesForChoice, constraint: constraint)
 
         let columnJev = jevPayload(
@@ -178,7 +178,7 @@ enum SegmentInfoLLMNormalizer {
         if let declared = declaredSalesRow(
             label: declaredSalesLabel, rows: candidateMetricRows(in: selectedTable))
         {
-            choice.salesRow = RevenueRecognitionColumnChoice(
+            choice.salesRow = RevenueTableColumnChoice(
                 selected: declared.key, confidence: choice.column.confidence, pNone: 0,
                 probabilities: [:], model: choice.column.model,
                 options: choice.salesRow?.options ?? [])
@@ -210,7 +210,7 @@ enum SegmentInfoLLMNormalizer {
             return (nil, audit)
         }
 
-        let belowThreshold = (choice.column.confidence ?? 0) < RevenueRecognitionColumnNormalizer
+        let belowThreshold = (choice.column.confidence ?? 0) < RevenueTableColumnNormalizer
             .confidenceThreshold
         let columnUncertain = !columnAggregate.isConfident
         var warnings: [String] = []
@@ -228,7 +228,7 @@ enum SegmentInfoLLMNormalizer {
         if resolved.forceReview { warnings.append(warningNoneOfTheseOverridden) }
         if parallelUnresolved { warnings.append(warningParallelDimensions) }
 
-        let tableTotalAmount = RevenueRecognitionCandidates.tableTotal(
+        let tableTotalAmount = RevenueTableCandidates.tableTotal(
             table: table, column: column.column)?.amount
         let scaleRef = transposedWhole
             ?? tableTotalAmount
@@ -253,7 +253,7 @@ enum SegmentInfoLLMNormalizer {
         if let transposedWhole, transposedWhole != 0 {
             denominator = transposedWhole * multiplier
             resolvedDenomTag = salesDenominatorTag ?? "llm_table_subtotal"
-        } else if let tableTotal = RevenueRecognitionCandidates.tableTotal(
+        } else if let tableTotal = RevenueTableCandidates.tableTotal(
             table: table, column: column.column)
         {
             denominator = tableTotal.amount * multiplier
@@ -311,30 +311,30 @@ enum SegmentInfoLLMNormalizer {
     }
 
     static func choiceByFillingMetricRows(
-        column: RevenueRecognitionColumnChoice,
+        column: RevenueTableColumnChoice,
         metricRows: [SegmentInfoMetricRow],
         fiscalYearEnd: String? = nil
     ) -> SegmentInfoChoice {
         let sales = preferredSalesRow(in: metricRows, fiscalYearEnd: fiscalYearEnd)
         let profit = preferredProfitRow(in: metricRows)
-        func asChoice(_ row: SegmentInfoMetricRow?) -> RevenueRecognitionColumnChoice? {
+        func asChoice(_ row: SegmentInfoMetricRow?) -> RevenueTableColumnChoice? {
             guard let row else { return nil }
-            return RevenueRecognitionColumnChoice(
+            return RevenueTableColumnChoice(
                 selected: row.key, confidence: column.confidence, pNone: 0,
                 probabilities: [row.key: column.confidence ?? 0],
-                model: column.model, options: metricRows.map(\.key) + [RevenueRecognitionColumnNormalizer.noneOfThese])
+                model: column.model, options: metricRows.map(\.key) + [RevenueTableColumnNormalizer.noneOfThese])
         }
         return SegmentInfoChoice(
             column: column, salesRow: asChoice(sales), profitRow: asChoice(profit))
     }
 
     static func metricRows(
-        in table: RevenueRecognitionCandidates.ParsedTable
+        in table: RevenueTableCandidates.ParsedTable
     ) -> [SegmentInfoMetricRow] {
         let fromStructure = table.structure.rows.compactMap { classified -> SegmentInfoMetricRow? in
             guard classified.hasAmount else { return nil }
             let label = classified.category ?? classified.categoryGroup ?? ""
-            let compact = RevenueRecognitionCandidates.compactCell(label)
+            let compact = RevenueTableCandidates.compactCell(label)
             guard !compact.isEmpty else { return nil }
             guard isMetricRowLabel(compact) else { return nil }
             return SegmentInfoMetricRow(
@@ -349,14 +349,14 @@ enum SegmentInfoLLMNormalizer {
     /// 金額を持つ全ての行を出す（「セグメント損益」「外部顧客向けの売上高」のような表記ゆれを
     /// コード側の語リストで増やさず、Jev が表のマークダウンを読んで選ぶ）。
     static func candidateMetricRows(
-        in table: RevenueRecognitionCandidates.ParsedTable
+        in table: RevenueTableCandidates.ParsedTable
     ) -> [SegmentInfoMetricRow] {
         var rows = metricRows(in: table)
         var seen = Set(rows.map(\.row))
         for classified in table.structure.rows where classified.hasAmount {
             guard !seen.contains(classified.index) else { continue }
             let label = classified.category ?? classified.categoryGroup ?? ""
-            let compact = RevenueRecognitionCandidates.compactCell(label)
+            let compact = RevenueTableCandidates.compactCell(label)
             guard !compact.isEmpty else { continue }
             seen.insert(classified.index)
             rows.append(SegmentInfoMetricRow(
@@ -369,13 +369,13 @@ enum SegmentInfoLLMNormalizer {
     /// 列が製品・事業、行が当連結会計年度／前連結会計年度のマトリクス（エーザイ製品別）。
     /// 構造分類は期間行を飛ばすので、グリッドから当期行を指標として拾う。
     static func periodAmountRows(
-        in table: RevenueRecognitionCandidates.ParsedTable
+        in table: RevenueTableCandidates.ParsedTable
     ) -> [SegmentInfoMetricRow] {
         var rows: [SegmentInfoMetricRow] = []
         for (index, row) in table.grid.enumerated() where index >= table.headerRowCount {
-            let label = RevenueRecognitionCandidates.compactCell(row.first ?? "")
-            guard RevenueRecognitionCandidates.isPeriodHeadingLabel(label) else { continue }
-            let hasAmount = row.dropFirst().contains { RevenueRecognitionCandidates.isAmountCell($0) }
+            let label = RevenueTableCandidates.compactCell(row.first ?? "")
+            guard RevenueTableCandidates.isPeriodHeadingLabel(label) else { continue }
+            let hasAmount = row.dropFirst().contains { RevenueTableCandidates.isAmountCell($0) }
             guard hasAmount else { continue }
             rows.append(SegmentInfoMetricRow(
                 key: "t\(table.tableIndex)_r\(index)",
@@ -389,8 +389,8 @@ enum SegmentInfoLLMNormalizer {
         label: String?, rows: [SegmentInfoMetricRow]
     ) -> SegmentInfoMetricRow? {
         guard let label else { return nil }
-        let wanted = RevenueRecognitionCandidates.compactCell(label)
-        let hits = rows.filter { RevenueRecognitionCandidates.compactCell($0.label) == wanted }
+        let wanted = RevenueTableCandidates.compactCell(label)
+        let hits = rows.filter { RevenueTableCandidates.compactCell($0.label) == wanted }
         return hits.count == 1 ? hits.first : nil
     }
 
@@ -431,7 +431,7 @@ enum SegmentInfoLLMNormalizer {
         if label.contains("前連結会計年度") || label.contains("前事業年度") {
             return false
         }
-        if RevenueRecognitionCandidates.isPeriodHeadingLabel(label)
+        if RevenueTableCandidates.isPeriodHeadingLabel(label)
             && (label.contains("当連結会計年度") || label.contains("当事業年度")
                 || label.contains("当年度") || label.contains("当期"))
         {
@@ -466,7 +466,7 @@ enum SegmentInfoLLMNormalizer {
     static func isReportableSegmentInfoTable(_ table: BreakdownTable) -> Bool {
         let labels = BreakdownExtractor.markdownToGrid(table.markdown).compactMap(\.first)
         return labels.contains { raw in
-            let label = RevenueRecognitionCandidates.compactCell(raw)
+            let label = RevenueTableCandidates.compactCell(raw)
             if label.isEmpty || label.contains("研究開発") || label.contains("持分法")
                 || label.contains("減損")
             {
@@ -479,11 +479,11 @@ enum SegmentInfoLLMNormalizer {
     }
 
     /// 列が事業・製品、行が売上高・営業利益などの指標マトリクス（キヤノン注23）。
-    static func isSegmentColumnMatrix(_ table: RevenueRecognitionCandidates.ParsedTable) -> Bool {
+    static func isSegmentColumnMatrix(_ table: RevenueTableCandidates.ParsedTable) -> Bool {
         let named = table.columnHeaders.filter { _, header in
-            let compact = RevenueRecognitionCandidates.compactCell(header)
+            let compact = RevenueTableCandidates.compactCell(header)
             return !compact.isEmpty
-                && !RevenueRecognitionCandidates.isPeriodHeadingLabel(compact)
+                && !RevenueTableCandidates.isPeriodHeadingLabel(compact)
                 && !isPeriodColumnHeader(compact)
         }
         let segmentLike = named.filter { _, header in
@@ -496,28 +496,28 @@ enum SegmentInfoLLMNormalizer {
     /// 「金額（百万円）」「（単位：百万円）」は単位だけの列見出しで、セグメント名ではない。
     static func isAmountUnitHeader(_ header: String) -> Bool {
         let leaf = headerLeaf(header)
-        if RevenueRecognitionCandidates.isUnitCaptionHeader(leaf) { return true }
-        guard BreakdownExtractor.parseUnitCaption(RevenueRecognitionCandidates.compactCell(leaf)) != nil
+        if RevenueTableCandidates.isUnitCaptionHeader(leaf) { return true }
+        guard BreakdownExtractor.parseUnitCaption(RevenueTableCandidates.compactCell(leaf)) != nil
         else { return false }
-        return RevenueRecognitionCandidates.unitCaptionRemainder(leaf) == "金額"
+        return RevenueTableCandidates.unitCaptionRemainder(leaf) == "金額"
     }
 
     static func isPeriodColumnHeader(_ header: String) -> Bool {
-        let compact = RevenueRecognitionCandidates.compactCell(header)
+        let compact = RevenueTableCandidates.compactCell(header)
         if compact.contains("当連結会計年度") || compact.contains("前連結会計年度")
             || compact.contains("当事業年度") || compact.contains("前事業年度")
         {
             return true
         }
         return compact == "当期" || compact == "前期" || compact == "当年度" || compact == "前年度"
-            || RevenueRecognitionCandidates.isPeriodHeadingLabel(compact)
+            || RevenueTableCandidates.isPeriodHeadingLabel(compact)
     }
 
     static func dropPriorEraTables(
-        _ tables: [RevenueRecognitionCandidates.ParsedTable],
-        among all: [RevenueRecognitionCandidates.ParsedTable],
+        _ tables: [RevenueTableCandidates.ParsedTable],
+        among all: [RevenueTableCandidates.ParsedTable],
         fiscalYearEnd: String?
-    ) -> [RevenueRecognitionCandidates.ParsedTable] {
+    ) -> [RevenueTableCandidates.ParsedTable] {
         let pool = tables.isEmpty ? all : tables
         let current = pool.filter {
             !SegmentInfoPublishGuards.isPriorEraTable($0, among: pool, fiscalYearEnd: fiscalYearEnd)
@@ -532,14 +532,14 @@ enum SegmentInfoLLMNormalizer {
         if leaf.contains("その他") && (leaf.contains("消去分を含む") || leaf.contains("全社")) {
             return false
         }
-        return RevenueRecognitionCandidates.isAggregateColumnHeader(leaf)
+        return RevenueTableCandidates.isAggregateColumnHeader(leaf)
     }
 
     /// 転置表の「消去」「調整額」「調整・消去」「連結消去」「その他の調整額」の列。
     /// 合計・計・連結財務諸表計上額の列は含めない。行の種別と同じく「その他（消去分を含む）」
     /// 「その他及び全社」は残事業バケット（`resolvedRowKind`）なので対象外。
     static func isReconcilingColumnHeader(_ header: String) -> Bool {
-        let leaf = RevenueRecognitionCandidates.collapsedCell(headerLeaf(header))
+        let leaf = RevenueTableCandidates.collapsedCell(headerLeaf(header))
         guard leaf.contains("消去") || leaf.contains("調整") else { return false }
         guard resolvedRowKind(label: leaf, rowKind: "reconciling") == "reconciling" else { return false }
         return !(leaf.contains("合計") || leaf.contains("計上") || leaf.contains("財務諸表")
@@ -547,7 +547,7 @@ enum SegmentInfoLLMNormalizer {
     }
 
     static func headerLeaf(_ header: String) -> String {
-        let compact = RevenueRecognitionCandidates.compactCell(header)
+        let compact = RevenueTableCandidates.compactCell(header)
         let parts = compact.components(separatedBy: " / ")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
@@ -589,7 +589,7 @@ enum SegmentInfoLLMNormalizer {
 
     /// `(1) 外部顧客に対する売上高` の番号を落として売上行マーカーと照合する。
     static func stripLeadingEnumeration(_ label: String) -> String {
-        var compact = RevenueRecognitionCandidates.compactCell(label)
+        var compact = RevenueTableCandidates.compactCell(label)
         // 丸数字（オムロン S100LLFL の「①外部顧客に対する売上高」）。
         if let first = compact.unicodeScalars.first, (0x2460...0x2473).contains(first.value) {
             compact = String(compact.unicodeScalars.dropFirst())
@@ -624,8 +624,8 @@ enum SegmentInfoLLMNormalizer {
     }
 
     static func isSingleSegmentDisclosure(
-        constraint: RevenueRecognitionTableStructure.AxisConstraint,
-        table: RevenueRecognitionCandidates.ParsedTable
+        constraint: RevenueTableStructure.AxisConstraint,
+        table: RevenueTableCandidates.ParsedTable
     ) -> Bool {
         if constraint == .productOnly { return false }
         if constraint == .geographyOnly { return false }
@@ -642,9 +642,9 @@ enum SegmentInfoLLMNormalizer {
     /// をそのまま使うと製品表が geography_only で落ちる。
     /// `segment` 軸では報告セグメント行列だけを残し、製品表は出さない。
     static func preferredTables(
-        _ all: [RevenueRecognitionCandidates.ParsedTable],
+        _ all: [RevenueTableCandidates.ParsedTable],
         axis: String = breakdownAxisProductService
-    ) -> [RevenueRecognitionCandidates.ParsedTable] {
+    ) -> [RevenueTableCandidates.ParsedTable] {
         let salesTables = all.filter { !isNonSalesMetricTable($0) && !isWholeCompanyOnlyTable($0) }
         let tables = salesTables.isEmpty ? all : salesTables
         if axis == breakdownAxisSegment {
@@ -665,7 +665,7 @@ enum SegmentInfoLLMNormalizer {
         let matrices = tables.filter { isSegmentColumnMatrix($0) }
         if !matrices.isEmpty { return matrices }
         let geography = tables.filter {
-            RevenueRecognitionTableStructure.tableAxis(of: $0) == .geography
+            RevenueTableStructure.tableAxis(of: $0) == .geography
         }
         if !geography.isEmpty { return geography }
         return tables
@@ -686,11 +686,11 @@ enum SegmentInfoLLMNormalizer {
         let width = grid.map(\.count).max() ?? 0
         guard width >= 2 else { return table }
         let rows = grid.map { $0 + Array(repeating: "", count: width - $0.count) }
-        func label(_ row: [String]) -> String { RevenueRecognitionCandidates.compactCell(row[0]) }
+        func label(_ row: [String]) -> String { RevenueTableCandidates.compactCell(row[0]) }
         func amounts(_ row: [String]) -> [Double?] {
             row.dropFirst().map { cell in
-                RevenueRecognitionCandidates.isAmountCell(cell)
-                    ? RevenueRecognitionCandidates.parseAmount(cell) : nil
+                RevenueTableCandidates.isAmountCell(cell)
+                    ? RevenueTableCandidates.parseAmount(cell) : nil
             }
         }
         func hasAmount(_ row: [String]) -> Bool { amounts(row).contains { $0 != nil } }
@@ -793,14 +793,14 @@ enum SegmentInfoLLMNormalizer {
         // 最初のブロック見出し（金額なし）は見出し行に数えられがちなので、最初に金額が出る行の
         // 1 行上をブロックの始まりにする。
         guard let firstAmountRow = rows.firstIndex(where: { row in
-            row.dropFirst(2).contains { RevenueRecognitionCandidates.isAmountCell($0) }
+            row.dropFirst(2).contains { RevenueTableCandidates.isAmountCell($0) }
         }), firstAmountRow >= 2 else { return table }
         let headerCount = firstAmountRow - 1
         var blocks: [(name: String, salesRow: [String]?)] = []
         for row in rows.dropFirst(headerCount) {
-            let name = RevenueRecognitionCandidates.compactCell(row[0])
-            let label = RevenueRecognitionCandidates.compactCell(row[1])
-            let hasAmount = row.dropFirst(2).contains { RevenueRecognitionCandidates.isAmountCell($0) }
+            let name = RevenueTableCandidates.compactCell(row[0])
+            let label = RevenueTableCandidates.compactCell(row[1])
+            let hasAmount = row.dropFirst(2).contains { RevenueTableCandidates.isAmountCell($0) }
             if !name.isEmpty {
                 // 見出し行は金額を持たない。左端に名前があって金額もある行は普通の表。
                 guard !hasAmount, name != label else { return table }
@@ -816,7 +816,7 @@ enum SegmentInfoLLMNormalizer {
         }
         // 「連結」だけの続き表（改ページで分かれた全社ブロック）も同じ形に畳み、候補から外せるようにする。
         let wholeCompanyOnly = blocks.count == 1
-            && RevenueRecognitionCandidates.isAggregateColumnHeader(blocks[0].name)
+            && RevenueTableCandidates.isAggregateColumnHeader(blocks[0].name)
         guard blocks.count >= 2 || wholeCompanyOnly,
               blocks.allSatisfy({ $0.salesRow != nil })
         else { return table }
@@ -893,8 +893,8 @@ enum SegmentInfoLLMNormalizer {
         let rightRows = right.map { $0 + Array(repeating: "", count: rightWidth - $0.count) }
         // 見出しの行数は左右で違ってよい（左は親見出しが 3 段、右は 2 段、など 8230）。
         // データ行（見出しの下）の行ラベルが同じ並びのときだけ、見出しを下端で揃えて横に連結する。
-        let leftHeaderCount = RevenueRecognitionCandidates.dataStartRow(leftRows)
-        let rightHeaderCount = RevenueRecognitionCandidates.dataStartRow(rightRows)
+        let leftHeaderCount = RevenueTableCandidates.dataStartRow(leftRows)
+        let rightHeaderCount = RevenueTableCandidates.dataStartRow(rightRows)
         guard leftHeaderCount > 0, leftHeaderCount < leftRows.count,
               rightHeaderCount > 0, rightHeaderCount < rightRows.count
         else { return nil }
@@ -902,8 +902,8 @@ enum SegmentInfoLLMNormalizer {
         let rightData = Array(rightRows.dropFirst(rightHeaderCount))
         guard leftData.count == rightData.count else { return nil }
         for (l, r) in zip(leftData, rightData) {
-            guard RevenueRecognitionCandidates.compactCell(l[0])
-                == RevenueRecognitionCandidates.compactCell(r[0]) else { return nil }
+            guard RevenueTableCandidates.compactCell(l[0])
+                == RevenueTableCandidates.compactCell(r[0]) else { return nil }
         }
         let headerCount = max(leftHeaderCount, rightHeaderCount)
         func alignedHeader(_ rows: [[String]], count: Int, width: Int) -> [[String]] {
@@ -913,7 +913,7 @@ enum SegmentInfoLLMNormalizer {
         let leftHeader = alignedHeader(leftRows, count: leftHeaderCount, width: leftWidth)
         let rightHeader = alignedHeader(rightRows, count: rightHeaderCount, width: rightWidth)
         func lastHeader(_ rows: [[String]], _ column: Int) -> String {
-            rows.map { RevenueRecognitionCandidates.compactCell($0[column]) }
+            rows.map { RevenueTableCandidates.compactCell($0[column]) }
                 .filter { !$0.isEmpty && !$0.hasPrefix("(") && !$0.hasPrefix("（") }
                 .last ?? ""
         }
@@ -924,7 +924,7 @@ enum SegmentInfoLLMNormalizer {
             return header == "合計" || header.hasPrefix("連結") || header.contains("連結財務諸表")
         }
         guard !leftHasTotal,
-              RevenueRecognitionCandidates.isAggregateColumnHeader(
+              RevenueTableCandidates.isAggregateColumnHeader(
                 lastHeader(rightHeader, rightWidth - 1))
         else { return nil }
         let header = zip(leftHeader, rightHeader).map { l, r in l + Array(r.dropFirst()) }
@@ -933,13 +933,13 @@ enum SegmentInfoLLMNormalizer {
     }
 
     /// 行が「連結」「消去又は全社」など全社・調整だけの表（6981 S100R773 の連結ブロック）。
-    static func isWholeCompanyOnlyTable(_ table: RevenueRecognitionCandidates.ParsedTable) -> Bool {
+    static func isWholeCompanyOnlyTable(_ table: RevenueTableCandidates.ParsedTable) -> Bool {
         !table.items.isEmpty && table.items.allSatisfy {
-            RevenueRecognitionCandidates.isAggregateColumnHeader($0.label)
+            RevenueTableCandidates.isAggregateColumnHeader($0.label)
         }
     }
 
-    static func isMetricRowMatrix(_ table: RevenueRecognitionCandidates.ParsedTable) -> Bool {
+    static func isMetricRowMatrix(_ table: RevenueTableCandidates.ParsedTable) -> Bool {
         let labels = table.items.map { stripLeadingEnumeration($0.label) }
         return labels.contains(where: isGenericSalesLabel) && labels.contains(where: isProfitMetricLabel)
     }
@@ -955,10 +955,10 @@ enum SegmentInfoLLMNormalizer {
 
     /// 売上の行が無く、利益・のれん償却・残高の行だけの表（4901 S100LV2D のセグメント損益と
     /// 調整表、7062 S100YLVZ ののれん償却額及び未償却残高）。売上内訳の候補にしない。
-    static func isNonSalesMetricTable(_ table: RevenueRecognitionCandidates.ParsedTable) -> Bool {
+    static func isNonSalesMetricTable(_ table: RevenueTableCandidates.ParsedTable) -> Bool {
         let labels = table.grid.dropFirst(table.headerRowCount).compactMap { row -> String? in
             guard let first = row.first else { return nil }
-            let compact = RevenueRecognitionCandidates.compactCell(first)
+            let compact = RevenueTableCandidates.compactCell(first)
                 .replacingOccurrences(of: " ", with: "")
                 .trimmingCharacters(in: CharacterSet(charactersIn: "：:"))
             return compact.isEmpty ? nil : compact
@@ -971,20 +971,20 @@ enum SegmentInfoLLMNormalizer {
     }
 
     static func isDedicatedProductTable(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Bool {
         if SegmentInfoPublishGuards.hasProductOrBusinessLabels(table) { return true }
-        return RevenueRecognitionTableStructure.tableAxis(of: table) == .productOrBusiness
+        return RevenueTableStructure.tableAxis(of: table) == .productOrBusiness
     }
 
     private static func buildSnapshotRows(
-        table: RevenueRecognitionCandidates.ParsedTable,
-        column: RevenueRecognitionCandidates.AmountColumn,
+        table: RevenueTableCandidates.ParsedTable,
+        column: RevenueTableCandidates.AmountColumn,
         choice: SegmentInfoChoice,
         transposed: Bool,
         fiscalYearEnd: String?
     ) -> (
-        built: [RevenueRecognitionCandidates.BuiltRow],
+        built: [RevenueTableCandidates.BuiltRow],
         profits: [String: Double],
         groupSumReview: Bool,
         parallelUnresolved: Bool,
@@ -1007,13 +1007,13 @@ enum SegmentInfoLLMNormalizer {
             return (transposed.rows, transposed.profits, false, false, transposed.wholeCompanyAmount)
         }
 
-        var (built, groupSumReview) = RevenueRecognitionCandidates.buildRows(
+        var (built, groupSumReview) = RevenueTableCandidates.buildRows(
             table: table, column: column.column)
-        let parallelUnresolved = RevenueRecognitionCandidates.parallelDimensionsUnresolved(
+        let parallelUnresolved = RevenueTableCandidates.parallelDimensionsUnresolved(
             table: table, column: column.column)
         var transposedWhole: Double?
         if built.isEmpty && !parallelUnresolved {
-            let fallback = RevenueRecognitionCandidates.transposeMetricRow(
+            let fallback = RevenueTableCandidates.transposeMetricRow(
                 table: table, wholeCompanyColumn: column.column)
             built = fallback.rows
             transposedWhole = fallback.wholeCompanyAmount
@@ -1025,16 +1025,16 @@ enum SegmentInfoLLMNormalizer {
     /// 選んだ表が空行なら、製品表・他のマトリクスから組める行を探す。
     /// それでも空なら呼び出し側がスナップショットを作らない（空 LLM で facts を隠さない）。
     private static func assembleRowsRecoveringOtherTables(
-        selectedTable: RevenueRecognitionCandidates.ParsedTable,
-        selectedColumn: RevenueRecognitionCandidates.AmountColumn,
+        selectedTable: RevenueTableCandidates.ParsedTable,
+        selectedColumn: RevenueTableCandidates.AmountColumn,
         choice: SegmentInfoChoice,
-        parsed: [RevenueRecognitionCandidates.ParsedTable],
-        columns: [RevenueRecognitionCandidates.AmountColumn],
+        parsed: [RevenueTableCandidates.ParsedTable],
+        columns: [RevenueTableCandidates.AmountColumn],
         fiscalYearEnd: String?
     ) -> (
-        table: RevenueRecognitionCandidates.ParsedTable,
-        column: RevenueRecognitionCandidates.AmountColumn,
-        built: [RevenueRecognitionCandidates.BuiltRow],
+        table: RevenueTableCandidates.ParsedTable,
+        column: RevenueTableCandidates.AmountColumn,
+        built: [RevenueTableCandidates.BuiltRow],
         profits: [String: Double],
         groupSumReview: Bool,
         parallelUnresolved: Bool,
@@ -1042,10 +1042,10 @@ enum SegmentInfoLLMNormalizer {
         recovered: Bool
     ) {
         func assemble(
-            table: RevenueRecognitionCandidates.ParsedTable,
-            column: RevenueRecognitionCandidates.AmountColumn
+            table: RevenueTableCandidates.ParsedTable,
+            column: RevenueTableCandidates.AmountColumn
         ) -> (
-            built: [RevenueRecognitionCandidates.BuiltRow],
+            built: [RevenueTableCandidates.BuiltRow],
             profits: [String: Double],
             groupSumReview: Bool,
             parallelUnresolved: Bool,
@@ -1084,13 +1084,13 @@ enum SegmentInfoLLMNormalizer {
     }
 
     static func amountColumn(
-        for table: RevenueRecognitionCandidates.ParsedTable,
-        among columns: [RevenueRecognitionCandidates.AmountColumn]
-    ) -> RevenueRecognitionCandidates.AmountColumn? {
+        for table: RevenueTableCandidates.ParsedTable,
+        among columns: [RevenueTableCandidates.AmountColumn]
+    ) -> RevenueTableCandidates.AmountColumn? {
         let scoped = columns.filter { $0.tableIndex == table.tableIndex }
         guard !scoped.isEmpty else { return nil }
         let current = scoped.filter {
-            let header = RevenueRecognitionCandidates.compactCell($0.header)
+            let header = RevenueTableCandidates.compactCell($0.header)
             return header.contains("当") || header.contains("合計") || header.contains("連結")
         }
         return current.last ?? scoped.last
@@ -1101,7 +1101,7 @@ enum SegmentInfoLLMNormalizer {
         if tables.contains(where: { $0.heading == BreakdownExtractor.productOrServiceHeading }) {
             return true
         }
-        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
+        let parsed = RevenueTableCandidates.parse(tables: tables)
         return parsed.contains(where: isDedicatedProductTable)
     }
 
@@ -1113,7 +1113,7 @@ enum SegmentInfoLLMNormalizer {
         fiscalYearEnd: String?
     ) -> Bool {
         guard tables.indices.contains(index) else { return false }
-        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
+        let parsed = RevenueTableCandidates.parse(tables: tables)
         guard let selected = parsed.first(where: { $0.tableIndex == index }) else { return false }
         if SegmentInfoPublishGuards.isPriorEraTable(
             selected, among: parsed, fiscalYearEnd: fiscalYearEnd)
@@ -1139,7 +1139,7 @@ enum SegmentInfoLLMNormalizer {
     }
 
     static func canAssembleBusinessRows(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Bool {
         if isDedicatedProductTable(table) { return true }
         if isSegmentColumnMatrix(table) {
@@ -1147,28 +1147,28 @@ enum SegmentInfoLLMNormalizer {
         }
         let columns = table.columnHeaders.keys.sorted()
         for column in columns {
-            let (built, _) = RevenueRecognitionCandidates.buildRows(table: table, column: column)
+            let (built, _) = RevenueTableCandidates.buildRows(table: table, column: column)
             if !built.isEmpty { return true }
         }
         return false
     }
 
     private static func resolveMetricRow(
-        _ choice: RevenueRecognitionColumnChoice?,
+        _ choice: RevenueTableColumnChoice?,
         rows: [SegmentInfoMetricRow],
         preferred: ([SegmentInfoMetricRow]) -> SegmentInfoMetricRow?
     ) -> SegmentInfoMetricRow? {
         let keys = Set(rows.map(\.key))
-        if let selected = choice?.selected, selected != RevenueRecognitionColumnNormalizer.noneOfThese,
+        if let selected = choice?.selected, selected != RevenueTableColumnNormalizer.noneOfThese,
            let hit = rows.first(where: { $0.key == selected })
         {
             return hit
         }
-        if let selected = choice?.selected, selected == RevenueRecognitionColumnNormalizer.noneOfThese {
+        if let selected = choice?.selected, selected == RevenueTableColumnNormalizer.noneOfThese {
             let confidence = choice?.confidence ?? 0
             let pNone = choice?.pNone ?? 0
-            if confidence >= RevenueRecognitionColumnNormalizer.noneOfTheseMinConfidence
-                && pNone >= RevenueRecognitionColumnNormalizer.noneOfTheseMinPNone
+            if confidence >= RevenueTableColumnNormalizer.noneOfTheseMinConfidence
+                && pNone >= RevenueTableColumnNormalizer.noneOfTheseMinPNone
             {
                 return nil
             }
@@ -1182,16 +1182,16 @@ enum SegmentInfoLLMNormalizer {
     }
 
     static func transposeSegmentColumns(
-        table: RevenueRecognitionCandidates.ParsedTable,
+        table: RevenueTableCandidates.ParsedTable,
         salesRow: Int,
         wholeCompanyColumn: Int,
         profitRow: Int?
-    ) -> (rows: [RevenueRecognitionCandidates.BuiltRow], profits: [String: Double], wholeCompanyAmount: Double?) {
+    ) -> (rows: [RevenueTableCandidates.BuiltRow], profits: [String: Double], wholeCompanyAmount: Double?) {
         guard salesRow < table.grid.count else { return ([], [:], nil) }
         let row = table.grid[salesRow]
-        let wholeCompanyAmount = RevenueRecognitionCandidates.consolidatedWholeCompanyAmount(
+        let wholeCompanyAmount = RevenueTableCandidates.consolidatedWholeCompanyAmount(
             table: table, row: row, selectedColumn: wholeCompanyColumn)
-        var built: [RevenueRecognitionCandidates.BuiltRow] = []
+        var built: [RevenueTableCandidates.BuiltRow] = []
         var profits: [String: Double] = [:]
         let profitCells = profitRow.flatMap { profit in
             profit < table.grid.count ? table.grid[profit] : nil
@@ -1201,19 +1201,19 @@ enum SegmentInfoLLMNormalizer {
             // 消去・調整の列は合計列ではないので reconciling として残す（利益の差異調整。7751 消去 911）。
             if isSkippedTotalColumn(header), !isReconcilingColumnHeader(header) { continue }
             if isPeriodColumnHeader(header) { continue }
-            if RevenueRecognitionCandidates.isPeriodHeadingLabel(header) { continue }
-            guard column < row.count, let amount = RevenueRecognitionCandidates.parseAmount(row[column])
+            if RevenueTableCandidates.isPeriodHeadingLabel(header) { continue }
+            guard column < row.count, let amount = RevenueTableCandidates.parseAmount(row[column])
             else { continue }
-            let name = RevenueRecognitionCandidates.compactCell(header)
+            let name = RevenueTableCandidates.compactCell(header)
             guard !name.isEmpty else { continue }
             if SegmentInfoPublishGuards.isNumericOrCodeLabel(name) { continue }
             let kind = isReconcilingColumnHeader(header) ? "reconciling" : "segment"
             let profit = profitCells.flatMap { cells in
-                column < cells.count ? RevenueRecognitionCandidates.parseAmount(cells[column]) : nil
+                column < cells.count ? RevenueTableCandidates.parseAmount(cells[column]) : nil
             }
             // 売上も利益も「-」の調整列は載せる差異が無いので空行にしない（2802 の調整額）。
             if kind == "reconciling", amount == 0, (profit ?? 0) == 0 { continue }
-            built.append(RevenueRecognitionCandidates.BuiltRow(
+            built.append(RevenueTableCandidates.BuiltRow(
                 categoryGroup: name, category: nil, amount: amount,
                 isPartial: false, rowKind: kind))
             if let profit { profits[name] = profit }
@@ -1222,7 +1222,7 @@ enum SegmentInfoLLMNormalizer {
     }
 
     private static func finalizeRows(
-        built: [RevenueRecognitionCandidates.BuiltRow],
+        built: [RevenueTableCandidates.BuiltRow],
         profits: [String: Double],
         multiplier: Double,
         consolidatedSales: Double?,
@@ -1242,7 +1242,7 @@ enum SegmentInfoLLMNormalizer {
             let kind = rowKindForLabel(rawLabel, fallback: row.rowKind)
             rows.append(BreakdownRow(
                 labelRaw: rawLabel,
-                label: RevenueRecognitionCandidates.displayLabel(
+                label: RevenueTableCandidates.displayLabel(
                     categoryGroup: row.categoryGroup, category: row.category),
                 amount: yen,
                 share: nil,
@@ -1380,11 +1380,11 @@ enum SegmentInfoLLMNormalizer {
     }
 
     static func rowKindForLabel(_ label: String, fallback: String) -> String {
-        if RevenueRecognitionCandidates.isTotalLabel(label) { return "subtotal" }
+        if RevenueTableCandidates.isTotalLabel(label) { return "subtotal" }
         if fallback == "reconciling" || fallback == "subtotal" {
             return resolvedRowKind(label: label, rowKind: fallback)
         }
-        let compact = RevenueRecognitionCandidates.compactCell(label)
+        let compact = RevenueTableCandidates.compactCell(label)
         if compact.contains("消去") || compact.contains("調整") {
             return resolvedRowKind(label: compact, rowKind: "reconciling")
         }
@@ -1392,8 +1392,8 @@ enum SegmentInfoLLMNormalizer {
     }
 
     private static func consensusMetricRow(
-        _ rows: [RevenueRecognitionColumnChoice?]
-    ) -> RevenueRecognitionColumnChoice? {
+        _ rows: [RevenueTableColumnChoice?]
+    ) -> RevenueTableColumnChoice? {
         let present = rows.compactMap { $0 }
         guard !present.isEmpty else { return nil }
         let aggregate = JevChoiceAggregate.combine(present.map(JevChoiceAggregate.fromColumn))
@@ -1402,17 +1402,17 @@ enum SegmentInfoLLMNormalizer {
     }
 
     private static func jevPayload(
-        docID: String, samples: [RevenueRecognitionColumnChoice],
+        docID: String, samples: [RevenueTableColumnChoice],
         aggregate: JevChoiceAggregate.Result,
-        resolved: RevenueRecognitionColumnNormalizer.ResolvedColumn?
+        resolved: RevenueTableColumnNormalizer.ResolvedColumn?
     ) -> SegmentNoteJevAuditPayload {
         SegmentNoteJevAuditPayload(
             code: "", docID: docID, axis: breakdownAxisProductService,
             model: aggregate.model.isEmpty
                 ? (samples.first?.model ?? "") : aggregate.model,
-            threshold: RevenueRecognitionColumnNormalizer.jevPolicy.auditThreshold,
+            threshold: RevenueTableColumnNormalizer.jevPolicy.auditThreshold,
             applied: false, needsReview: false, sentences: [],
-            calls: RevenueRecognitionColumnNormalizer.publishedColumnCalls(
+            calls: RevenueTableColumnNormalizer.publishedColumnCalls(
                 samples: samples.map(JevChoiceAggregate.fromColumn),
                 options: samples.first?.options ?? aggregate.options,
                 resolved: resolved))
@@ -1426,7 +1426,7 @@ enum SegmentInfoLLMNormalizer {
             payload.applied = applied
             payload.needsReview = needsReview
             for index in payload.calls.indices
-            where payload.calls[index].question == RevenueRecognitionColumnNormalizer.question {
+            where payload.calls[index].question == RevenueTableColumnNormalizer.question {
                 payload.calls[index].applied = applied
             }
             return payload
@@ -1441,14 +1441,14 @@ struct OpenRouterSegmentInfoDecider: SegmentInfoDeciding {
     var model: String = Api.openrouterDecisionsModel
 
     func choose(
-        columns: [RevenueRecognitionCandidates.AmountColumn],
+        columns: [RevenueTableCandidates.AmountColumn],
         metricRows: [SegmentInfoMetricRow],
-        tables: [RevenueRecognitionCandidates.ParsedTable],
+        tables: [RevenueTableCandidates.ParsedTable],
         fiscalYearEnd: String?,
         docID: String
     ) async -> SegmentInfoChoice {
-        let columnOptions = columns.map(\.key) + [RevenueRecognitionColumnNormalizer.noneOfThese]
-        let unavailable = RevenueRecognitionColumnChoice(
+        let columnOptions = columns.map(\.key) + [RevenueTableColumnNormalizer.noneOfThese]
+        let unavailable = RevenueTableColumnChoice(
             selected: nil, confidence: nil, model: model, options: columnOptions)
         guard let body = Self.requestJSON(
             model: model, columns: columns, metricRows: metricRows, tables: tables,
@@ -1459,29 +1459,29 @@ struct OpenRouterSegmentInfoDecider: SegmentInfoDeciding {
         }
         guard let data = await JevDecisionTransport.decide(
             client: client, requestJSON: body,
-            retries: RevenueRecognitionColumnNormalizer.jevPolicy.transportRetries,
+            retries: RevenueTableColumnNormalizer.jevPolicy.transportRetries,
             onFailure: "SegmentInfoLLMNormalizer: Jev呼び出し失敗")
         else {
             return SegmentInfoLLMNormalizer.choiceByFillingMetricRows(
                 column: unavailable, metricRows: metricRows, fiscalYearEnd: fiscalYearEnd)
         }
         let answers = OpenRouterDecisionsCodec.answers(from: data)
-        func parsed(_ question: String, options: [String]) -> RevenueRecognitionColumnChoice {
+        func parsed(_ question: String, options: [String]) -> RevenueTableColumnChoice {
             let answer = answers[question]
             let choice = answer?.choice
             let probabilities = choice?.probabilities ?? [:]
             let selected = choice?.selected
             let fromProbabilities = selected.flatMap { probabilities[$0] }
-            return RevenueRecognitionColumnChoice(
+            return RevenueTableColumnChoice(
                 selected: selected,
                 confidence: choice?.confidence ?? fromProbabilities,
-                pNone: probabilities[RevenueRecognitionColumnNormalizer.noneOfThese],
+                pNone: probabilities[RevenueTableColumnNormalizer.noneOfThese],
                 probabilities: probabilities,
                 model: model,
                 options: options)
         }
-        let column = parsed(RevenueRecognitionColumnNormalizer.question, options: columnOptions)
-        let rowOptions = metricRows.map(\.key) + [RevenueRecognitionColumnNormalizer.noneOfThese]
+        let column = parsed(RevenueTableColumnNormalizer.question, options: columnOptions)
+        let rowOptions = metricRows.map(\.key) + [RevenueTableColumnNormalizer.noneOfThese]
         let sales = metricRows.isEmpty
             ? nil : parsed(SegmentInfoLLMNormalizer.salesRowQuestion, options: rowOptions)
         let profit = metricRows.isEmpty
@@ -1491,9 +1491,9 @@ struct OpenRouterSegmentInfoDecider: SegmentInfoDeciding {
 
     static func requestJSON(
         model: String,
-        columns: [RevenueRecognitionCandidates.AmountColumn],
+        columns: [RevenueTableCandidates.AmountColumn],
         metricRows: [SegmentInfoMetricRow],
-        tables: [RevenueRecognitionCandidates.ParsedTable],
+        tables: [RevenueTableCandidates.ParsedTable],
         fiscalYearEnd: String?,
         docID: String
     ) -> Data? {
@@ -1508,7 +1508,7 @@ struct OpenRouterSegmentInfoDecider: SegmentInfoDeciding {
                 column \(column.column) (column header: \(header))
                 """
         }
-        columnCriteria[RevenueRecognitionColumnNormalizer.noneOfThese] =
+        columnCriteria[RevenueTableColumnNormalizer.noneOfThese] =
             "No column holds current-fiscal-year whole-company amounts. Do not use this when the only reportable-segment column is the whole company."
         var tableState: [[String: Any]] = []
         for table in tables {
@@ -1529,7 +1529,7 @@ struct OpenRouterSegmentInfoDecider: SegmentInfoDeciding {
             choose the current-year column. Prior-year columns are wrong.
             """
         var questions: [String: Any] = [
-            RevenueRecognitionColumnNormalizer.question: OpenRouterDecisionsCodec.choiceQuestion(
+            RevenueTableColumnNormalizer.question: OpenRouterDecisionsCodec.choiceQuestion(
                 instructions: columnInstructions, criteria: columnCriteria),
         ]
         if !metricRows.isEmpty {
@@ -1539,9 +1539,9 @@ struct OpenRouterSegmentInfoDecider: SegmentInfoDeciding {
                 salesCriteria[row.key] = "table t\(row.tableIndex) row \(row.row) label: \(row.label)"
                 profitCriteria[row.key] = "table t\(row.tableIndex) row \(row.row) label: \(row.label)"
             }
-            salesCriteria[RevenueRecognitionColumnNormalizer.noneOfThese] =
+            salesCriteria[RevenueTableColumnNormalizer.noneOfThese] =
                 "No row is external-customer sales / revenue."
-            profitCriteria[RevenueRecognitionColumnNormalizer.noneOfThese] =
+            profitCriteria[RevenueTableColumnNormalizer.noneOfThese] =
                 "Operating / segment profit is not disclosed in this table."
             questions[SegmentInfoLLMNormalizer.salesRowQuestion] =
                 OpenRouterDecisionsCodec.choiceQuestion(

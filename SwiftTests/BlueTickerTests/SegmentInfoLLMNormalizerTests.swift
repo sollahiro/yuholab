@@ -10,8 +10,8 @@ import Foundation
     private static func decider(
         selected: String? = nil, confidence: Double = 0.9,
         pNone: Double? = nil
-    ) -> FakeRevenueRecognitionColumnDecider {
-        FakeRevenueRecognitionColumnDecider(
+    ) -> FakeRevenueTableColumnDecider {
+        FakeRevenueTableColumnDecider(
             selected: selected, confidence: confidence, pNone: pNone)
     }
 
@@ -37,14 +37,14 @@ import Foundation
         var salesRow: String
 
         func choose(
-            columns: [RevenueRecognitionCandidates.AmountColumn],
+            columns: [RevenueTableCandidates.AmountColumn],
             metricRows: [SegmentInfoMetricRow],
-            tables: [RevenueRecognitionCandidates.ParsedTable],
+            tables: [RevenueTableCandidates.ParsedTable],
             fiscalYearEnd: String?,
             docID: String
         ) async -> SegmentInfoChoice {
-            func choice(_ key: String) -> RevenueRecognitionColumnChoice {
-                RevenueRecognitionColumnChoice(
+            func choice(_ key: String) -> RevenueTableColumnChoice {
+                RevenueTableColumnChoice(
                     selected: key, confidence: 0.9, model: "fake", options: [key])
             }
             return SegmentInfoChoice(
@@ -434,10 +434,10 @@ import Foundation
             heading: "セグメント情報", markdown: markdown, period: "当期", unitCaption: "百万円")
         let (snapshot, audit) = await Self.normalize(
             tables: [table], sales: 100 * Financial.millionYen,
-            selected: RevenueRecognitionColumnNormalizer.noneOfThese,
+            selected: RevenueTableColumnNormalizer.noneOfThese,
             confidence: 0.9, pNone: 0.9)
         #expect(snapshot == nil)
-        #expect(audit?.columnJev?.calls.first?.selected == RevenueRecognitionColumnNormalizer.noneOfThese)
+        #expect(audit?.columnJev?.calls.first?.selected == RevenueTableColumnNormalizer.noneOfThese)
     }
 
     @Test func noneOfTheseBelowPNoneFallsBackAndFlagsReview() async throws {
@@ -451,7 +451,7 @@ import Foundation
             heading: "セグメント情報", markdown: markdown, period: "当期", unitCaption: "百万円")
         let (snapshotOrNil, _) = await Self.normalize(
             tables: [table], sales: 150 * Financial.millionYen,
-            selected: RevenueRecognitionColumnNormalizer.noneOfThese,
+            selected: RevenueTableColumnNormalizer.noneOfThese,
             confidence: 0.6, pNone: 0.4)
         let snapshot = try #require(snapshotOrNil)
         #expect(snapshot.needsReview)
@@ -607,7 +607,7 @@ import Foundation
 
     /// 製品表があるのに地域列を採った場合は公開しない（武田 / 3422 型のガード）。
     @Test func geographyLabelsNeedReviewWhenProductTableExists() {
-        let parsed = RevenueRecognitionCandidates.parse(
+        let parsed = RevenueTableCandidates.parse(
             tables: [
                 BreakdownTable(
                     heading: "セグメント情報",
@@ -646,7 +646,7 @@ import Foundation
 
     /// 前期と当期の日本/アジア報告セグメント表だけなら、地域を採っても製品表警告は出さない。
     @Test func priorYearJapanAsiaMatrixIsNotAProductTable() {
-        let parsed = RevenueRecognitionCandidates.parse(
+        let parsed = RevenueTableCandidates.parse(
             tables: [
                 BreakdownTable(
                     heading: "セグメント情報",
@@ -801,7 +801,7 @@ import Foundation
 
     /// 地域グループ見出しは葉の製品名だけ残す（9274 型）。
     @Test func geographyGroupPrefixDroppedFromJoinedHeaders() async throws {
-        let joined: String = RevenueRecognitionCandidates.joinHeaderParts(
+        let joined: String = RevenueTableCandidates.joinHeaderParts(
             ["北東アジア・欧州／米州・アジアパシフィック", "板紙"])
         #expect(joined == "板紙")
         let markdown = """

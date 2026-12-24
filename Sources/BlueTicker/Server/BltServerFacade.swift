@@ -38,9 +38,9 @@ public struct BltServerContext: Sendable {
     /// セグメント注記の Jev。`OPENROUTER_DECISION_API_KEY` 未設定なら nil（今日の分類のまま）。
     let segmentNoteDecider: (any SegmentNoteDeciding)?
     /// 収益分解の当期列選択。同じキーが無いときは nil（Chat Completions には落とさない）。
-    let revenueRecognitionColumnDecider: (any RevenueRecognitionColumnDeciding)?
+    let revenueTableColumnDecider: (any RevenueTableColumnDeciding)?
     /// geography html_table の当期列選択。同じキーが無いときは nil。
-    let geographyColumnDecider: (any RevenueRecognitionColumnDeciding)?
+    let geographyColumnDecider: (any RevenueTableColumnDeciding)?
     /// セグメント情報 html_table の列・行選択。同じキーが無いときは列デサイダへ落とす。
     let segmentInfoDecider: (any SegmentInfoDeciding)?
     /// 有利子負債の行分類と近似重複判定。同じキーが無いときは nil（未分類行は needs_review）。
@@ -53,7 +53,7 @@ public struct BltServerContext: Sendable {
     /// 事業別内訳 profit の行選択。決定論で利益タグが決まらないときだけ。キーが無いときは nil（profit は null）。
     let segmentProfitDecider: (any SegmentProfitDeciding)?
     /// 収益分解表の金額なし行が見出しか説明かの判定。同じキーが無いときは nil（見出しのまま）。
-    let revenueRecognitionRowRoleDecider: (any RevenueRecognitionRowRoleDeciding)?
+    let revenueRecognitionRowRoleDecider: (any RevenueTableRowRoleDeciding)?
     /// 内訳の軸が同一 doc を軸ループで再パースしないためのメモ。
     let businessSegmentDimensionCache: BusinessSegmentDimensionCache
 
@@ -62,14 +62,14 @@ public struct BltServerContext: Sendable {
         overviewChatClient: ChatCompleting = UnavailableChatClient(),
         overviewModel: String = companyOverviewDefaultModel,
         segmentNoteDecider: (any SegmentNoteDeciding)? = nil,
-        revenueRecognitionColumnDecider: (any RevenueRecognitionColumnDeciding)? = nil,
-        geographyColumnDecider: (any RevenueRecognitionColumnDeciding)? = nil,
+        revenueTableColumnDecider: (any RevenueTableColumnDeciding)? = nil,
+        geographyColumnDecider: (any RevenueTableColumnDeciding)? = nil,
         segmentInfoDecider: (any SegmentInfoDeciding)? = nil,
         interestBearingDebtDecider: (any InterestBearingDebtDeciding)? = nil,
         sgaLineDecider: (any SgaLineDeciding)? = nil,
         segmentMemberRoleDecider: (any SegmentMemberRoleDeciding)? = nil,
         segmentProfitDecider: (any SegmentProfitDeciding)? = nil,
-        revenueRecognitionRowRoleDecider: (any RevenueRecognitionRowRoleDeciding)? = nil
+        revenueRecognitionRowRoleDecider: (any RevenueTableRowRoleDeciding)? = nil
     ) {
         self.cacheDir = cacheDir
         let store = EdinetCacheStore(cacheDir: edinetCacheDir(cacheDir))
@@ -81,7 +81,7 @@ public struct BltServerContext: Sendable {
         self.overviewChatClient = overviewChatClient
         self.overviewModel = overviewModel
         self.segmentNoteDecider = segmentNoteDecider
-        self.revenueRecognitionColumnDecider = revenueRecognitionColumnDecider
+        self.revenueTableColumnDecider = revenueTableColumnDecider
         self.geographyColumnDecider = geographyColumnDecider
         self.segmentInfoDecider = segmentInfoDecider
         self.interestBearingDebtDecider = interestBearingDebtDecider
@@ -184,11 +184,11 @@ public func makeBltServerContext() async -> BltServerContext? {
     let segmentNoteDecider: (any SegmentNoteDeciding)? = decisionsClient.map {
         OpenRouterSegmentNoteDecider(client: $0)
     }
-    let revenueRecognitionColumnDecider: (any RevenueRecognitionColumnDeciding)? =
+    let revenueTableColumnDecider: (any RevenueTableColumnDeciding)? =
         decisionsClient.map {
-            OpenRouterRevenueRecognitionColumnDecider(client: $0)
+            OpenRouterRevenueTableColumnDecider(client: $0)
         }
-    let geographyColumnDecider: (any RevenueRecognitionColumnDeciding)? =
+    let geographyColumnDecider: (any RevenueTableColumnDeciding)? =
         decisionsClient.map {
             OpenRouterGeographyColumnDecider(client: $0)
         }
@@ -207,14 +207,14 @@ public func makeBltServerContext() async -> BltServerContext? {
     let segmentProfitDecider: (any SegmentProfitDeciding)? = decisionsClient.map {
         OpenRouterSegmentProfitDecider(client: $0)
     }
-    let revenueRecognitionRowRoleDecider: (any RevenueRecognitionRowRoleDeciding)? = decisionsClient.map {
-        OpenRouterRevenueRecognitionRowRoleDecider(client: $0)
+    let revenueRecognitionRowRoleDecider: (any RevenueTableRowRoleDeciding)? = decisionsClient.map {
+        OpenRouterRevenueTableRowRoleDecider(client: $0)
     }
     return BltServerContext(
         apiKey: key, cacheDir: cacheDir, overviewChatClient: overviewChatClient,
         overviewModel: overviewEndpoint?.model ?? companyOverviewDefaultModel,
         segmentNoteDecider: segmentNoteDecider,
-        revenueRecognitionColumnDecider: revenueRecognitionColumnDecider,
+        revenueTableColumnDecider: revenueTableColumnDecider,
         geographyColumnDecider: geographyColumnDecider,
         segmentInfoDecider: segmentInfoDecider,
         interestBearingDebtDecider: interestBearingDebtDecider,
@@ -642,7 +642,7 @@ public extension BltServerContext {
             reportable: reportable, consolidatedSales: consolidatedSales,
             labelsByTag: labelsByTag, denominatorTag: nil,
             segmentInfoDecider: segmentInfoDecider,
-            columnDecider: revenueRecognitionColumnDecider,
+            columnDecider: revenueTableColumnDecider,
             segmentProfitDecider: segmentProfitDecider,
             fiscalYearEnd: BreakdownExtractor.currentFiscalYearEnd(fromXbrlDir: xbrlDir),
             docID: docID, xbrlDir: xbrlDir, pattern: pattern)

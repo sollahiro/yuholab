@@ -44,7 +44,7 @@ import Testing
 
         let (snapshot, source, audit) = await GeographyBreakdownResolver.resolve(
             geography: geography, consolidatedSales: 1_000_000,
-            columnDecider: FakeRevenueRecognitionColumnDecider()
+            columnDecider: FakeRevenueTableColumnDecider()
         )
 
         #expect(snapshot == nil)
@@ -60,7 +60,7 @@ import Testing
 
         let (snapshot, source, audit) = await GeographyBreakdownResolver.resolve(
             geography: geography, consolidatedSales: sales,
-            columnDecider: FakeRevenueRecognitionColumnDecider(),
+            columnDecider: FakeRevenueTableColumnDecider(),
             fiscalYearEnd: "2025-03-31",
             docID: "S100VXJA"
         )

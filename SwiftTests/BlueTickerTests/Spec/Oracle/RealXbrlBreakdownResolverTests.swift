@@ -79,7 +79,7 @@ import Foundation
         #expect(joined.contains("日本事業"))
 
         let sales = 969_992_000_000.0
-        let decider = FakeRevenueRecognitionColumnDecider(containing: "日本事業")
+        let decider = FakeRevenueTableColumnDecider(containing: "日本事業")
 
         let (snapshot, source, _) = await SegmentBreakdownResolver.resolve(
             reportable: reportable, consolidatedSales: sales,
@@ -108,7 +108,7 @@ import Foundation
 
         let (snapshot, source, audit) = await GeographyBreakdownResolver.resolve(
             geography: geography, consolidatedSales: sales,
-            columnDecider: FakeRevenueRecognitionColumnDecider(containing: "1,281,768"),
+            columnDecider: FakeRevenueTableColumnDecider(containing: "1,281,768"),
             fiscalYearEnd: "2023-12-31",
             docID: "S100QG09"
         )

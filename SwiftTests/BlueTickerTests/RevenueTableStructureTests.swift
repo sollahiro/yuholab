@@ -9,7 +9,7 @@ import Foundation
 import Testing
 @testable import BlueTickerCore
 
-@Suite struct RevenueRecognitionTableStructureTests {
+@Suite struct RevenueTableStructureTests {
     /// デンソー S100Y9T1 0105100 前期表。2 列ラベル域。空 rowspan=6 の外側 +
     /// 内側カテゴリ、`自動車分野計` colspan=2 でグループを閉じる。
     static let densoHTML = """
@@ -53,19 +53,19 @@ import Testing
     }
 
     static func padded(_ html: String) throws -> [[String]] {
-        RevenueRecognitionTableStructure.padded(try grid(html))
+        RevenueTableStructure.padded(try grid(html))
     }
 
-    static func parsed(_ html: String) -> RevenueRecognitionCandidates.ParsedTable {
+    static func parsed(_ html: String) -> RevenueTableCandidates.ParsedTable {
         let tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係")
-        return RevenueRecognitionCandidates.parse(tables: tables)[0]
+        return RevenueTableCandidates.parse(tables: tables)[0]
     }
 
     static func amountKind(
-        _ rows: [RevenueRecognitionTableStructure.ClassifiedRow],
+        _ rows: [RevenueTableStructure.ClassifiedRow],
         category: String? = nil,
         group: String? = nil
-    ) -> RevenueRecognitionTableStructure.AmountKind? {
+    ) -> RevenueTableStructure.AmountKind? {
         rows.first { row in
             if let category { return row.category == category }
             if let group { return row.categoryGroup == group }
@@ -75,19 +75,19 @@ import Testing
 
     @Suite struct Stage1LabelArea {
         @Test func telIsOneColumn() throws {
-            let rows = try RevenueRecognitionTableStructureTests.padded(
-                RevenueRecognitionTableStructureTests.telHTML)
-            let area = RevenueRecognitionTableStructure.stage1LabelArea(rows)
+            let rows = try RevenueTableStructureTests.padded(
+                RevenueTableStructureTests.telHTML)
+            let area = RevenueTableStructure.stage1LabelArea(rows)
             let columns: Int = area.columnCount
             #expect(columns == 1)
         }
 
         @Test func densoResolvesRowspanColspanToTwoColumns() throws {
-            let rows = try RevenueRecognitionTableStructureTests.padded(
-                RevenueRecognitionTableStructureTests.densoHTML)
+            let rows = try RevenueTableStructureTests.padded(
+                RevenueTableStructureTests.densoHTML)
             let thermal = try #require(rows.first { $0.contains("サーマルシステム") })
             let thermalCount: Int = thermal.count
-            let outer: String = RevenueRecognitionCandidates.compactCell(thermal[0])
+            let outer: String = RevenueTableCandidates.compactCell(thermal[0])
             let inner: String = thermal[1]
             #expect(thermalCount >= 3)
             #expect(outer.isEmpty)
@@ -97,7 +97,7 @@ import Testing
             let closerInner: String = closer[1]
             #expect(closerOuter == "自動車分野計")
             #expect(closerInner == "自動車分野計")
-            let columns: Int = RevenueRecognitionTableStructure.stage1LabelArea(rows).columnCount
+            let columns: Int = RevenueTableStructure.stage1LabelArea(rows).columnCount
             #expect(columns == 2)
         }
 
@@ -110,46 +110,46 @@ import Testing
                   <tr><td colspan="3">合計</td><td>30</td></tr>
                 </table>
                 """
-            let rows = try RevenueRecognitionTableStructureTests.padded(html)
-            let columns: Int = RevenueRecognitionTableStructure.stage1LabelArea(rows).columnCount
+            let rows = try RevenueTableStructureTests.padded(html)
+            let columns: Int = RevenueTableStructure.stage1LabelArea(rows).columnCount
             #expect(columns == 2)
         }
     }
 
     @Suite struct Stage2CategoryGroupOrCategory {
         @Test func amountLessHeaderIsCategoryGroup() throws {
-            let rows = try RevenueRecognitionTableStructureTests.padded(
-                RevenueRecognitionTableStructureTests.telHTML)
-            let area = RevenueRecognitionTableStructure.stage1LabelArea(rows)
-            let labeled = RevenueRecognitionTableStructure.stage2ClassifyLabels(rows, area: area)
+            let rows = try RevenueTableStructureTests.padded(
+                RevenueTableStructureTests.telHTML)
+            let area = RevenueTableStructure.stage1LabelArea(rows)
+            let labeled = RevenueTableStructure.stage2ClassifyLabels(rows, area: area)
             let geo = try #require(labeled.first {
                 $0.categoryGroup == "地理的区分" && $0.category == nil
             })
-            let geoKind: RevenueRecognitionTableStructure.LabelKind? = geo.labelKind
+            let geoKind: RevenueTableStructure.LabelKind? = geo.labelKind
             let geoHasAmount: Bool = geo.hasAmount
             #expect(geoKind == .categoryGroup)
             #expect(geoHasAmount == false)
             let product = try #require(labeled.first {
                 $0.categoryGroup == "製品及びサービス" && $0.category == nil
             })
-            let productKind: RevenueRecognitionTableStructure.LabelKind? = product.labelKind
+            let productKind: RevenueTableStructure.LabelKind? = product.labelKind
             let productHasAmount: Bool = product.hasAmount
             #expect(productKind == .categoryGroup)
             #expect(productHasAmount == false)
         }
 
         @Test func oneColumnAmountRowInheritsLastHeaderAsGroup() throws {
-            let rows = try RevenueRecognitionTableStructureTests.padded(
-                RevenueRecognitionTableStructureTests.telHTML)
-            let area = RevenueRecognitionTableStructure.stage1LabelArea(rows)
-            let labeled = RevenueRecognitionTableStructure.stage2ClassifyLabels(rows, area: area)
+            let rows = try RevenueTableStructureTests.padded(
+                RevenueTableStructureTests.telHTML)
+            let area = RevenueTableStructure.stage1LabelArea(rows)
+            let labeled = RevenueTableStructure.stage2ClassifyLabels(rows, area: area)
             let japan = try #require(labeled.first { $0.category == "日本" })
-            let japanKind: RevenueRecognitionTableStructure.LabelKind? = japan.labelKind
+            let japanKind: RevenueTableStructure.LabelKind? = japan.labelKind
             let japanGroup: String? = japan.categoryGroup
             #expect(japanKind == .category)
             #expect(japanGroup == "地理的区分")
             let equipment = try #require(labeled.first { $0.category == "新規装置" })
-            let equipmentKind: RevenueRecognitionTableStructure.LabelKind? = equipment.labelKind
+            let equipmentKind: RevenueTableStructure.LabelKind? = equipment.labelKind
             let equipmentGroup: String? = equipment.categoryGroup
             let equipmentHasAmount: Bool = equipment.hasAmount
             #expect(equipmentKind == .category)
@@ -158,19 +158,19 @@ import Testing
         }
 
         @Test func densoBlankOuterRowspanIsCategoryNotInheritedGroup() throws {
-            let rows = try RevenueRecognitionTableStructureTests.padded(
-                RevenueRecognitionTableStructureTests.densoHTML)
-            let area = RevenueRecognitionTableStructure.stage1LabelArea(rows)
+            let rows = try RevenueTableStructureTests.padded(
+                RevenueTableStructureTests.densoHTML)
+            let area = RevenueTableStructure.stage1LabelArea(rows)
             let columns: Int = area.columnCount
             #expect(columns == 2)
-            let labeled = RevenueRecognitionTableStructure.stage2ClassifyLabels(rows, area: area)
+            let labeled = RevenueTableStructure.stage2ClassifyLabels(rows, area: area)
             let names: [String] = [
                 "サーマルシステム", "パワトレインシステム", "モビリティエレクトロニクス",
                 "エレクトリフィケーションシステム", "先進デバイス", "その他",
             ]
             for name in names {
                 let row = try #require(labeled.first { $0.category == name })
-                let kind: RevenueRecognitionTableStructure.LabelKind? = row.labelKind
+                let kind: RevenueTableStructure.LabelKind? = row.labelKind
                 let group: String? = row.categoryGroup
                 let hasAmount: Bool = row.hasAmount
                 #expect(kind == .category)
@@ -180,24 +180,24 @@ import Testing
         }
 
         @Test func densoColspanCloserAndGroupOnlyAreCategoryGroups() throws {
-            let rows = try RevenueRecognitionTableStructureTests.padded(
-                RevenueRecognitionTableStructureTests.densoHTML)
-            let area = RevenueRecognitionTableStructure.stage1LabelArea(rows)
-            let labeled = RevenueRecognitionTableStructure.stage2ClassifyLabels(rows, area: area)
+            let rows = try RevenueTableStructureTests.padded(
+                RevenueTableStructureTests.densoHTML)
+            let area = RevenueTableStructure.stage1LabelArea(rows)
+            let labeled = RevenueTableStructure.stage2ClassifyLabels(rows, area: area)
             let closer = try #require(labeled.first { $0.categoryGroup == "自動車分野計" })
-            let closerKind: RevenueRecognitionTableStructure.LabelKind? = closer.labelKind
+            let closerKind: RevenueTableStructure.LabelKind? = closer.labelKind
             let closerCategory: String? = closer.category
             let closerHasAmount: Bool = closer.hasAmount
             #expect(closerKind == .categoryGroup)
             #expect(closerCategory == nil)
             #expect(closerHasAmount)
             let other = try #require(labeled.first { $0.categoryGroup == "非車載事業分野" })
-            let otherKind: RevenueRecognitionTableStructure.LabelKind? = other.labelKind
+            let otherKind: RevenueTableStructure.LabelKind? = other.labelKind
             let otherCategory: String? = other.category
             #expect(otherKind == .categoryGroup)
             #expect(otherCategory == nil)
             let total = try #require(labeled.first { $0.categoryGroup == "合計" })
-            let totalKind: RevenueRecognitionTableStructure.LabelKind? = total.labelKind
+            let totalKind: RevenueTableStructure.LabelKind? = total.labelKind
             #expect(totalKind == .categoryGroup)
         }
 
@@ -210,13 +210,13 @@ import Testing
                   <tr><td colspan="2">合計</td><td>2,443,533</td></tr>
                 </table>
                 """
-            let rows = try RevenueRecognitionTableStructureTests.padded(html)
-            let columns: Int = RevenueRecognitionTableStructure.stage1LabelArea(rows).columnCount
+            let rows = try RevenueTableStructureTests.padded(html)
+            let columns: Int = RevenueTableStructure.stage1LabelArea(rows).columnCount
             #expect(columns == 2)
-            let labeled = RevenueRecognitionTableStructure.stage2ClassifyLabels(
-                rows, area: RevenueRecognitionTableStructure.stage1LabelArea(rows))
+            let labeled = RevenueTableStructure.stage2ClassifyLabels(
+                rows, area: RevenueTableStructure.stage1LabelArea(rows))
             let equipment = try #require(labeled.first { $0.category == "新規装置" })
-            let kind: RevenueRecognitionTableStructure.LabelKind? = equipment.labelKind
+            let kind: RevenueTableStructure.LabelKind? = equipment.labelKind
             let group: String? = equipment.categoryGroup
             #expect(kind == .category)
             #expect(group == "製品及びサービス")
@@ -225,16 +225,16 @@ import Testing
 
     @Suite struct Stage3SubtotalOrSegment {
         @Test func subtotalVocabulary() {
-            let groupCloser: Bool = RevenueRecognitionTableStructure.isSubtotalLabel("自動車分野計")
-            let externalSales: Bool = RevenueRecognitionTableStructure.isSubtotalLabel("外部顧客への売上高")
-            let externalRevenue: Bool = RevenueRecognitionTableStructure.isSubtotalLabel("外部顧客への収益")
-            let total: Bool = RevenueRecognitionTableStructure.isSubtotalLabel("合計")
-            let subtotal: Bool = RevenueRecognitionTableStructure.isSubtotalLabel("小計")
-            let kei: Bool = RevenueRecognitionTableStructure.isSubtotalLabel("計")
-            let thermal: Bool = RevenueRecognitionTableStructure.isSubtotalLabel("サーマルシステム")
-            let other: Bool = RevenueRecognitionTableStructure.isSubtotalLabel("非車載事業分野")
-            let equipment: Bool = RevenueRecognitionTableStructure.isSubtotalLabel("新規装置")
-            let otherRevenue: Bool = RevenueRecognitionTableStructure.isSubtotalLabel("その他収益")
+            let groupCloser: Bool = RevenueTableStructure.isSubtotalLabel("自動車分野計")
+            let externalSales: Bool = RevenueTableStructure.isSubtotalLabel("外部顧客への売上高")
+            let externalRevenue: Bool = RevenueTableStructure.isSubtotalLabel("外部顧客への収益")
+            let total: Bool = RevenueTableStructure.isSubtotalLabel("合計")
+            let subtotal: Bool = RevenueTableStructure.isSubtotalLabel("小計")
+            let kei: Bool = RevenueTableStructure.isSubtotalLabel("計")
+            let thermal: Bool = RevenueTableStructure.isSubtotalLabel("サーマルシステム")
+            let other: Bool = RevenueTableStructure.isSubtotalLabel("非車載事業分野")
+            let equipment: Bool = RevenueTableStructure.isSubtotalLabel("新規装置")
+            let otherRevenue: Bool = RevenueTableStructure.isSubtotalLabel("その他収益")
             #expect(groupCloser)
             #expect(externalSales)
             #expect(externalRevenue)
@@ -248,19 +248,19 @@ import Testing
         }
 
         @Test func densoGroupCloserIsSubtotalCategoriesAreSegments() throws {
-            let rows = try RevenueRecognitionTableStructureTests.padded(
-                RevenueRecognitionTableStructureTests.densoHTML)
-            let area = RevenueRecognitionTableStructure.stage1LabelArea(rows)
-            let labeled = RevenueRecognitionTableStructure.stage2ClassifyLabels(rows, area: area)
-            let classified = RevenueRecognitionTableStructure.stage3ClassifyAmounts(
+            let rows = try RevenueTableStructureTests.padded(
+                RevenueTableStructureTests.densoHTML)
+            let area = RevenueTableStructure.stage1LabelArea(rows)
+            let labeled = RevenueTableStructure.stage2ClassifyLabels(rows, area: area)
+            let classified = RevenueTableStructure.stage3ClassifyAmounts(
                 rows, labeled: labeled)
-            let thermal = RevenueRecognitionTableStructureTests.amountKind(
+            let thermal = RevenueTableStructureTests.amountKind(
                 classified, category: "サーマルシステム")
-            let closer = RevenueRecognitionTableStructureTests.amountKind(
+            let closer = RevenueTableStructureTests.amountKind(
                 classified, group: "自動車分野計")
-            let other = RevenueRecognitionTableStructureTests.amountKind(
+            let other = RevenueTableStructureTests.amountKind(
                 classified, group: "非車載事業分野")
-            let total = RevenueRecognitionTableStructureTests.amountKind(
+            let total = RevenueTableStructureTests.amountKind(
                 classified, group: "合計")
             #expect(thermal == .segment)
             #expect(closer == .subtotal)
@@ -269,19 +269,19 @@ import Testing
         }
 
         @Test func telExternalCustomerRowsAreSubtotals() throws {
-            let rows = try RevenueRecognitionTableStructureTests.padded(
-                RevenueRecognitionTableStructureTests.telHTML)
-            let area = RevenueRecognitionTableStructure.stage1LabelArea(rows)
-            let labeled = RevenueRecognitionTableStructure.stage2ClassifyLabels(rows, area: area)
-            let classified = RevenueRecognitionTableStructure.stage3ClassifyAmounts(
+            let rows = try RevenueTableStructureTests.padded(
+                RevenueTableStructureTests.telHTML)
+            let area = RevenueTableStructure.stage1LabelArea(rows)
+            let labeled = RevenueTableStructure.stage2ClassifyLabels(rows, area: area)
+            let classified = RevenueTableStructure.stage3ClassifyAmounts(
                 rows, labeled: labeled)
             let closers = classified.filter {
                 ($0.category ?? $0.categoryGroup) == "外部顧客への売上高"
             }
             let closerCount: Int = closers.count
             let allSubtotals: Bool = closers.allSatisfy { $0.amountKind == .subtotal }
-            let japan = RevenueRecognitionTableStructureTests.amountKind(classified, category: "日本")
-            let equipment = RevenueRecognitionTableStructureTests.amountKind(
+            let japan = RevenueTableStructureTests.amountKind(classified, category: "日本")
+            let equipment = RevenueTableStructureTests.amountKind(
                 classified, category: "新規装置")
             #expect(closerCount == 2)
             #expect(allSubtotals)
@@ -292,16 +292,16 @@ import Testing
 
     @Suite struct Stage4ParallelDimensions {
         @Test func telTwoBlocksEqualTableTotalAreParallelTakeBusiness() throws {
-            let rows = try RevenueRecognitionTableStructureTests.padded(
-                RevenueRecognitionTableStructureTests.telHTML)
-            let structure = RevenueRecognitionTableStructure.inspect(grid: rows)
+            let rows = try RevenueTableStructureTests.padded(
+                RevenueTableStructureTests.telHTML)
+            let structure = RevenueTableStructure.inspect(grid: rows)
             let labelColumns: Int = structure.labelColumnCount
             let blockCount: Int = structure.blocks.count
             let geoHeading: String? = structure.blocks[0].heading
-            let geoKind: RevenueRecognitionTableStructure.DimensionKind = structure.blocks[0].kind
+            let geoKind: RevenueTableStructure.DimensionKind = structure.blocks[0].kind
             let geoItems: Int = structure.blocks[0].itemRows.count
             let productHeading: String? = structure.blocks[1].heading
-            let productKind: RevenueRecognitionTableStructure.DimensionKind =
+            let productKind: RevenueTableStructure.DimensionKind =
                 structure.blocks[1].kind
             let productItems: Int = structure.blocks[1].itemRows.count
             #expect(labelColumns == 1)
@@ -313,30 +313,30 @@ import Testing
             #expect(productKind == .productOrBusiness)
             #expect(productItems == 2)
             let tableTotal: Double = 2_443_533
-            let parallel = RevenueRecognitionTableStructure.stage4ParallelDimensions(
+            let parallel = RevenueTableStructure.stage4ParallelDimensions(
                 in: structure, grid: rows, column: 2, tableTotal: tableTotal)
             let parallelCount: Int = parallel.count
             #expect(parallelCount == 2)
             let business = try #require(
-                RevenueRecognitionTableStructure.businessBlock(
+                RevenueTableStructure.businessBlock(
                     in: parallel, rows: structure.rows))
             let businessHeading: String? = business.heading
             #expect(businessHeading == "製品及びサービス")
-            let table = RevenueRecognitionTableStructureTests.parsed(
-                RevenueRecognitionTableStructureTests.telHTML)
-            let unresolved: Bool = RevenueRecognitionCandidates.parallelDimensionsUnresolved(
+            let table = RevenueTableStructureTests.parsed(
+                RevenueTableStructureTests.telHTML)
+            let unresolved: Bool = RevenueTableCandidates.parallelDimensionsUnresolved(
                 table: table, column: 2)
             #expect(unresolved == false)
         }
 
         @Test func densoGroupSubtotalIsNotTableTotalSoNotParallel() throws {
-            let rows = try RevenueRecognitionTableStructureTests.padded(
-                RevenueRecognitionTableStructureTests.densoHTML)
-            let structure = RevenueRecognitionTableStructure.inspect(grid: rows)
+            let rows = try RevenueTableStructureTests.padded(
+                RevenueTableStructureTests.densoHTML)
+            let structure = RevenueTableStructure.inspect(grid: rows)
             let labelColumns: Int = structure.labelColumnCount
             #expect(labelColumns == 2)
             let tableTotal: Double = 7_161_777
-            let parallel = RevenueRecognitionTableStructure.stage4ParallelDimensions(
+            let parallel = RevenueTableStructure.stage4ParallelDimensions(
                 in: structure, grid: rows, column: 2, tableTotal: tableTotal)
             let empty: Bool = parallel.isEmpty
             #expect(empty)
@@ -353,8 +353,8 @@ import Testing
                   <tr><td>顧客との契約から生じる収益</td><td>150</td></tr>
                 </table>
                 """
-            let rows = try RevenueRecognitionTableStructureTests.padded(html)
-            let structure = RevenueRecognitionTableStructure.inspect(grid: rows)
+            let rows = try RevenueTableStructureTests.padded(html)
+            let structure = RevenueTableStructure.inspect(grid: rows)
             let labelColumns: Int = structure.labelColumnCount
             let blockCount: Int = structure.blocks.count
             let heading: String? = structure.blocks[0].heading
@@ -364,7 +364,7 @@ import Testing
             #expect(heading == "家電製品")
             #expect(items == 2)
             let tableTotal: Double = 150
-            let parallel = RevenueRecognitionTableStructure.stage4ParallelDimensions(
+            let parallel = RevenueTableStructure.stage4ParallelDimensions(
                 in: structure, grid: rows, column: 1, tableTotal: tableTotal)
             let empty: Bool = parallel.isEmpty
             #expect(empty)
@@ -384,28 +384,28 @@ import Testing
                   <tr><td>外部顧客への売上高</td><td>100</td></tr>
                 </table>
                 """
-            let table = RevenueRecognitionTableStructureTests.parsed(html)
-            let unresolved: Bool = RevenueRecognitionCandidates.parallelDimensionsUnresolved(
+            let table = RevenueTableStructureTests.parsed(html)
+            let unresolved: Bool = RevenueTableCandidates.parallelDimensionsUnresolved(
                 table: table, column: 1)
             #expect(unresolved)
-            let (rows, needsReview) = RevenueRecognitionCandidates.buildRows(table: table, column: 1)
+            let (rows, needsReview) = RevenueTableCandidates.buildRows(table: table, column: 1)
             let empty: Bool = rows.isEmpty
             #expect(needsReview)
             #expect(empty)
         }
 
         @Test func geographyAndProductHeadingClassification() {
-            let geo: Bool = RevenueRecognitionTableStructure.isGeographyHeading("地理的区分")
-            let location: Bool = RevenueRecognitionTableStructure.isGeographyHeading("所在地別")
-            let region: Bool = RevenueRecognitionTableStructure.isGeographyHeading("地域別")
-            let product: Bool = RevenueRecognitionTableStructure.isProductOrBusinessHeading(
+            let geo: Bool = RevenueTableStructure.isGeographyHeading("地理的区分")
+            let location: Bool = RevenueTableStructure.isGeographyHeading("所在地別")
+            let region: Bool = RevenueTableStructure.isGeographyHeading("地域別")
+            let product: Bool = RevenueTableStructure.isProductOrBusinessHeading(
                 "製品及びサービス")
-            let business: Bool = RevenueRecognitionTableStructure.isProductOrBusinessHeading("事業")
-            let kind: Bool = RevenueRecognitionTableStructure.isProductOrBusinessHeading("品種別")
-            let itemKind: Bool = RevenueRecognitionTableStructure.isProductOrBusinessHeading("品目別")
-            let productNotGeo: Bool = RevenueRecognitionTableStructure.isGeographyHeading(
+            let business: Bool = RevenueTableStructure.isProductOrBusinessHeading("事業")
+            let kind: Bool = RevenueTableStructure.isProductOrBusinessHeading("品種別")
+            let itemKind: Bool = RevenueTableStructure.isProductOrBusinessHeading("品目別")
+            let productNotGeo: Bool = RevenueTableStructure.isGeographyHeading(
                 "製品及びサービス")
-            let geoNotProduct: Bool = RevenueRecognitionTableStructure.isProductOrBusinessHeading(
+            let geoNotProduct: Bool = RevenueTableStructure.isProductOrBusinessHeading(
                 "地理的区分")
             #expect(geo)
             #expect(location)
@@ -431,14 +431,14 @@ import Testing
                   <tr><td>外部顧客への売上高</td><td>1,365,823</td></tr>
                 </table>
                 """
-            let rows = try RevenueRecognitionTableStructureTests.padded(html)
-            let structure = RevenueRecognitionTableStructure.inspect(grid: rows)
+            let rows = try RevenueTableStructureTests.padded(html)
+            let structure = RevenueTableStructure.inspect(grid: rows)
             let tableTotal: Double = 1_365_823
-            let parallel = RevenueRecognitionTableStructure.stage4ParallelDimensions(
+            let parallel = RevenueTableStructure.stage4ParallelDimensions(
                 in: structure, grid: rows, column: 1, tableTotal: tableTotal)
             let empty: Bool = parallel.isEmpty
-            let otherIsTotal: Bool = RevenueRecognitionCandidates.isTotalLabel("その他収益")
-            let otherProductIsTotal: Bool = RevenueRecognitionCandidates.isTotalLabel("その他")
+            let otherIsTotal: Bool = RevenueTableCandidates.isTotalLabel("その他収益")
+            let otherProductIsTotal: Bool = RevenueTableCandidates.isTotalLabel("その他")
             let blockCount: Int = structure.blocks.count
             #expect(empty)
             #expect(otherIsTotal)
@@ -458,9 +458,9 @@ import Testing
                   <tr><td>外部顧客への売上高</td><td>100</td></tr>
                 </table>
                 """
-            let rows = try RevenueRecognitionTableStructureTests.padded(html)
-            let structure = RevenueRecognitionTableStructure.inspect(grid: rows)
-            let parallel = RevenueRecognitionTableStructure.stage4ParallelDimensions(
+            let rows = try RevenueTableStructureTests.padded(html)
+            let structure = RevenueTableStructure.inspect(grid: rows)
+            let parallel = RevenueTableStructure.stage4ParallelDimensions(
                 in: structure, grid: rows, column: 1, tableTotal: 100)
             let empty: Bool = parallel.isEmpty
             #expect(empty)
@@ -481,34 +481,34 @@ import Testing
                   <tr><td colspan="2">外部顧客への売上高</td><td>163,434</td></tr>
                 </table>
                 """
-            let rows = try RevenueRecognitionTableStructureTests.padded(html)
-            let structure = RevenueRecognitionTableStructure.inspect(grid: rows)
-            let parallel = RevenueRecognitionTableStructure.stage4ParallelDimensions(
+            let rows = try RevenueTableStructureTests.padded(html)
+            let structure = RevenueTableStructure.inspect(grid: rows)
+            let parallel = RevenueTableStructure.stage4ParallelDimensions(
                 in: structure, grid: rows, column: 2, tableTotal: 163_434)
             let parallelCount: Int = parallel.count
             #expect(parallelCount >= 2)
             let chosen = try #require(
-                RevenueRecognitionTableStructure.businessBlock(
+                RevenueTableStructure.businessBlock(
                     in: parallel, rows: structure.rows))
-            let labels = RevenueRecognitionTableStructure.itemLabels(
+            let labels = RevenueTableStructure.itemLabels(
                 of: chosen, rows: structure.rows)
             let hasMechatro: Bool = labels.contains("メカトロ製品")
             let hasTiming: Bool = labels.contains(where: {
-                RevenueRecognitionTableStructure.isTimingAxisLabel($0)
+                RevenueTableStructure.isTimingAxisLabel($0)
             })
-            let unresolved: Bool = RevenueRecognitionCandidates.parallelDimensionsUnresolved(
-                table: RevenueRecognitionTableStructureTests.parsed(html), column: 2)
+            let unresolved: Bool = RevenueTableCandidates.parallelDimensionsUnresolved(
+                table: RevenueTableStructureTests.parsed(html), column: 2)
             #expect(hasMechatro)
             #expect(hasTiming == false)
             #expect(unresolved == false)
         }
 
         @Test func productOmissionProseIsNotAProductAxisLabel() {
-            let omitted: Bool = RevenueRecognitionTableStructure.isDisclosureOmissionProse(
+            let omitted: Bool = RevenueTableStructure.isDisclosureOmissionProse(
                 "単一の製品・サービスの区分の外部顧客への売上高が連結損益計算書の売上高の90％を超えるため、記載を省略しております。")
-            let axis: Bool = RevenueRecognitionTableStructure.isProductAxisLabel(
+            let axis: Bool = RevenueTableStructure.isProductAxisLabel(
                 "単一の製品・サービスの区分の外部顧客への売上高が連結損益計算書の売上高の90％を超えるため、記載を省略しております。")
-            let heading: Bool = RevenueRecognitionTableStructure.isProductOrBusinessHeading(
+            let heading: Bool = RevenueTableStructure.isProductOrBusinessHeading(
                 "製品及びサービスごとの情報")
             #expect(omitted)
             #expect(axis == false)
@@ -523,11 +523,11 @@ import Testing
                   <tr><td>外部顧客に対する売上高</td><td>4,334</td><td>1,141</td><td>5,475</td><td>-</td><td>5,475</td></tr>
                 </table>
                 """
-            let parsed = RevenueRecognitionTableStructureTests.parsed(html)
-            let axis: RevenueRecognitionTableStructure.TableAxis =
-                RevenueRecognitionTableStructure.tableAxis(of: parsed)
-            let constraint: RevenueRecognitionTableStructure.AxisConstraint =
-                RevenueRecognitionTableStructure.axisConstraint(tables: [parsed])
+            let parsed = RevenueTableStructureTests.parsed(html)
+            let axis: RevenueTableStructure.TableAxis =
+                RevenueTableStructure.tableAxis(of: parsed)
+            let constraint: RevenueTableStructure.AxisConstraint =
+                RevenueTableStructure.axisConstraint(tables: [parsed])
             #expect(axis == .geography)
             #expect(constraint == .geographyOnly)
         }
@@ -580,22 +580,22 @@ import Testing
                   <tr><td>顧客との契約から生じる収益</td><td>11,052,594</td><td>4,079,418</td><td>5,276,645</td><td>2,692,715</td><td>23,101,373</td></tr>
                 </table>
                 """
-            let parsed = RevenueRecognitionTableStructureTests.parsed(html)
-            let axis: RevenueRecognitionTableStructure.TableAxis =
-                RevenueRecognitionTableStructure.tableAxis(of: parsed)
-            let expectedAxis: RevenueRecognitionTableStructure.TableAxis = .productOrBusiness
+            let parsed = RevenueTableStructureTests.parsed(html)
+            let axis: RevenueTableStructure.TableAxis =
+                RevenueTableStructure.tableAxis(of: parsed)
+            let expectedAxis: RevenueTableStructure.TableAxis = .productOrBusiness
             let geographyColumns: Bool =
-                RevenueRecognitionTableStructure.isGeographyOnlyColumnHeaders(parsed)
+                RevenueTableStructure.isGeographyOnlyColumnHeaders(parsed)
             #expect(axis == expectedAxis)
             #expect(geographyColumns == false)
         }
 
         @Test func timingLabelWinsOverServiceKeyword() {
-            let timing: Bool = RevenueRecognitionTableStructure.isTimingAxisLabel(
+            let timing: Bool = RevenueTableStructure.isTimingAxisLabel(
                 "一時点で移転される財又はサービス")
-            let product: Bool = RevenueRecognitionTableStructure.isProductAxisLabel(
+            let product: Bool = RevenueTableStructure.isProductAxisLabel(
                 "一時点で移転される財又はサービス")
-            let heading: Bool = RevenueRecognitionTableStructure.isProductOrBusinessHeading(
+            let heading: Bool = RevenueTableStructure.isProductOrBusinessHeading(
                 "一時点で移転される財又はサービス")
             #expect(timing)
             #expect(product == false)
@@ -603,10 +603,10 @@ import Testing
         }
 
         @Test func salesChannelHeaderIsCustomerAxis() {
-            let header: Bool = RevenueRecognitionTableStructure.isCustomerAxisLabel("主たる販売経路")
-            let channel: Bool = RevenueRecognitionTableStructure.isCustomerAxisLabel("販売チャネル")
-            let destination: Bool = RevenueRecognitionTableStructure.isCustomerAxisLabel("販売先")
-            let productSale: Bool = RevenueRecognitionTableStructure.isCustomerAxisLabel("ソフトウェア販売")
+            let header: Bool = RevenueTableStructure.isCustomerAxisLabel("主たる販売経路")
+            let channel: Bool = RevenueTableStructure.isCustomerAxisLabel("販売チャネル")
+            let destination: Bool = RevenueTableStructure.isCustomerAxisLabel("販売先")
+            let productSale: Bool = RevenueTableStructure.isCustomerAxisLabel("ソフトウェア販売")
             #expect(header)
             #expect(channel)
             #expect(destination)
@@ -622,23 +622,23 @@ import Testing
                   <tr><td>合計</td><td>7,323,751</td></tr>
                 </table>
                 """
-            let parsed = RevenueRecognitionTableStructureTests.parsed(html)
-            let axis: RevenueRecognitionTableStructure.TableAxis =
-                RevenueRecognitionTableStructure.tableAxis(of: parsed)
-            let constraint: RevenueRecognitionTableStructure.AxisConstraint =
-                RevenueRecognitionTableStructure.axisConstraint(tables: [parsed])
+            let parsed = RevenueTableStructureTests.parsed(html)
+            let axis: RevenueTableStructure.TableAxis =
+                RevenueTableStructure.tableAxis(of: parsed)
+            let constraint: RevenueTableStructure.AxisConstraint =
+                RevenueTableStructure.axisConstraint(tables: [parsed])
             #expect(axis == .customer)
             #expect(constraint == .customerOrTimingOnly)
         }
 
         @Test func governmentAndPrivateLabelsAreCustomerAxis() {
-            let ministry: Bool = RevenueRecognitionTableStructure.isCustomerAxisLabel("中央省庁")
-            let local: Bool = RevenueRecognitionTableStructure.isCustomerAxisLabel("地方自治体")
-            let privateOther: Bool = RevenueRecognitionTableStructure.isCustomerAxisLabel("民間その他")
-            let publicSector: Bool = RevenueRecognitionTableStructure.isCustomerAxisLabel("官公庁")
-            let government: Bool = RevenueRecognitionTableStructure.isCustomerAxisLabel("政府")
-            let civic: Bool = RevenueRecognitionTableStructure.isCustomerAxisLabel("公共")
-            let product: Bool = RevenueRecognitionTableStructure.isCustomerAxisLabel("ソフトウェア販売")
+            let ministry: Bool = RevenueTableStructure.isCustomerAxisLabel("中央省庁")
+            let local: Bool = RevenueTableStructure.isCustomerAxisLabel("地方自治体")
+            let privateOther: Bool = RevenueTableStructure.isCustomerAxisLabel("民間その他")
+            let publicSector: Bool = RevenueTableStructure.isCustomerAxisLabel("官公庁")
+            let government: Bool = RevenueTableStructure.isCustomerAxisLabel("政府")
+            let civic: Bool = RevenueTableStructure.isCustomerAxisLabel("公共")
+            let product: Bool = RevenueTableStructure.isCustomerAxisLabel("ソフトウェア販売")
             #expect(ministry)
             #expect(local)
             #expect(privateOther)
@@ -649,11 +649,11 @@ import Testing
         }
 
         @Test func destinationAndAsiaExChinaAreGeographyOnly() {
-            let heading: Bool = RevenueRecognitionTableStructure.isGeographyHeading("仕向地別売上高")
-            let asia: Bool = RevenueRecognitionTableStructure.isBareGeographyLabel("アジア(中国を除く)")
-            let kikkoman: Bool = RevenueRecognitionTableStructure.isBareGeographyLabel(
+            let heading: Bool = RevenueTableStructure.isGeographyHeading("仕向地別売上高")
+            let asia: Bool = RevenueTableStructure.isBareGeographyLabel("アジア(中国を除く)")
+            let kikkoman: Bool = RevenueTableStructure.isBareGeographyLabel(
                 "国内食料品製造・販売")
-            let leftover: String = RevenueRecognitionTableStructure.geographyLeftoverStem(
+            let leftover: String = RevenueTableStructure.geographyLeftoverStem(
                 "アジア(中国を除く)")
             #expect(heading)
             #expect(asia)
@@ -666,22 +666,22 @@ import Testing
                   <tr><td>海外</td><td>394,775</td><td>1,479,463</td><td>2,205,383</td></tr>
                 </table>
                 """
-            let parsed = RevenueRecognitionTableStructureTests.parsed(html)
-            let axis: RevenueRecognitionTableStructure.TableAxis =
-                RevenueRecognitionTableStructure.tableAxis(of: parsed)
-            let constraint: RevenueRecognitionTableStructure.AxisConstraint =
-                RevenueRecognitionTableStructure.axisConstraint(tables: [parsed])
+            let parsed = RevenueTableStructureTests.parsed(html)
+            let axis: RevenueTableStructure.TableAxis =
+                RevenueTableStructure.tableAxis(of: parsed)
+            let constraint: RevenueTableStructure.AxisConstraint =
+                RevenueTableStructure.axisConstraint(tables: [parsed])
             #expect(axis == .geography)
             #expect(constraint == .geographyOnly)
         }
 
         @Test func customerIndustryAndGyohanAreCustomerAxis() {
-            let finance: Bool = RevenueRecognitionTableStructure.isCustomerAxisLabel(
+            let finance: Bool = RevenueTableStructure.isCustomerAxisLabel(
                 "金融(銀行・証券・保険等)")
-            let telecom: Bool = RevenueRecognitionTableStructure.isCustomerAxisLabel(
+            let telecom: Bool = RevenueTableStructure.isCustomerAxisLabel(
                 "情報通信・メディア・ハイテク")
-            let gyohan: Bool = RevenueRecognitionTableStructure.isCustomerAxisLabel("業販")
-            let guarantee: Bool = RevenueRecognitionTableStructure.isCustomerAxisLabel(
+            let gyohan: Bool = RevenueTableStructure.isCustomerAxisLabel("業販")
+            let guarantee: Bool = RevenueTableStructure.isCustomerAxisLabel(
                 "金融法人向け保証サービス")
             #expect(finance)
             #expect(telecom)
@@ -698,9 +698,9 @@ import Testing
                   <tr><td>合計</td><td>120</td></tr>
                 </table>
                 """
-            let parsed = RevenueRecognitionTableStructureTests.parsed(html)
-            let axis: RevenueRecognitionTableStructure.TableAxis =
-                RevenueRecognitionTableStructure.tableAxis(of: parsed)
+            let parsed = RevenueTableStructureTests.parsed(html)
+            let axis: RevenueTableStructure.TableAxis =
+                RevenueTableStructure.tableAxis(of: parsed)
             #expect(axis == .customer)
         }
 
@@ -714,9 +714,9 @@ import Testing
                   <tr><td>合計</td><td>230,500</td></tr>
                 </table>
                 """
-            let parsed = RevenueRecognitionTableStructureTests.parsed(html)
-            let axis: RevenueRecognitionTableStructure.TableAxis =
-                RevenueRecognitionTableStructure.tableAxis(of: parsed)
+            let parsed = RevenueTableStructureTests.parsed(html)
+            let axis: RevenueTableStructure.TableAxis =
+                RevenueTableStructure.tableAxis(of: parsed)
             #expect(axis == .customer)
         }
     }
@@ -735,9 +735,9 @@ import Testing
             ["製品Ｃ", "70"],
             ["合計", "220"],
         ]
-        let rows: [Int] = RevenueRecognitionTableStructure.ambiguousHeadingRows(grid: grid)
+        let rows: [Int] = RevenueTableStructure.ambiguousHeadingRows(grid: grid)
         #expect(rows == [3])
-        let structure = RevenueRecognitionTableStructure.inspect(grid: grid, descriptionRows: [3])
+        let structure = RevenueTableStructure.inspect(grid: grid, descriptionRows: [3])
         let b: String? = structure.rows.first { $0.category == "製品Ｂ" }?.categoryGroup
         let c: String? = structure.rows.first { $0.category == "製品Ｃ" }?.categoryGroup
         #expect(b == "［国内］")

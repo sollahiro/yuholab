@@ -152,7 +152,7 @@ struct GeographyBreakdownLLMNormalizerTests {
         let (snapshot, _) = await GeographyBreakdownLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
             consolidatedSales: sales,
-            decider: FakeRevenueRecognitionColumnDecider(),
+            decider: FakeRevenueTableColumnDecider(),
             fiscalYearEnd: "2026-03-31",
             docID: "S-geo-unit",
             salesLabel: salesLabel)
@@ -256,7 +256,7 @@ struct GeographyBreakdownLLMNormalizerTests {
         let (snap, _) = await GeographyBreakdownLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
             consolidatedSales: 10_430_269 * Financial.millionYen,
-            decider: FakeRevenueRecognitionColumnDecider(
+            decider: FakeRevenueTableColumnDecider(
                 reviewSelected: GeographyBreakdownLLMNormalizer.reviewCorrect,
                 reviewProbability: 0.99),
             fiscalYearEnd: "2026-02-28",
@@ -317,11 +317,11 @@ struct GeographyBreakdownLLMNormalizerTests {
 
     @Test("カバー判定のアンカーは損益計算書売上、無ければ表の総合計")
     func coverageAnchorPrefersSalesThenGrandTotal() {
-        let salesTable = RevenueRecognitionCandidates.ParsedTable(
+        let salesTable = RevenueTableCandidates.ParsedTable(
             tableIndex: 0, grid: [], headerRowCount: 0, columnHeaders: [:],
             precedingCaption: "売上高", unitCaption: nil, period: "当期",
             heading: "地域ごとの情報", items: [], totals: [], groups: [])
-        let ordinaryTable = RevenueRecognitionCandidates.ParsedTable(
+        let ordinaryTable = RevenueTableCandidates.ParsedTable(
             tableIndex: 0, grid: [], headerRowCount: 0, columnHeaders: [:],
             precedingCaption: "経常収益", unitCaption: nil, period: "当期",
             heading: "地域ごとの情報", items: [], totals: [], groups: [])
@@ -450,7 +450,7 @@ struct GeographyBreakdownLLMNormalizerTests {
         let (snapshot, audit) = await GeographyBreakdownLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
             consolidatedSales: 873_190 * Financial.millionYen,
-            decider: FakeRevenueRecognitionColumnDecider(),
+            decider: FakeRevenueTableColumnDecider(),
             fiscalYearEnd: "2026-03-31",
             docID: "S-teijin")
         let snap = try #require(snapshot)
@@ -534,29 +534,29 @@ struct GeographyBreakdownLLMNormalizerTests {
 
     @Test("日本（百万円）は単位見出しではなく地域名として残す")
     func japanWithYenUnitIsNotUnitCaption() {
-        #expect(RevenueRecognitionCandidates.isUnitCaptionHeader("（単位：百万円）"))
-        #expect(!RevenueRecognitionCandidates.isUnitCaptionHeader("日本（百万円）"))
-        #expect(!RevenueRecognitionCandidates.isUnitCaptionHeader("連結合計（百万円）"))
-        #expect(RevenueRecognitionCandidates.collapsedCell("日 本") == "日本")
-        #expect(RevenueRecognitionCandidates.isAggregateColumnHeader("合 計"))
-        #expect(RevenueRecognitionCandidates.isOfWhichColumnHeader("内、米国"))
-        #expect(!RevenueRecognitionCandidates.isOfWhichColumnHeader("北米（うち米国）"))
-        #expect(!RevenueRecognitionCandidates.isOfWhichColumnHeader("北米(うち、米国)"))
-        #expect(RevenueRecognitionCandidates.isOfWhichColumnHeader("（うち米国）"))
-        #expect(RevenueRecognitionCandidates.geographyParentBeforeOfWhichAnnotation("北米（うち米国）") == "北米")
-        #expect(RevenueRecognitionCandidates.parseAmount("(37,220)") == 37_220)
-        #expect(RevenueRecognitionCandidates.parseAmount("（37,220）") == 37_220)
-        #expect(RevenueRecognitionCandidates.parseAmount("(1)") == nil)
-        #expect(RevenueRecognitionCandidates.parseAmount("490,399(474,795)") == 490_399)
-        #expect(RevenueRecognitionCandidates.parseTrailingParentheticalAmount("490,399(474,795)") == 474_795)
-        #expect(RevenueRecognitionCandidates.parseAmount("7,960,998（7,624,333）") == 7_960_998)
-        #expect(RevenueRecognitionCandidates.parseTrailingParentheticalAmount("7,960,998（7,624,333）") == 7_624_333)
-        #expect(RevenueRecognitionCandidates.ofWhichChildDetailName("北米（うち米国）") == "米国")
-        #expect(RevenueRecognitionCandidates.ofWhichChildDetailName("（うち米国）") == "米国")
-        #expect(RevenueRecognitionCandidates.ofWhichChildDetailName("上記米州のうち米国") == "米国")
-        #expect(RevenueRecognitionCandidates.ofWhichImpliedParent("上記米州のうち米国") == "米州")
-        #expect(RevenueRecognitionCandidates.ofWhichChildDetailName("うち、アメリカ") == "アメリカ")
-        #expect(RevenueRecognitionCandidates.isAmountCell("(37,220)"))
+        #expect(RevenueTableCandidates.isUnitCaptionHeader("（単位：百万円）"))
+        #expect(!RevenueTableCandidates.isUnitCaptionHeader("日本（百万円）"))
+        #expect(!RevenueTableCandidates.isUnitCaptionHeader("連結合計（百万円）"))
+        #expect(RevenueTableCandidates.collapsedCell("日 本") == "日本")
+        #expect(RevenueTableCandidates.isAggregateColumnHeader("合 計"))
+        #expect(RevenueTableCandidates.isOfWhichColumnHeader("内、米国"))
+        #expect(!RevenueTableCandidates.isOfWhichColumnHeader("北米（うち米国）"))
+        #expect(!RevenueTableCandidates.isOfWhichColumnHeader("北米(うち、米国)"))
+        #expect(RevenueTableCandidates.isOfWhichColumnHeader("（うち米国）"))
+        #expect(RevenueTableCandidates.geographyParentBeforeOfWhichAnnotation("北米（うち米国）") == "北米")
+        #expect(RevenueTableCandidates.parseAmount("(37,220)") == 37_220)
+        #expect(RevenueTableCandidates.parseAmount("（37,220）") == 37_220)
+        #expect(RevenueTableCandidates.parseAmount("(1)") == nil)
+        #expect(RevenueTableCandidates.parseAmount("490,399(474,795)") == 490_399)
+        #expect(RevenueTableCandidates.parseTrailingParentheticalAmount("490,399(474,795)") == 474_795)
+        #expect(RevenueTableCandidates.parseAmount("7,960,998（7,624,333）") == 7_960_998)
+        #expect(RevenueTableCandidates.parseTrailingParentheticalAmount("7,960,998（7,624,333）") == 7_624_333)
+        #expect(RevenueTableCandidates.ofWhichChildDetailName("北米（うち米国）") == "米国")
+        #expect(RevenueTableCandidates.ofWhichChildDetailName("（うち米国）") == "米国")
+        #expect(RevenueTableCandidates.ofWhichChildDetailName("上記米州のうち米国") == "米国")
+        #expect(RevenueTableCandidates.ofWhichImpliedParent("上記米州のうち米国") == "米州")
+        #expect(RevenueTableCandidates.ofWhichChildDetailName("うち、アメリカ") == "アメリカ")
+        #expect(RevenueTableCandidates.isAmountCell("(37,220)"))
     }
 
     @Test("その他はうち米国の後でも segment として残る")
@@ -573,23 +573,23 @@ struct GeographyBreakdownLLMNormalizerTests {
             </table>
             """
         let tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
-        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
+        let parsed = RevenueTableCandidates.parse(tables: tables)
         let table = parsed[0]
         let itemLabels = table.items.map(\.label)
         let totalLabels = table.totals.map(\.label)
         #expect(itemLabels.contains("その他"))
         #expect(totalLabels.contains("合計"))
-        let (built, _) = RevenueRecognitionCandidates.buildRows(
+        let (built, _) = RevenueTableCandidates.buildRows(
             table: table, column: 2, applyParallelDimension: false,
             keepOfWhichPartials: true)
         let builtLabels = built.map {
-            RevenueRecognitionCandidates.displayLabel(
+            RevenueTableCandidates.displayLabel(
                 categoryGroup: $0.categoryGroup, category: $0.category)
         }
         #expect(builtLabels.contains("その他"))
         let dropped = GeographyBreakdownLLMNormalizer.dropNonGeographyMetricRows(built)
         let droppedLabels = dropped.map {
-            RevenueRecognitionCandidates.displayLabel(
+            RevenueTableCandidates.displayLabel(
                 categoryGroup: $0.categoryGroup, category: $0.category)
         }
         #expect(droppedLabels.contains("その他"))
@@ -631,7 +631,7 @@ struct GeographyBreakdownLLMNormalizerTests {
         let (snapshotOrNil, _) = await GeographyBreakdownLLMNormalizer.normalize(
             ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
             consolidatedSales: 351_363 * Financial.millionYen,
-            decider: FakeRevenueRecognitionColumnDecider(),
+            decider: FakeRevenueTableColumnDecider(),
             fiscalYearEnd: "2026-03-31",
             docID: "S100YJ25")
         let snapshot = try #require(snapshotOrNil)
@@ -658,14 +658,14 @@ struct GeographyBreakdownLLMNormalizerTests {
             </table>
             """
         let tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
-        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
-        let columns = RevenueRecognitionCandidates.amountColumns(in: parsed)
+        let parsed = RevenueTableCandidates.parse(tables: tables)
+        let columns = RevenueTableCandidates.amountColumns(in: parsed)
         #expect(columns.count >= 2)
         let prior = try #require(columns.first { $0.header.contains("前連結会計年度") })
         let current = try #require(columns.first { $0.header.contains("当連結会計年度") })
         let table = try #require(parsed.first { $0.tableIndex == prior.tableIndex })
-        #expect(RevenueRecognitionColumnNormalizer.isPriorOnlyColumn(prior, table: table))
-        #expect(!RevenueRecognitionColumnNormalizer.isPriorOnlyColumn(current, table: table))
+        #expect(RevenueTableColumnNormalizer.isPriorOnlyColumn(prior, table: table))
+        #expect(!RevenueTableColumnNormalizer.isPriorOnlyColumn(current, table: table))
     }
 
     @Test("Prior stamp でも当期行がある地域列は prior-only にしない")
@@ -679,13 +679,13 @@ struct GeographyBreakdownLLMNormalizerTests {
             """
         var tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
         if !tables.isEmpty { tables[0].period = "前期" }
-        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
+        let parsed = RevenueTableCandidates.parse(tables: tables)
         let table = try #require(parsed.first)
-        #expect(RevenueRecognitionCandidates.tableHasCurrentPeriodRow(table))
-        let columns = RevenueRecognitionCandidates.amountColumns(in: parsed)
+        #expect(RevenueTableCandidates.tableHasCurrentPeriodRow(table))
+        let columns = RevenueTableCandidates.amountColumns(in: parsed)
         #expect(!columns.isEmpty)
         #expect(columns.allSatisfy {
-            !RevenueRecognitionColumnNormalizer.isPriorOnlyColumn($0, table: table)
+            !RevenueTableColumnNormalizer.isPriorOnlyColumn($0, table: table)
         })
     }
 
@@ -701,7 +701,7 @@ struct GeographyBreakdownLLMNormalizerTests {
             tableMarkdown: "| 日本 | 162,636 | 155,330 |",
             heading: "地域ごとの情報",
             caption: "当連結会計年度",
-            warnings: [RevenueRecognitionColumnNormalizer.warningLowConfidence],
+            warnings: [RevenueTableColumnNormalizer.warningLowConfidence],
             needsReview: true,
             periodColumns: [
                 GeographyReviewPeriodColumn(
@@ -771,7 +771,7 @@ struct GeographyBreakdownLLMNormalizerTests {
             tableMarkdown: String(repeating: "x", count: 40),
             heading: "地域ごとの情報",
             caption: "当連結会計年度",
-            warnings: [RevenueRecognitionColumnNormalizer.warningLowConfidence],
+            warnings: [RevenueTableColumnNormalizer.warningLowConfidence],
             needsReview: true,
             tableTruncated: true,
             docID: "S-truncated-json"))

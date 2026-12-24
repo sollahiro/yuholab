@@ -72,7 +72,7 @@ import Testing
         let (snapshotOrNil, _) = await GeographyBreakdownLLMNormalizer.normalize(
             extracted,
             consolidatedSales: Self.incomeStatementSales,
-            decider: FakeRevenueRecognitionColumnDecider(containing: "2026年"),
+            decider: FakeRevenueTableColumnDecider(containing: "2026年"),
             fiscalYearEnd: "2026-03-31",
             docID: Self.docID,
             salesLabel: "収益合計")

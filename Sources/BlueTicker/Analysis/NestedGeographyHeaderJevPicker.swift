@@ -1,6 +1,6 @@
 // 入れ子の地域列見出しで、最下段の既知地域名が spanning として落ちるが兄弟列では
 // 確定できないときだけ、親を残すか 親 / 子 にするかを Jev の閉じた Choice に聞く。
-// 同じ親の下に異なる子が並ぶ列は `RevenueRecognitionCandidates` が決定論で修復する。
+// 同じ親の下に異なる子が並ぶ列は `RevenueTableCandidates` が決定論で修復する。
 // 値は発明しない。3 回一致・0.9。失敗は親だけの見出しのまま needs_review。
 // OpenRouter のクライアントは既存の DecisionsCompleting（新しい HTTP クライアントは作らない）。
 
@@ -8,8 +8,8 @@ import Foundation
 
 protocol NestedGeographyHeaderDeciding: Sendable {
     func classifyNestedGeographyHeader(
-        table: RevenueRecognitionCandidates.ParsedTable,
-        header: RevenueRecognitionCandidates.UnresolvedNestedGeographyHeader,
+        table: RevenueTableCandidates.ParsedTable,
+        header: RevenueTableCandidates.UnresolvedNestedGeographyHeader,
         docID: String
     ) async -> JevChoiceAggregate.Sample
 }
@@ -25,14 +25,14 @@ enum NestedGeographyHeaderJevPicker {
     static let warningUnresolved = "jev_nested_geography_header_unresolved"
 
     struct ResolveResult: Equatable, Sendable {
-        var tables: [RevenueRecognitionCandidates.ParsedTable]
+        var tables: [RevenueTableCandidates.ParsedTable]
         var needsReview: Bool
         var notes: [String]
         var audit: SegmentNoteJevAuditPayload?
     }
 
     static func resolve(
-        tables: [RevenueRecognitionCandidates.ParsedTable],
+        tables: [RevenueTableCandidates.ParsedTable],
         decider: any NestedGeographyHeaderDeciding,
         docID: String
     ) async -> ResolveResult {
@@ -46,7 +46,7 @@ enum NestedGeographyHeaderJevPicker {
             let unresolved = next[index].unresolvedNestedGeographyHeaders
             guard !unresolved.isEmpty else { continue }
             let table = next[index]
-            var remaining: [RevenueRecognitionCandidates.UnresolvedNestedGeographyHeader] = []
+            var remaining: [RevenueTableCandidates.UnresolvedNestedGeographyHeader] = []
             for header in unresolved {
                 let result = await JevDecisionSampler.decide(
                     policy: jevPolicy, options: optionKeys
@@ -59,7 +59,7 @@ enum NestedGeographyHeaderJevPicker {
                 let median = result.aggregate.probability.map { String(format: "%.2f", $0) } ?? "nil"
                 if result.selectedKey == keepParentAndChild {
                     next[index].columnHeaders[header.column] =
-                        RevenueRecognitionCandidates.nestedParentChildLabel(
+                        RevenueTableCandidates.nestedParentChildLabel(
                             parent: header.parent, child: header.child)
                     applied = true
                     notes.append(
@@ -95,8 +95,8 @@ struct OpenRouterNestedGeographyHeaderDecider: NestedGeographyHeaderDeciding {
     var model: String = Api.openrouterDecisionsModel
 
     func classifyNestedGeographyHeader(
-        table: RevenueRecognitionCandidates.ParsedTable,
-        header: RevenueRecognitionCandidates.UnresolvedNestedGeographyHeader,
+        table: RevenueTableCandidates.ParsedTable,
+        header: RevenueTableCandidates.UnresolvedNestedGeographyHeader,
         docID: String
     ) async -> JevChoiceAggregate.Sample {
         let options = NestedGeographyHeaderJevPicker.optionKeys
@@ -122,8 +122,8 @@ struct OpenRouterNestedGeographyHeaderDecider: NestedGeographyHeaderDeciding {
 
     static func requestJSON(
         model: String,
-        table: RevenueRecognitionCandidates.ParsedTable,
-        header: RevenueRecognitionCandidates.UnresolvedNestedGeographyHeader,
+        table: RevenueTableCandidates.ParsedTable,
+        header: RevenueTableCandidates.UnresolvedNestedGeographyHeader,
         docID: String
     ) -> Data? {
         let candidates = [

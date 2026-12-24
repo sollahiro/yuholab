@@ -4,16 +4,16 @@
 
 import Foundation
 
-protocol RevenueRecognitionColumnDeciding: Sendable {
+protocol RevenueTableColumnDeciding: Sendable {
     func chooseColumn(
-        columns: [RevenueRecognitionCandidates.AmountColumn],
-        tables: [RevenueRecognitionCandidates.ParsedTable],
+        columns: [RevenueTableCandidates.AmountColumn],
+        tables: [RevenueTableCandidates.ParsedTable],
         fiscalYearEnd: String?,
         docID: String
-    ) async -> RevenueRecognitionColumnChoice
+    ) async -> RevenueTableColumnChoice
 }
 
-struct RevenueRecognitionColumnChoice: Equatable, Sendable {
+struct RevenueTableColumnChoice: Equatable, Sendable {
     var selected: String?
     var confidence: Double?
     var pNone: Double? = nil
@@ -22,7 +22,7 @@ struct RevenueRecognitionColumnChoice: Equatable, Sendable {
     var options: [String]
 }
 
-enum RevenueRecognitionColumnNormalizer {
+enum RevenueTableColumnNormalizer {
     /// Live 296 件: 誤った列選択はどの confidence でも 0 件。正しい列の false needs_review は
     /// 閾値 0.5 で 14 件、0.6 で 23 件。同一入力でも 272A は 0.69 / 0.94 / 0.87 と揺れる。
     static let confidenceThreshold: Double = 0.5
@@ -58,18 +58,18 @@ enum RevenueRecognitionColumnNormalizer {
     static func normalize(
         _ result: ExtractedBreakdown,
         consolidatedSales: Double?,
-        decider: any RevenueRecognitionColumnDeciding,
+        decider: any RevenueTableColumnDeciding,
         fiscalYearEnd: String?,
         docID: String,
         denominatorTag: String? = nil,
-        rowRoleDecider: (any RevenueRecognitionRowRoleDeciding)? = nil
+        rowRoleDecider: (any RevenueTableRowRoleDeciding)? = nil
     ) async -> (snapshot: BreakdownSnapshot?, audit: LLMBreakdownAudit?) {
         guard !result.tables.isEmpty else { return (nil, nil) }
-        let parsed = RevenueRecognitionCandidates.parse(tables: result.tables)
-        let columns = RevenueRecognitionCandidates.amountColumns(in: parsed)
+        let parsed = RevenueTableCandidates.parse(tables: result.tables)
+        let columns = RevenueTableCandidates.amountColumns(in: parsed)
         guard !columns.isEmpty else { return (nil, nil) }
 
-        let constraint = RevenueRecognitionTableStructure.axisConstraint(tables: parsed)
+        let constraint = RevenueTableStructure.axisConstraint(tables: parsed)
         let offered = offeredColumns(columns, tables: parsed, constraint: constraint)
         let offeredTables = parsed.filter { table in
             offered.contains { $0.tableIndex == table.tableIndex }
@@ -115,13 +115,13 @@ enum RevenueRecognitionColumnNormalizer {
         else { return (nil, audit) }
         // 品目の直後の金額なし行で、見出しか直前品目の説明かが構造で決まらないものは Jev に聞く。
         if let rowRoleDecider {
-            let (descriptions, roleNotes) = await RevenueRecognitionRowRoleJev.descriptionRows(
+            let (descriptions, roleNotes) = await RevenueTableRowRoleJev.descriptionRows(
                 grid: table.grid, decider: rowRoleDecider, docID: docID)
             if !roleNotes.isEmpty {
                 audit.notes += " row_role=\(roleNotes.joined(separator: ","))"
             }
             if !descriptions.isEmpty,
-               let reparsed = RevenueRecognitionCandidates.parse(
+               let reparsed = RevenueTableCandidates.parse(
                    tables: result.tables, descriptionRows: [table.tableIndex: descriptions]
                ).first(where: { $0.tableIndex == table.tableIndex })
             {
@@ -134,22 +134,22 @@ enum RevenueRecognitionColumnNormalizer {
         let confidence = choice.confidence
         let belowThreshold = confidence.map { $0 < confidenceThreshold } ?? true
         let columnUncertain = !columnAggregate.isConfident
-        var (built, groupSumReview) = RevenueRecognitionCandidates.buildRows(
+        var (built, groupSumReview) = RevenueTableCandidates.buildRows(
             table: table, column: column.column)
-        let parallelUnresolved = RevenueRecognitionCandidates.parallelDimensionsUnresolved(
+        let parallelUnresolved = RevenueTableCandidates.parallelDimensionsUnresolved(
             table: table, column: column.column)
         var transposedWholeCompany: Double?
         if built.isEmpty && !parallelUnresolved {
-            let transposed = RevenueRecognitionCandidates.transposeMetricRow(
+            let transposed = RevenueTableCandidates.transposeMetricRow(
                 table: table, wholeCompanyColumn: column.column)
             built = transposed.rows
             transposedWholeCompany = transposed.wholeCompanyAmount
             groupSumReview = false
         }
-        let tableTotal = RevenueRecognitionCandidates.tableTotal(
+        let tableTotal = RevenueTableCandidates.tableTotal(
             table: table, column: column.column)
         let tableSumReview = transposedWholeCompany == nil
-            && RevenueRecognitionCandidates.tableSumMismatch(
+            && RevenueTableCandidates.tableSumMismatch(
                 rows: built, table: table, column: column.column, cap: tableTotal?.amount)
 
         let scale = BreakdownLLMAmountScale.scaling(
@@ -160,7 +160,7 @@ enum RevenueRecognitionColumnNormalizer {
             consolidatedSales: consolidatedSales
         )
         var warnings: [String] = []
-        let selectedAxis = RevenueRecognitionTableStructure.tableAxis(of: table)
+        let selectedAxis = RevenueTableStructure.tableAxis(of: table)
         let customerReview = selectedAxis == .customer || selectedAxis == .timing
             || constraint == .customerOrTimingOnly
         let geographyReview = selectedAxis == .geography || constraint == .geographyOnly
@@ -208,7 +208,7 @@ enum RevenueRecognitionColumnNormalizer {
         guard denominator != 0 else { return (nil, audit) }
         if transposedWholeCompany == nil, !built.isEmpty {
             let tableUnitCap = denominator / multiplier
-            if RevenueRecognitionCandidates.emittedSumExceedsCap(built, cap: tableUnitCap) {
+            if RevenueTableCandidates.emittedSumExceedsCap(built, cap: tableUnitCap) {
                 needsReview = true
                 if !warnings.contains(warningTableSumMismatch) {
                     warnings.append(warningTableSumMismatch)
@@ -218,7 +218,7 @@ enum RevenueRecognitionColumnNormalizer {
         if transposedWholeCompany == nil, !built.isEmpty, !hasRecognizedOtherRevenue(table),
            let tableTotal
         {
-            built += RevenueRecognitionCandidates.otherSourceRevenueRows(
+            built += RevenueTableCandidates.otherSourceRevenueRows(
                 table: table, column: column.column, rows: built, grandTotal: tableTotal.amount)
         }
         if built.isEmpty {
@@ -240,7 +240,7 @@ enum RevenueRecognitionColumnNormalizer {
         var rows: [BreakdownRow] = []
         for row in built {
             let yen = row.amount * multiplier
-            let label = RevenueRecognitionCandidates.displayLabel(
+            let label = RevenueTableCandidates.displayLabel(
                 categoryGroup: row.categoryGroup, category: row.category)
             rows.append(BreakdownRow(
                 labelRaw: row.category ?? row.categoryGroup,
@@ -306,8 +306,8 @@ enum RevenueRecognitionColumnNormalizer {
     /// none_of_these は confidence ≥ 0.5 かつ p_none ≥ 0.75 のときだけ採用する。
     /// それ以外は最良の実列へ落とし needs_review（1436 / 4431 / 5247 / 7050 の誤省略）。
     static func resolveSelection(
-        _ choice: RevenueRecognitionColumnChoice,
-        columns: [RevenueRecognitionCandidates.AmountColumn]
+        _ choice: RevenueTableColumnChoice,
+        columns: [RevenueTableCandidates.AmountColumn]
     ) -> ResolvedColumn? {
         guard let selected = choice.selected else { return nil }
         if selected != noneOfThese {
@@ -323,8 +323,8 @@ enum RevenueRecognitionColumnNormalizer {
     }
 
     static func bestRealColumn(
-        _ choice: RevenueRecognitionColumnChoice,
-        columns: [RevenueRecognitionCandidates.AmountColumn]
+        _ choice: RevenueTableColumnChoice,
+        columns: [RevenueTableCandidates.AmountColumn]
     ) -> String? {
         let keys = Set(columns.map(\.key))
         let real = choice.options.filter { $0 != noneOfThese && keys.contains($0) }
@@ -335,15 +335,15 @@ enum RevenueRecognitionColumnNormalizer {
     }
 
     static func offeredColumns(
-        _ columns: [RevenueRecognitionCandidates.AmountColumn],
-        tables: [RevenueRecognitionCandidates.ParsedTable],
-        constraint: RevenueRecognitionTableStructure.AxisConstraint
-    ) -> [RevenueRecognitionCandidates.AmountColumn] {
+        _ columns: [RevenueTableCandidates.AmountColumn],
+        tables: [RevenueTableCandidates.ParsedTable],
+        constraint: RevenueTableStructure.AxisConstraint
+    ) -> [RevenueTableCandidates.AmountColumn] {
         var scoped = columns
         if constraint == .productOnly {
             let productTables = Set(
                 tables.filter {
-                    RevenueRecognitionTableStructure.tableAxis(of: $0) == .productOrBusiness
+                    RevenueTableStructure.tableAxis(of: $0) == .productOrBusiness
                 }.map(\.tableIndex))
             let filtered = columns.filter { productTables.contains($0.tableIndex) }
             if !filtered.isEmpty { scoped = filtered }
@@ -358,15 +358,15 @@ enum RevenueRecognitionColumnNormalizer {
 
     static func preferProductAxis(
         _ resolved: ResolvedColumn?,
-        columns: [RevenueRecognitionCandidates.AmountColumn],
-        tables: [RevenueRecognitionCandidates.ParsedTable],
-        constraint: RevenueRecognitionTableStructure.AxisConstraint
+        columns: [RevenueTableCandidates.AmountColumn],
+        tables: [RevenueTableCandidates.ParsedTable],
+        constraint: RevenueTableStructure.AxisConstraint
     ) -> ResolvedColumn? {
         guard constraint == .productOnly, let resolved else { return resolved }
         let byIndex = Dictionary(uniqueKeysWithValues: tables.map { ($0.tableIndex, $0) })
         if let column = columns.first(where: { $0.key == resolved.key }),
            let table = byIndex[column.tableIndex],
-           RevenueRecognitionTableStructure.tableAxis(of: table) == .productOrBusiness
+           RevenueTableStructure.tableAxis(of: table) == .productOrBusiness
         {
             return resolved
         }
@@ -377,9 +377,9 @@ enum RevenueRecognitionColumnNormalizer {
     }
 
     static func currentProductColumn(
-        _ columns: [RevenueRecognitionCandidates.AmountColumn],
-        tables: [RevenueRecognitionCandidates.ParsedTable]
-    ) -> RevenueRecognitionCandidates.AmountColumn? {
+        _ columns: [RevenueTableCandidates.AmountColumn],
+        tables: [RevenueTableCandidates.ParsedTable]
+    ) -> RevenueTableCandidates.AmountColumn? {
         let byIndex = Dictionary(uniqueKeysWithValues: tables.map { ($0.tableIndex, $0) })
         return columns.first { column in
             guard let table = byIndex[column.tableIndex] else { return false }
@@ -388,19 +388,19 @@ enum RevenueRecognitionColumnNormalizer {
     }
 
     static func isPriorOnlyColumn(
-        _ column: RevenueRecognitionCandidates.AmountColumn,
-        table: RevenueRecognitionCandidates.ParsedTable
+        _ column: RevenueTableCandidates.AmountColumn,
+        table: RevenueTableCandidates.ParsedTable
     ) -> Bool {
         // XBRL Prior contextRef は表全体を 前期 にする。前期だけの注記（2146 / 1968）は
         // それで正しい。Prior TextBlock の比較表に当期行があるとき（1887 / 4568）は列ごとに見る。
         if table.period == "前期",
-           !RevenueRecognitionCandidates.tableHasCurrentPeriodRow(table)
+           !RevenueTableCandidates.tableHasCurrentPeriodRow(table)
         {
             return true
         }
         let headerCells = table.grid.prefix(table.headerRowCount).compactMap { row -> String? in
             guard column.column < row.count else { return nil }
-            let text = RevenueRecognitionCandidates.compactCell(row[column.column])
+            let text = RevenueTableCandidates.compactCell(row[column.column])
             return text.isEmpty ? nil : text
         }
         let headerBlob = column.header + headerCells.joined()
@@ -457,7 +457,7 @@ enum RevenueRecognitionColumnNormalizer {
     /// 免除は明細のカテゴリ行だけ。合計行やグリッドに「その他の収益（注）」があっても
     /// 付随収入 1 行だけではカバー不足を止めない（6620 本番表）。
     static func hasRecognizedOtherRevenue(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Bool {
         func hit(_ text: String) -> Bool {
             recognizedOtherRevenueMarkers.contains { text.contains($0) }
@@ -500,18 +500,18 @@ enum RevenueRecognitionColumnNormalizer {
     }
 }
 
-struct OpenRouterRevenueRecognitionColumnDecider: RevenueRecognitionColumnDeciding {
+struct OpenRouterRevenueTableColumnDecider: RevenueTableColumnDeciding {
     let client: any DecisionsCompleting
     var model: String = Api.openrouterDecisionsModel
 
     func chooseColumn(
-        columns: [RevenueRecognitionCandidates.AmountColumn],
-        tables: [RevenueRecognitionCandidates.ParsedTable],
+        columns: [RevenueTableCandidates.AmountColumn],
+        tables: [RevenueTableCandidates.ParsedTable],
         fiscalYearEnd: String?,
         docID: String
-    ) async -> RevenueRecognitionColumnChoice {
-        let options = columns.map(\.key) + [RevenueRecognitionColumnNormalizer.noneOfThese]
-        let unavailable = RevenueRecognitionColumnChoice(
+    ) async -> RevenueTableColumnChoice {
+        let options = columns.map(\.key) + [RevenueTableColumnNormalizer.noneOfThese]
+        let unavailable = RevenueTableColumnChoice(
             selected: nil, confidence: nil, model: model, options: options)
         guard let body = Self.requestJSON(
             model: model, columns: columns, tables: tables,
@@ -519,19 +519,19 @@ struct OpenRouterRevenueRecognitionColumnDecider: RevenueRecognitionColumnDecidi
         else { return unavailable }
         guard let data = await JevDecisionTransport.decide(
             client: client, requestJSON: body,
-            retries: RevenueRecognitionColumnNormalizer.jevPolicy.transportRetries,
-            onFailure: "RevenueRecognitionColumnNormalizer: Jev呼び出し失敗")
+            retries: RevenueTableColumnNormalizer.jevPolicy.transportRetries,
+            onFailure: "RevenueTableColumnNormalizer: Jev呼び出し失敗")
         else { return unavailable }
         let answer = OpenRouterDecisionsCodec.answers(from: data)[
-            RevenueRecognitionColumnNormalizer.question]
+            RevenueTableColumnNormalizer.question]
         let choice = answer?.choice
         let probabilities = choice?.probabilities ?? [:]
         let selected = choice?.selected
         let fromProbabilities = selected.flatMap { probabilities[$0] }
-        return RevenueRecognitionColumnChoice(
+        return RevenueTableColumnChoice(
             selected: selected,
             confidence: choice?.confidence ?? fromProbabilities,
-            pNone: probabilities[RevenueRecognitionColumnNormalizer.noneOfThese],
+            pNone: probabilities[RevenueTableColumnNormalizer.noneOfThese],
             probabilities: probabilities,
             model: model,
             options: options)
@@ -539,8 +539,8 @@ struct OpenRouterRevenueRecognitionColumnDecider: RevenueRecognitionColumnDecidi
 
     static func requestJSON(
         model: String,
-        columns: [RevenueRecognitionCandidates.AmountColumn],
-        tables: [RevenueRecognitionCandidates.ParsedTable],
+        columns: [RevenueTableCandidates.AmountColumn],
+        tables: [RevenueTableCandidates.ParsedTable],
         fiscalYearEnd: String?,
         docID: String
     ) -> Data? {
@@ -555,7 +555,7 @@ struct OpenRouterRevenueRecognitionColumnDecider: RevenueRecognitionColumnDecidi
                 column \(column.column) (column header: \(header))
                 """
         }
-        criteria[RevenueRecognitionColumnNormalizer.noneOfThese] =
+        criteria[RevenueTableColumnNormalizer.noneOfThese] =
             "No column holds current-fiscal-year whole-company amounts. Do not use this when the only reportable-segment column is the whole company."
         var tableState: [[String: Any]] = []
         for table in tables {
@@ -581,7 +581,7 @@ struct OpenRouterRevenueRecognitionColumnDecider: RevenueRecognitionColumnDecidi
             answer; do not choose none_of_these.
             """
         let questions: [String: Any] = [
-            RevenueRecognitionColumnNormalizer.question: OpenRouterDecisionsCodec.choiceQuestion(
+            RevenueTableColumnNormalizer.question: OpenRouterDecisionsCodec.choiceQuestion(
                 instructions: instructions, criteria: criteria),
         ]
         return OpenRouterDecisionsCodec.requestJSON(

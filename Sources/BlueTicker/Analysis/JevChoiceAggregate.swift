@@ -97,7 +97,7 @@ enum JevChoiceAggregate {
         return (sorted[mid - 1] + sorted[mid]) / 2
     }
 
-    static func fromColumn(_ choice: RevenueRecognitionColumnChoice) -> Sample {
+    static func fromColumn(_ choice: RevenueTableColumnChoice) -> Sample {
         Sample(
             selected: choice.selected, probability: choice.confidence, pNone: choice.pNone,
             probabilities: choice.probabilities, options: choice.options, model: choice.model)
@@ -109,8 +109,8 @@ enum JevChoiceAggregate {
             options: choice.options, sentences: choice.sentences)
     }
 
-    static func columnChoice(from result: Result) -> RevenueRecognitionColumnChoice {
-        RevenueRecognitionColumnChoice(
+    static func columnChoice(from result: Result) -> RevenueTableColumnChoice {
+        RevenueTableColumnChoice(
             selected: result.selected,
             confidence: result.probability,
             pNone: result.pNone,

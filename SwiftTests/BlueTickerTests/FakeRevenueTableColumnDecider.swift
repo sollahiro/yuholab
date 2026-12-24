@@ -3,7 +3,7 @@
 import Foundation
 @testable import BlueTickerCore
 
-actor FakeRevenueRecognitionColumnDecider: RevenueRecognitionColumnDeciding, GeographyExtractionReviewing,
+actor FakeRevenueTableColumnDecider: RevenueTableColumnDeciding, GeographyExtractionReviewing,
     NestedGeographyHeaderDeciding
 {
     var selected: String?
@@ -58,15 +58,15 @@ actor FakeRevenueRecognitionColumnDecider: RevenueRecognitionColumnDeciding, Geo
     }
 
     func chooseColumn(
-        columns: [RevenueRecognitionCandidates.AmountColumn],
-        tables: [RevenueRecognitionCandidates.ParsedTable],
+        columns: [RevenueTableCandidates.AmountColumn],
+        tables: [RevenueTableCandidates.ParsedTable],
         fiscalYearEnd: String?,
         docID: String
-    ) async -> RevenueRecognitionColumnChoice {
-        let options = columns.map(\.key) + [RevenueRecognitionColumnNormalizer.noneOfThese]
+    ) async -> RevenueTableColumnChoice {
+        let options = columns.map(\.key) + [RevenueTableColumnNormalizer.noneOfThese]
         if columnFailRemaining > 0 {
             columnFailRemaining -= 1
-            return RevenueRecognitionColumnChoice(
+            return RevenueTableColumnChoice(
                 selected: nil, confidence: nil, model: model, options: options)
         }
         let pick: String?
@@ -78,7 +78,7 @@ actor FakeRevenueRecognitionColumnDecider: RevenueRecognitionColumnDeciding, Geo
                 ?? containing.flatMap { Self.keyContaining($0, columns: columns, tables: tables) }
                 ?? Self.preferWholeCompany(columns, tables: tables)
         }
-        return RevenueRecognitionColumnChoice(
+        return RevenueTableColumnChoice(
             selected: pick, confidence: confidence, pNone: pNone, probabilities: probabilities,
             model: model, options: options)
     }
@@ -113,8 +113,8 @@ actor FakeRevenueRecognitionColumnDecider: RevenueRecognitionColumnDeciding, Geo
     }
 
     func classifyNestedGeographyHeader(
-        table: RevenueRecognitionCandidates.ParsedTable,
-        header: RevenueRecognitionCandidates.UnresolvedNestedGeographyHeader,
+        table: RevenueTableCandidates.ParsedTable,
+        header: RevenueTableCandidates.UnresolvedNestedGeographyHeader,
         docID: String
     ) async -> JevChoiceAggregate.Sample {
         let options = NestedGeographyHeaderJevPicker.optionKeys
@@ -136,13 +136,13 @@ actor FakeRevenueRecognitionColumnDecider: RevenueRecognitionColumnDeciding, Geo
     /// 実 XBRL 回帰で、既知ラベルを含む分解表の全社列をスタブする。
     static func keyContaining(
         _ needle: String,
-        columns: [RevenueRecognitionCandidates.AmountColumn],
-        tables: [RevenueRecognitionCandidates.ParsedTable]
+        columns: [RevenueTableCandidates.AmountColumn],
+        tables: [RevenueTableCandidates.ParsedTable]
     ) -> String? {
         let matching = tables.filter { table in
             table.grid.contains { row in row.contains { $0.contains(needle) } }
         }
-        func score(_ table: RevenueRecognitionCandidates.ParsedTable) -> (Int, Int, Int, Int) {
+        func score(_ table: RevenueTableCandidates.ParsedTable) -> (Int, Int, Int, Int) {
             let inItem = table.items.contains {
                 $0.label.contains(needle) || $0.group.contains(needle)
             } ? 1 : 0
@@ -159,22 +159,22 @@ actor FakeRevenueRecognitionColumnDecider: RevenueRecognitionColumnDeciding, Geo
 
     /// 構成比列を避け、顧客契約合計がある表の当期／合計列を優先する。
     static func preferWholeCompany(
-        _ columns: [RevenueRecognitionCandidates.AmountColumn],
-        tables: [RevenueRecognitionCandidates.ParsedTable] = []
+        _ columns: [RevenueTableCandidates.AmountColumn],
+        tables: [RevenueTableCandidates.ParsedTable] = []
     ) -> String? {
         let byIndex = Dictionary(uniqueKeysWithValues: tables.map { ($0.tableIndex, $0) })
         let usable = columns.filter {
             let header = $0.header
             return !header.contains("％") && !header.contains("%") && !header.contains("構成比")
         }
-        func rank(_ column: RevenueRecognitionCandidates.AmountColumn) -> (Int, Int, Int, Int, Int) {
+        func rank(_ column: RevenueTableCandidates.AmountColumn) -> (Int, Int, Int, Int, Int) {
             let table = byIndex[column.tableIndex]
             let hasDisaggTotal =
                 table?.totals.contains { total in
-                    RevenueRecognitionCandidates.totalMarkers.contains { total.label.contains($0) }
+                    RevenueTableCandidates.totalMarkers.contains { total.label.contains($0) }
                         || total.label.contains("合計")
                 } == true ? 1 : 0
-            let compactHeader = RevenueRecognitionCandidates.compactCell(column.header)
+            let compactHeader = RevenueTableCandidates.compactCell(column.header)
             let headerPrior = compactHeader.contains("前連結会計年度")
                 || compactHeader.contains("前事業年度") || compactHeader.contains("前期")
             let headerCurrent = compactHeader.contains("当連結会計年度")
@@ -228,11 +228,11 @@ actor FakeRevenueRecognitionColumnDecider: RevenueRecognitionColumnDeciding, Geo
     }
 }
 
-extension FakeRevenueRecognitionColumnDecider: SegmentInfoDeciding {
+extension FakeRevenueTableColumnDecider: SegmentInfoDeciding {
     func choose(
-        columns: [RevenueRecognitionCandidates.AmountColumn],
+        columns: [RevenueTableCandidates.AmountColumn],
         metricRows: [SegmentInfoMetricRow],
-        tables: [RevenueRecognitionCandidates.ParsedTable],
+        tables: [RevenueTableCandidates.ParsedTable],
         fiscalYearEnd: String?,
         docID: String
     ) async -> SegmentInfoChoice {
@@ -240,7 +240,7 @@ extension FakeRevenueRecognitionColumnDecider: SegmentInfoDeciding {
             columns: columns, tables: tables, fiscalYearEnd: fiscalYearEnd, docID: docID)
         var filled = SegmentInfoLLMNormalizer.choiceByFillingMetricRows(
             column: column, metricRows: metricRows, fiscalYearEnd: fiscalYearEnd)
-        if let selected, selected == RevenueRecognitionColumnNormalizer.noneOfThese {
+        if let selected, selected == RevenueTableColumnNormalizer.noneOfThese {
             filled.column = column
         }
         return filled

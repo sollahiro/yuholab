@@ -51,9 +51,9 @@ import Testing
     private static func normalizeRR(
         _ extracted: ExtractedBreakdown, sales: Double?, pick: String? = nil
     ) async -> BreakdownSnapshot? {
-        let (snapshot, _) = await RevenueRecognitionColumnNormalizer.normalize(
+        let (snapshot, _) = await RevenueTableColumnNormalizer.normalize(
             extracted, consolidatedSales: sales,
-            decider: FakeRevenueRecognitionColumnDecider(selected: pick),
+            decider: FakeRevenueTableColumnDecider(selected: pick),
             fiscalYearEnd: "2025-03-31", docID: "S-rr-unit")
         return snapshot
     }
@@ -130,7 +130,7 @@ import Testing
         let sales = 1_000_000_000.0
         let (snapshotOrNil, _) = await SegmentInfoLLMNormalizer.normalize(
             extracted, consolidatedSales: sales,
-            decider: FakeRevenueRecognitionColumnDecider(),
+            decider: FakeRevenueTableColumnDecider(),
             fiscalYearEnd: "2025-03-31",
             docID: "S-yen"
         )
@@ -155,7 +155,7 @@ import Testing
         let sales = 100 * Financial.millionYen
         let (snapshotOrNil, _) = await GeographyBreakdownLLMNormalizer.normalize(
             extracted, consolidatedSales: sales,
-            decider: FakeRevenueRecognitionColumnDecider(),
+            decider: FakeRevenueTableColumnDecider(),
             fiscalYearEnd: "2026-03-31",
             docID: "S-geo-unit")
         let snapshot = try #require(snapshotOrNil)

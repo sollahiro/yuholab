@@ -108,6 +108,10 @@ For each golden file the PR touches (deleting a file, or only deleting lines fro
    `source: code=8604 fy_end=2025-03-31 doc_id=S100XXXX page=123 field=<field or row>`
    (`row=` works in place of `field=`, and `pdf_page=` in place of `page=`). A note in a
    commit message covers every golden file in that commit.
+   **Type renames** need no note: list each as `OldName<TAB>NewName` in
+   `scripts/ci/golden-renames.tsv`. A Swift golden file is exempt only when applying the list to the
+   base file gives the head file exactly. An entry counts only when the old type is declared in base
+   and gone in head, and the new one is declared only in head.
 2. **Checksums.** If `smoke/smoke_expected/*.json` changes, `.checksums.json` must
    change in the same PR and verify. Only that directory has a checksum manifest.
 3. **No bulk regeneration.** The check fails when the golden JSON files change by more than

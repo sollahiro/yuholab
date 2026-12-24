@@ -148,6 +148,26 @@ python3 -c 'import json; json.dump({"rows":[{"label":f"r{i}","value":i} for i in
 manifest; git add -A && git commit -qm "regen" -m "$NOTE"
 expect 1 "golden: bulk regeneration fails" $G
 expect 0 "golden: bulk regeneration allowed with approval label" env GOLDEN_BULK_APPROVED=true $G
+RG="SwiftTests/BlueTickerTests/XGoldenTests.swift"
+branch g-rename-base
+echo 'struct OldParser {}' > Sources/App/Parser.swift
+printf 'import Testing\n@Suite struct XGoldenTests { let p = OldParser(); let v = 1 }\n' > $RG
+git add -A && git commit -qm "add parser"
+RB=$(git rev-parse HEAD); RC="scripts/ci/golden-rules.sh --base $RB --head HEAD"
+rename() { git checkout -q -B "$1" "$RB"; printf 'OldParser\tNewParser\n' > scripts/ci/golden-renames.tsv
+  sed -i 's/OldParser/NewParser/' Sources/App/Parser.swift $RG; }
+rename g-rename
+git add -A && git commit -qm "rename parser"
+expect 0 "golden: listed type rename passes without a note" $RC
+rename g-rename-value
+sed -i 's/v = 1/v = 2/' $RG
+git add -A && git commit -qm "rename parser"
+expect 1 "golden: type rename with a changed value still fails" $RC
+git checkout -q -B g-rename-fake "$RB"
+printf 'XValueA\tXValueB\n' > scripts/ci/golden-renames.tsv
+sed -i 's/v = 1/v = XValueB/' $RG
+git add -A && git commit -qm "not a rename"
+expect 1 "golden: listed names that are not renamed types still fail" $RC
 branch g-notgolden
 mkdir -p workers/feed-rss/test-fixtures && echo '{}' > workers/feed-rss/test-fixtures/a.json
 git add -A && git commit -qm "rss fixture"

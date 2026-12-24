@@ -7,13 +7,13 @@ import Testing
 
 @Suite struct NestedGeographyHeaderLeafTests {
     @Test func perColumnJoinStillDropsBareGeographyLeaf() {
-        #expect(RevenueRecognitionCandidates.joinHeaderParts(["欧米", "米国"]) == "欧米")
+        #expect(RevenueTableCandidates.joinHeaderParts(["欧米", "米国"]) == "欧米")
         #expect(
-            RevenueRecognitionCandidates.joinHeaderParts(["欧米", "アイルランド"])
+            RevenueTableCandidates.joinHeaderParts(["欧米", "アイルランド"])
                 == "欧米 / アイルランド")
-        #expect(RevenueRecognitionCandidates.joinHeaderParts(["欧米", "その他"]) == "欧米 / その他")
-        #expect(RevenueRecognitionCandidates.joinHeaderParts(["日本", "日本"]) == "日本")
-        #expect(RevenueRecognitionCandidates.joinHeaderParts(["合計", "合計"]) == "合計")
+        #expect(RevenueTableCandidates.joinHeaderParts(["欧米", "その他"]) == "欧米 / その他")
+        #expect(RevenueTableCandidates.joinHeaderParts(["日本", "日本"]) == "日本")
+        #expect(RevenueTableCandidates.joinHeaderParts(["合計", "合計"]) == "合計")
     }
 
     @Test func siblingNestedChildrenRestoreDroppedBareGeographyLeaf() {
@@ -36,7 +36,7 @@ import Testing
             </table>
             """
         let tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
-        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
+        let parsed = RevenueTableCandidates.parse(tables: tables)
         let headers = parsed[0].columnHeaders.values.sorted()
         #expect(headers.contains("欧米 / 米国"))
         #expect(headers.contains("欧米 / アイルランド"))
@@ -62,7 +62,7 @@ import Testing
             </table>
             """
         let tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
-        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
+        let parsed = RevenueTableCandidates.parse(tables: tables)
         let headers = Set(parsed[0].columnHeaders.values)
         #expect(headers.contains("欧米 / 米国"))
         #expect(headers.contains("欧米 / 欧州"))
@@ -90,7 +90,7 @@ import Testing
             </table>
             """
         let tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "セグメント情報")
-        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
+        let parsed = RevenueTableCandidates.parse(tables: tables)
         let headers = Set(parsed[0].columnHeaders.values)
         #expect(headers.contains("電子・半導体"))
         #expect(headers.contains("パルプ・古紙"))
@@ -112,7 +112,7 @@ import Testing
             </table>
             """
         let tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "地域ごとの情報")
-        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
+        let parsed = RevenueTableCandidates.parse(tables: tables)
         let unresolved = parsed[0].unresolvedNestedGeographyHeaders
         #expect(unresolved.count == 1)
         #expect(unresolved[0].parent == "欧米")

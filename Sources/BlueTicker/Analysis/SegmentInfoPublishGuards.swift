@@ -29,9 +29,9 @@ enum SegmentInfoPublishGuards {
 
     static func apply(
         rows: [BreakdownRow],
-        allTables: [RevenueRecognitionCandidates.ParsedTable],
-        selectedTable: RevenueRecognitionCandidates.ParsedTable?,
-        selectedColumn: RevenueRecognitionCandidates.AmountColumn?,
+        allTables: [RevenueTableCandidates.ParsedTable],
+        selectedTable: RevenueTableCandidates.ParsedTable?,
+        selectedColumn: RevenueTableCandidates.AmountColumn?,
         fiscalYearEnd: String?,
         needsReview: inout Bool,
         warnings: inout [String]
@@ -68,11 +68,11 @@ enum SegmentInfoPublishGuards {
     }
 
     static func isNumericOrCodeLabel(_ label: String) -> Bool {
-        let compact = RevenueRecognitionCandidates.compactCell(label)
+        let compact = RevenueTableCandidates.compactCell(label)
             .replacingOccurrences(of: ",", with: "")
             .replacingOccurrences(of: "，", with: "")
         guard !compact.isEmpty else { return false }
-        if RevenueRecognitionCandidates.isAmountCell(label) { return true }
+        if RevenueTableCandidates.isAmountCell(label) { return true }
         return compact.allSatisfy { ch in
             ch.isNumber || ch == "." || ch == "-" || ch == "△" || ch == "▲"
         }
@@ -94,9 +94,9 @@ enum SegmentInfoPublishGuards {
     private static func hasDuplicateSegmentLabels(_ segments: [BreakdownRow]) -> Bool {
         var groupsByLabel: [String: [String]] = [:]
         for row in segments {
-            let label = RevenueRecognitionCandidates.compactCell(row.labelRaw)
+            let label = RevenueTableCandidates.compactCell(row.labelRaw)
             guard !label.isEmpty else { continue }
-            let group = RevenueRecognitionCandidates.compactCell(row.categoryGroup ?? "")
+            let group = RevenueTableCandidates.compactCell(row.categoryGroup ?? "")
             groupsByLabel[label, default: []].append(group)
         }
         for (label, groups) in groupsByLabel {
@@ -117,7 +117,7 @@ enum SegmentInfoPublishGuards {
     /// 最上位（group 空かラベルと同じ）は1回だけ、残りはそれぞれ別の事業名の group のときだけ
     /// 重なりとみなさない。
     private static func isNestedAndTopLevelOther(label: String, groups: [String]) -> Bool {
-        guard RevenueRecognitionTableStructure.isOtherResidualLabel(label) else { return false }
+        guard RevenueTableStructure.isOtherResidualLabel(label) else { return false }
         let nested = groups.filter { !$0.isEmpty && $0 != label }
         guard groups.count - nested.count <= 1, Set(nested).count == nested.count else { return false }
         return nested.allSatisfy { $0 != label && !isMetricAsSegmentLabel($0) }
@@ -129,16 +129,16 @@ enum SegmentInfoPublishGuards {
     }
 
     static func isMetricAsSegmentLabel(_ label: String) -> Bool {
-        let compact = RevenueRecognitionCandidates.compactCell(label)
+        let compact = RevenueTableCandidates.compactCell(label)
         if SegmentInfoLLMNormalizer.isMetricRowLabel(compact) { return true }
         return extraMetricMarkers.contains { compact.contains($0) }
     }
 
     private static func looksLikeRevenueTypeCategories(_ segments: [BreakdownRow]) -> Bool {
         let core = segments.map(\.labelRaw).filter {
-            let token = RevenueRecognitionCandidates.compactCell($0)
+            let token = RevenueTableCandidates.compactCell($0)
             return !token.isEmpty && !token.contains("その他")
-                && !RevenueRecognitionCandidates.isTotalLabel(token)
+                && !RevenueTableCandidates.isTotalLabel(token)
         }
         guard !core.isEmpty else { return false }
         return core.allSatisfy { label in
@@ -148,8 +148,8 @@ enum SegmentInfoPublishGuards {
 
     static func looksLikeGeographyLabels(_ labels: [String]) -> Bool {
         let core = labels.filter {
-            let token = RevenueRecognitionCandidates.compactCell($0)
-            return !token.contains("その他") && !RevenueRecognitionCandidates.isTotalLabel(token)
+            let token = RevenueTableCandidates.compactCell($0)
+            return !token.contains("その他") && !RevenueTableCandidates.isTotalLabel(token)
         }
         guard !core.isEmpty else { return false }
         let geo = core.filter(isGeographyLikeLabel)
@@ -157,13 +157,13 @@ enum SegmentInfoPublishGuards {
     }
 
     static func isGeographyLikeLabel(_ label: String) -> Bool {
-        let token = RevenueRecognitionCandidates.compactCell(label)
-        if RevenueRecognitionTableStructure.isBareGeographyLabel(token) { return true }
-        if RevenueRecognitionTableStructure.isGeographyHeading(token) { return true }
+        let token = RevenueTableCandidates.compactCell(label)
+        if RevenueTableStructure.isBareGeographyLabel(token) { return true }
+        if RevenueTableStructure.isGeographyHeading(token) { return true }
         let parts = token.components(separatedBy: " / ")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-        return parts.contains { RevenueRecognitionTableStructure.isBareGeographyLabel($0) }
+        return parts.contains { RevenueTableStructure.isBareGeographyLabel($0) }
     }
 
     private static func looksLikeGeographyGroupPrefix(_ segments: [BreakdownRow]) -> Bool {
@@ -178,13 +178,13 @@ enum SegmentInfoPublishGuards {
     }
 
     static func hasProductOrBusinessTable(
-        _ tables: [RevenueRecognitionCandidates.ParsedTable],
-        besides selected: RevenueRecognitionCandidates.ParsedTable?
+        _ tables: [RevenueTableCandidates.ParsedTable],
+        besides selected: RevenueTableCandidates.ParsedTable?
     ) -> Bool {
         tables.contains { table in
             if table.tableIndex == selected?.tableIndex { return false }
             // 前期の日本/アジア報告セグメント表は製品表ではない（3600 S100YHMW）。
-            if RevenueRecognitionTableStructure.tableAxis(of: table) == .geography {
+            if RevenueTableStructure.tableAxis(of: table) == .geography {
                 return false
             }
             return hasProductOrBusinessLabels(table)
@@ -192,7 +192,7 @@ enum SegmentInfoPublishGuards {
     }
 
     static func hasProductOrBusinessLabels(
-        _ table: RevenueRecognitionCandidates.ParsedTable
+        _ table: RevenueTableCandidates.ParsedTable
     ) -> Bool {
         let labels = businessLikeLabels(in: table)
         if labels.count >= 2 { return true }
@@ -200,42 +200,42 @@ enum SegmentInfoPublishGuards {
     }
 
     private static func businessLikeLabels(
-        in table: RevenueRecognitionCandidates.ParsedTable
+        in table: RevenueTableCandidates.ParsedTable
     ) -> [String] {
         var labels: [String] = []
         for item in table.items {
-            let token = RevenueRecognitionCandidates.compactCell(item.label)
+            let token = RevenueTableCandidates.compactCell(item.label)
             guard !token.isEmpty else { continue }
-            if RevenueRecognitionCandidates.isTotalLabel(token) { continue }
+            if RevenueTableCandidates.isTotalLabel(token) { continue }
             if token.contains("その他") { continue }
             if isGeographyLikeLabel(token) { continue }
             if isMetricAsSegmentLabel(token) { continue }
             if isNumericOrCodeLabel(token) { continue }
-            if RevenueRecognitionCandidates.isStubAxisHeader(token) { continue }
-            if RevenueRecognitionTableStructure.isDisclosureOmissionProse(token) { continue }
+            if RevenueTableCandidates.isStubAxisHeader(token) { continue }
+            if RevenueTableStructure.isDisclosureOmissionProse(token) { continue }
             labels.append(token)
         }
         if !labels.isEmpty { return labels }
         for header in table.columnHeaders.values {
-            let token = RevenueRecognitionCandidates.compactCell(header)
+            let token = RevenueTableCandidates.compactCell(header)
             let leaf = token.components(separatedBy: " / ").last ?? token
             guard !leaf.isEmpty else { continue }
-            if RevenueRecognitionCandidates.isTotalLabel(leaf) { continue }
+            if RevenueTableCandidates.isTotalLabel(leaf) { continue }
             if SegmentInfoLLMNormalizer.isSkippedTotalColumn(token) { continue }
             if isGeographyLikeLabel(leaf) { continue }
             if isMetricAsSegmentLabel(leaf) { continue }
             if isNumericOrCodeLabel(leaf) { continue }
-            if RevenueRecognitionCandidates.isPeriodHeadingLabel(leaf) { continue }
-            if RevenueRecognitionCandidates.isStubAxisHeader(leaf) { continue }
-            if RevenueRecognitionTableStructure.isDisclosureOmissionProse(leaf) { continue }
+            if RevenueTableCandidates.isPeriodHeadingLabel(leaf) { continue }
+            if RevenueTableCandidates.isStubAxisHeader(leaf) { continue }
+            if RevenueTableStructure.isDisclosureOmissionProse(leaf) { continue }
             labels.append(leaf)
         }
         return labels
     }
 
     static func isPriorEraTable(
-        _ table: RevenueRecognitionCandidates.ParsedTable,
-        among tables: [RevenueRecognitionCandidates.ParsedTable],
+        _ table: RevenueTableCandidates.ParsedTable,
+        among tables: [RevenueTableCandidates.ParsedTable],
         fiscalYearEnd: String?
     ) -> Bool {
         if tables.contains(where: { $0.period == "当期" }) && table.period == "前期" {
@@ -263,7 +263,7 @@ enum SegmentInfoPublishGuards {
     }
 
     static func eraNumber(in text: String) -> Int? {
-        let compact = RevenueRecognitionCandidates.compactCell(text)
+        let compact = RevenueTableCandidates.compactCell(text)
         guard !compact.isEmpty else { return nil }
         guard let eraRegex = try? NSRegularExpression(pattern: #"第([0-9]+)期"#) else {
             return nil
@@ -285,13 +285,13 @@ enum SegmentInfoPublishGuards {
     }
 
     private static func isPriorPeriodSelection(
-        selectedColumn: RevenueRecognitionCandidates.AmountColumn?,
-        selectedTable: RevenueRecognitionCandidates.ParsedTable?,
-        allTables: [RevenueRecognitionCandidates.ParsedTable],
+        selectedColumn: RevenueTableCandidates.AmountColumn?,
+        selectedTable: RevenueTableCandidates.ParsedTable?,
+        allTables: [RevenueTableCandidates.ParsedTable],
         fiscalYearEnd: String?
     ) -> Bool {
         guard let selectedColumn, let selectedTable else { return false }
-        if RevenueRecognitionColumnNormalizer.isPriorOnlyColumn(
+        if RevenueTableColumnNormalizer.isPriorOnlyColumn(
             selectedColumn, table: selectedTable)
         {
             return true
@@ -320,7 +320,7 @@ enum SegmentInfoPublishGuards {
     }
 
     static func years(in text: String) -> [Int] {
-        let compact = RevenueRecognitionCandidates.compactCell(text)
+        let compact = RevenueTableCandidates.compactCell(text)
         guard let regex = try? NSRegularExpression(pattern: #"((?:19|20)\d{2})"#) else {
             return []
         }

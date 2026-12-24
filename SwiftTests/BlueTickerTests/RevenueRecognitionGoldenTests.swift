@@ -103,22 +103,22 @@ import Testing
             ["", "1年以内", "1年超", "合計"],
             ["残存履行義務", "10", "20", "30"],
         ]
-        #expect(RevenueRecognitionCandidates.isContractBalanceTable(remaining))
+        #expect(RevenueTableCandidates.isContractBalanceTable(remaining))
         let costAsset = [
             ["", "当期末"],
             ["契約の履行のためのコストから認識した資産", "1,000"],
         ]
-        #expect(RevenueRecognitionCandidates.isContractBalanceTable(costAsset))
+        #expect(RevenueTableCandidates.isContractBalanceTable(costAsset))
         let product = [
             ["", "金額"],
             ["油脂・乳製品", "410,483"],
             ["顧客との契約から生じる収益", "4,751,616"],
         ]
-        #expect(!RevenueRecognitionCandidates.isContractBalanceTable(product))
+        #expect(!RevenueTableCandidates.isContractBalanceTable(product))
     }
 
     @Test func emptyLeadingCellStillReadsProductLabel() {
-        let table = RevenueRecognitionCandidates.parse(tables: [
+        let table = RevenueTableCandidates.parse(tables: [
             BreakdownTable(
                 heading: BreakdownExtractor.revenueRecognitionHeading,
                 markdown: """
@@ -138,8 +138,8 @@ import Testing
         }
         let groups: [String] = parsed.groups.map(\.group)
         let totals: Set<String> = Set(parsed.totals.map(\.label))
-        let groupCloserIsGroup: Bool = RevenueRecognitionCandidates.isGroupSubtotalLabel("自動車分野計")
-        let groupCloserIsTotal: Bool = RevenueRecognitionCandidates.isTotalLabel("自動車分野計")
+        let groupCloserIsGroup: Bool = RevenueTableCandidates.isGroupSubtotalLabel("自動車分野計")
+        let groupCloserIsTotal: Bool = RevenueTableCandidates.isTotalLabel("自動車分野計")
         #expect(itemLabels.contains("サーマルシステム"))
         #expect(itemLabels.contains("パワトレインシステム"))
         #expect(hasThermalItem)
@@ -149,7 +149,7 @@ import Testing
         #expect(itemLabels.contains("自動車分野計") == false)
         #expect(groupCloserIsGroup)
         #expect(groupCloserIsTotal == false)
-        let (rows, _) = RevenueRecognitionCandidates.buildRows(table: parsed, column: 2)
+        let (rows, _) = RevenueTableCandidates.buildRows(table: parsed, column: 2)
         let thermalRow: Bool = rows.contains {
             $0.category == "サーマルシステム" && $0.categoryGroup == "自動車分野"
         }
@@ -159,7 +159,7 @@ import Testing
         let closerAsRow: Bool = rows.contains {
             $0.categoryGroup.contains("自動車分野計") || $0.category == "自動車分野計"
         }
-        let total = RevenueRecognitionCandidates.tableTotal(table: parsed, column: 2)
+        let total = RevenueTableCandidates.tableTotal(table: parsed, column: 2)
         let totalLabel: String? = total?.label
         let totalAmount: Double? = total?.amount
         #expect(thermalRow)
@@ -221,7 +221,7 @@ import Testing
         let expectedDenom: Double = yen(7_161_777)
         let needsReview: Bool = snapshot.needsReview
         let priorWarning: Bool = snapshot.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningPriorPeriod)
+            RevenueTableColumnNormalizer.warningPriorPeriod)
         #expect(other)
         #expect(closerAsRow == false)
         #expect(totalAsRow == false)
@@ -318,20 +318,20 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let parsed = RevenueRecognitionCandidates.parse(tables: extracted.tables)
-        let columns = RevenueRecognitionCandidates.amountColumns(in: parsed)
-        let constraint = RevenueRecognitionTableStructure.axisConstraint(tables: parsed)
-        let offered = RevenueRecognitionColumnNormalizer.offeredColumns(
+        let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
+        let columns = RevenueTableCandidates.amountColumns(in: parsed)
+        let constraint = RevenueTableStructure.axisConstraint(tables: parsed)
+        let offered = RevenueTableColumnNormalizer.offeredColumns(
             columns, tables: parsed, constraint: constraint)
         let offeredIndexes: Set<Int> = Set(offered.map(\.tableIndex))
         #expect(offeredIndexes == [1])
         let selectedTable = try #require(parsed.first { $0.tableIndex == 1 })
         let selectedColumn = try #require(offered.first { $0.tableIndex == 1 })
-        let selectedTotal = RevenueRecognitionCandidates.tableTotal(
+        let selectedTotal = RevenueTableCandidates.tableTotal(
             table: selectedTable, column: selectedColumn.column)
         #expect(selectedTotal?.amount == 235_888)
-        let decider = FakeRevenueRecognitionColumnDecider()
-        let (snapshot, _) = await RevenueRecognitionColumnNormalizer.normalize(
+        let decider = FakeRevenueTableColumnDecider()
+        let (snapshot, _) = await RevenueTableColumnNormalizer.normalize(
             extracted, consolidatedSales: yen(235_888), decider: decider,
             fiscalYearEnd: "2026-03-31", docID: "S100YFQC")
         let row = try #require(snapshot)
@@ -340,7 +340,7 @@ import Testing
             label: "ＮＣ旋盤", amount: yen(34_304))
         let needsReview: Bool = row.needsReview
         let priorWarning: Bool = row.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningPriorPeriod)
+            RevenueTableColumnNormalizer.warningPriorPeriod)
         let denominator: Double = row.denominator
         let expectedDenom: Double = yen(235_888)
         #expect(lathe)
@@ -379,18 +379,18 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let parsed = RevenueRecognitionCandidates.parse(tables: extracted.tables)
-        let productAxis: RevenueRecognitionTableStructure.TableAxis =
-            RevenueRecognitionTableStructure.tableAxis(of: parsed[0])
-        let customerAxis: RevenueRecognitionTableStructure.TableAxis =
-            RevenueRecognitionTableStructure.tableAxis(of: parsed[1])
-        let constraint: RevenueRecognitionTableStructure.AxisConstraint =
-            RevenueRecognitionTableStructure.axisConstraint(tables: parsed)
+        let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
+        let productAxis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
+        let customerAxis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[1])
+        let constraint: RevenueTableStructure.AxisConstraint =
+            RevenueTableStructure.axisConstraint(tables: parsed)
         #expect(productAxis == .productOrBusiness)
         #expect(customerAxis == .customer)
         #expect(constraint == .productOnly)
-        let decider = FakeRevenueRecognitionColumnDecider(selected: "t1_c1", confidence: 0.77)
-        let (snapshot, _) = await RevenueRecognitionColumnNormalizer.normalize(
+        let decider = FakeRevenueTableColumnDecider(selected: "t1_c1", confidence: 0.77)
+        let (snapshot, _) = await RevenueTableColumnNormalizer.normalize(
             extracted, consolidatedSales: nil, decider: decider,
             fiscalYearEnd: "2026-03-31", docID: "S100Y9T1")
         let row = try #require(snapshot)
@@ -542,12 +542,12 @@ import Testing
     }
 
     @Test func ownMediaAdIsCategoryNotPeriodHeading() {
-        #expect(RevenueRecognitionCandidates.isPeriodHeadingLabel("自社メディア広告") == false)
-        #expect(RevenueRecognitionCandidates.isPeriodHeadingLabel("当連結会計年度") == true)
+        #expect(RevenueTableCandidates.isPeriodHeadingLabel("自社メディア広告") == false)
+        #expect(RevenueTableCandidates.isPeriodHeadingLabel("当連結会計年度") == true)
         // source: code=6762 fy_end=2021-03-31 doc_id=S100LMH9 page=139 field=geography year-sliced header 2021年度 / 日本
-        #expect(RevenueRecognitionCandidates.isPeriodHeadingLabel("2021年度") == true)
-        #expect(RevenueRecognitionCandidates.isPeriodHeadingLabel("2021年度 / 日本") == true)
-        #expect(RevenueRecognitionCandidates.isPeriodHeadingLabel("日本") == false)
+        #expect(RevenueTableCandidates.isPeriodHeadingLabel("2021年度") == true)
+        #expect(RevenueTableCandidates.isPeriodHeadingLabel("2021年度 / 日本") == true)
+        #expect(RevenueTableCandidates.isPeriodHeadingLabel("日本") == false)
     }
 
     /// 7413 S100YKKP: prod currently stores labels shifted by one row (油脂 instead of
@@ -700,7 +700,7 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let parsed = RevenueRecognitionCandidates.parse(tables: extracted.tables)
+        let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
         let current = try #require(parsed.first { $0.tableIndex == 1 } ?? parsed.last)
         let groups: [String] = current.groups.map(\.group)
         let expectedGroups: [String] = [
@@ -743,7 +743,7 @@ import Testing
             let category: String? = segments[index].category
             let amount: Double = segments[index].amount
             let expectedAmount: Double = yen(row.2)
-            let expectedLabel: String = RevenueRecognitionCandidates.displayLabel(
+            let expectedLabel: String = RevenueTableCandidates.displayLabel(
                 categoryGroup: row.0, category: row.1)
             let label: String? = segments[index].label
             #expect(group == row.0)
@@ -837,13 +837,13 @@ import Testing
         }
         let otherRevenue: Bool = segments.contains { $0.label == "その他収益" }
         let kei: Bool = segments.contains { $0.label == "計" || $0.categoryGroup == "計" }
-        let isOtherRevenueTotal: Bool = RevenueRecognitionCandidates.isTotalLabel("その他収益")
-        let isOtherProductTotal: Bool = RevenueRecognitionCandidates.isTotalLabel("その他")
+        let isOtherRevenueTotal: Bool = RevenueTableCandidates.isTotalLabel("その他収益")
+        let isOtherProductTotal: Bool = RevenueTableCandidates.isTotalLabel("その他")
         let denominator: Double = snapshot.denominator
         let expectedDenom: Double = sen(1_365_823)
         let needsReview: Bool = snapshot.needsReview
         let parallel: Bool = snapshot.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningParallelDimensions)
+            RevenueTableColumnNormalizer.warningParallelDimensions)
         #expect(cyber)
         #expect(diag)
         #expect(cons)
@@ -890,7 +890,7 @@ import Testing
         let expectedDenom: Double = yen(163_434)
         let needsReview: Bool = snapshot.needsReview
         let parallel: Bool = snapshot.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningParallelDimensions)
+            RevenueTableColumnNormalizer.warningParallelDimensions)
         #expect(segmentCount == 2)
         #expect(mechatro)
         #expect(supply)
@@ -918,14 +918,14 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let parsed = RevenueRecognitionCandidates.parse(tables: extracted.tables)
-        let axis: RevenueRecognitionTableStructure.TableAxis =
-            RevenueRecognitionTableStructure.tableAxis(of: parsed[0])
-        let constraint: RevenueRecognitionTableStructure.AxisConstraint =
-            RevenueRecognitionTableStructure.axisConstraint(tables: parsed)
-        let timingWins: Bool = RevenueRecognitionTableStructure.isTimingAxisLabel(
+        let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
+        let constraint: RevenueTableStructure.AxisConstraint =
+            RevenueTableStructure.axisConstraint(tables: parsed)
+        let timingWins: Bool = RevenueTableStructure.isTimingAxisLabel(
             "一時点で移転される財又はサービス")
-        let notProduct: Bool = RevenueRecognitionTableStructure.isProductAxisLabel(
+        let notProduct: Bool = RevenueTableStructure.isProductAxisLabel(
             "一時点で移転される財又はサービス")
         #expect(axis == .timing)
         #expect(constraint == .customerOrTimingOnly)
@@ -934,7 +934,7 @@ import Testing
         let snapshot = try await run(html: html, docID: "S100YSV9", fyEnd: "2026-04-30", pick: "t0_c1")
         let needsReview: Bool = snapshot.needsReview
         let axisWarning: Bool = snapshot.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningCustomerOrTimingAxis)
+            RevenueTableColumnNormalizer.warningCustomerOrTimingAxis)
         #expect(needsReview)
         #expect(axisWarning)
     }
@@ -955,19 +955,19 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let parsed = RevenueRecognitionCandidates.parse(tables: extracted.tables)
+        let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
         let data = try #require(parsed.first { !$0.items.isEmpty } ?? parsed.last)
-        let axis: RevenueRecognitionTableStructure.TableAxis =
-            RevenueRecognitionTableStructure.tableAxis(of: data)
-        let constraint: RevenueRecognitionTableStructure.AxisConstraint =
-            RevenueRecognitionTableStructure.axisConstraint(tables: parsed)
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: data)
+        let constraint: RevenueTableStructure.AxisConstraint =
+            RevenueTableStructure.axisConstraint(tables: parsed)
         #expect(axis == .timing)
         #expect(constraint == .customerOrTimingOnly)
         let snapshot = try await run(
             html: html, docID: "S100YI32", fyEnd: "2026-03-31", pick: "t0_c1")
         let needsReview: Bool = snapshot.needsReview
         let axisWarning: Bool = snapshot.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningCustomerOrTimingAxis)
+            RevenueTableColumnNormalizer.warningCustomerOrTimingAxis)
         #expect(needsReview)
         #expect(axisWarning)
     }
@@ -990,18 +990,18 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let parsed = RevenueRecognitionCandidates.parse(tables: extracted.tables)
-        let axis: RevenueRecognitionTableStructure.TableAxis =
-            RevenueRecognitionTableStructure.tableAxis(of: parsed[0])
-        let constraint: RevenueRecognitionTableStructure.AxisConstraint =
-            RevenueRecognitionTableStructure.axisConstraint(tables: parsed)
+        let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
+        let constraint: RevenueTableStructure.AxisConstraint =
+            RevenueTableStructure.axisConstraint(tables: parsed)
         #expect(axis == .customer)
         #expect(constraint == .customerOrTimingOnly)
         let snapshot = try await run(
             html: html, docID: "S100YICN", fyEnd: "2026-03-31", pick: "t0_c1")
         let needsReview: Bool = snapshot.needsReview
         let axisWarning: Bool = snapshot.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningCustomerOrTimingAxis)
+            RevenueTableColumnNormalizer.warningCustomerOrTimingAxis)
         #expect(needsReview)
         #expect(axisWarning)
     }
@@ -1027,18 +1027,18 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let parsed = RevenueRecognitionCandidates.parse(tables: extracted.tables)
-        let axis: RevenueRecognitionTableStructure.TableAxis =
-            RevenueRecognitionTableStructure.tableAxis(of: parsed[0])
-        let constraint: RevenueRecognitionTableStructure.AxisConstraint =
-            RevenueRecognitionTableStructure.axisConstraint(tables: parsed)
+        let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
+        let constraint: RevenueTableStructure.AxisConstraint =
+            RevenueTableStructure.axisConstraint(tables: parsed)
         #expect(axis == .customer)
         #expect(constraint == .customerOrTimingOnly)
         let snapshot = try await run(
             html: html, docID: "S100Z4Q1", fyEnd: "2026-03-31", pick: "t0_c1")
         let needsReview: Bool = snapshot.needsReview
         let axisWarning: Bool = snapshot.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningCustomerOrTimingAxis)
+            RevenueTableColumnNormalizer.warningCustomerOrTimingAxis)
         #expect(needsReview)
         #expect(axisWarning)
     }
@@ -1058,23 +1058,23 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let decider = FakeRevenueRecognitionColumnDecider(selected: "t0_c1", confidence: 0.9)
-        let (snapshot, _) = await RevenueRecognitionColumnNormalizer.normalize(
+        let decider = FakeRevenueTableColumnDecider(selected: "t0_c1", confidence: 0.9)
+        let (snapshot, _) = await RevenueTableColumnNormalizer.normalize(
             extracted, consolidatedSales: 1_319_000_000, decider: decider,
             fiscalYearEnd: "2026-03-31", docID: "S100R5UA")
         let row = try #require(snapshot)
         let needsReview: Bool = row.needsReview
         let undercoverage: Bool = row.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningDenominatorUndercoverage)
+            RevenueTableColumnNormalizer.warningDenominatorUndercoverage)
         let mismatch: Bool = row.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningTableSumMismatch)
+            RevenueTableColumnNormalizer.warningTableSumMismatch)
         let emitted: Double = row.rows.filter { $0.rowKind == "segment" }.reduce(0) { $0 + $1.amount }
         #expect(needsReview)
         #expect(undercoverage)
         #expect(mismatch == false)
         #expect(emitted == sen(7_000))
         #expect(row.denominator == 1_319_000_000)
-        #expect(row.warnings.contains(RevenueRecognitionColumnNormalizer.warningSingleRowTable))
+        #expect(row.warnings.contains(RevenueTableColumnNormalizer.warningSingleRowTable))
         #expect(
             isPubliclyInsufficientRevenueRecognition(
                 segmentCount: 1, emittedSum: emitted))
@@ -1105,22 +1105,22 @@ import Testing
                     markdown: markdown, period: "当期", unitCaption: "百万円")
             ],
             facts: [])
-        let parsed = try #require(RevenueRecognitionCandidates.parse(tables: extracted.tables).first)
-        #expect(RevenueRecognitionColumnNormalizer.hasRecognizedOtherRevenue(parsed) == false)
+        let parsed = try #require(RevenueTableCandidates.parse(tables: extracted.tables).first)
+        #expect(RevenueTableColumnNormalizer.hasRecognizedOtherRevenue(parsed) == false)
         let itemLabels: [String] = parsed.items.map(\.label)
         #expect(itemLabels == ["不動産賃貸管理事業に付随する収入"])
-        let decider = FakeRevenueRecognitionColumnDecider(selected: "t0_c1", confidence: 0.85)
-        let (snapshot, _) = await RevenueRecognitionColumnNormalizer.normalize(
+        let decider = FakeRevenueTableColumnDecider(selected: "t0_c1", confidence: 0.85)
+        let (snapshot, _) = await RevenueTableColumnNormalizer.normalize(
             extracted, consolidatedSales: 391_000_000, decider: decider,
             fiscalYearEnd: "2026-03-31", docID: "S100YJZT")
         let row = try #require(snapshot)
         let needsReview: Bool = row.needsReview
         let undercoverage: Bool = row.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningDenominatorUndercoverage)
+            RevenueTableColumnNormalizer.warningDenominatorUndercoverage)
         let singleRow: Bool = row.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningSingleRowTable)
+            RevenueTableColumnNormalizer.warningSingleRowTable)
         let zeroSum: Bool = row.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningZeroEmittedSum)
+            RevenueTableColumnNormalizer.warningZeroEmittedSum)
         let emitted: Double = row.rows.filter { $0.rowKind == "segment" }.reduce(0) { $0 + $1.amount }
         // その他の収益（注）391 は reconciling 行で分母を覆う。公開しないのは単一行・明細 0 のため。
         #expect(needsReview)
@@ -1158,16 +1158,16 @@ import Testing
                     markdown: markdown, period: "当期", unitCaption: "百万円")
             ],
             facts: [])
-        let decider = FakeRevenueRecognitionColumnDecider(selected: "t0_c1", confidence: 0.82)
-        let (snapshot, _) = await RevenueRecognitionColumnNormalizer.normalize(
+        let decider = FakeRevenueTableColumnDecider(selected: "t0_c1", confidence: 0.82)
+        let (snapshot, _) = await RevenueTableColumnNormalizer.normalize(
             extracted, consolidatedSales: 1_137_000_000, decider: decider,
             fiscalYearEnd: "2024-03-31", docID: "S100TUOL")
         let row = try #require(snapshot)
         let needsReview: Bool = row.needsReview
         let undercoverage: Bool = row.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningDenominatorUndercoverage)
+            RevenueTableColumnNormalizer.warningDenominatorUndercoverage)
         let singleRow: Bool = row.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningSingleRowTable)
+            RevenueTableColumnNormalizer.warningSingleRowTable)
         let emitted: Double = row.rows.filter { $0.rowKind == "segment" }.reduce(0) { $0 + $1.amount }
         // その他の収益（注）1,130 は reconciling 行で分母を覆う。公開しないのは単一行のため。
         #expect(needsReview)
@@ -1191,16 +1191,16 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let decider = FakeRevenueRecognitionColumnDecider(selected: "t0_c1", confidence: 0.9)
-        let (snapshot, _) = await RevenueRecognitionColumnNormalizer.normalize(
+        let decider = FakeRevenueTableColumnDecider(selected: "t0_c1", confidence: 0.9)
+        let (snapshot, _) = await RevenueTableColumnNormalizer.normalize(
             extracted, consolidatedSales: 391_000_000, decider: decider,
             fiscalYearEnd: "2026-03-31", docID: "S100ZERO")
         let row = try #require(snapshot)
         let needsReview: Bool = row.needsReview
         let singleRow: Bool = row.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningSingleRowTable)
+            RevenueTableColumnNormalizer.warningSingleRowTable)
         let zeroSum: Bool = row.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningZeroEmittedSum)
+            RevenueTableColumnNormalizer.warningZeroEmittedSum)
         let emitted: Double = row.rows.filter { $0.rowKind == "segment" }.reduce(0) { $0 + $1.amount }
         #expect(needsReview)
         #expect(singleRow)
@@ -1231,18 +1231,18 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let parsed = RevenueRecognitionCandidates.parse(tables: extracted.tables)
-        let axis: RevenueRecognitionTableStructure.TableAxis =
-            RevenueRecognitionTableStructure.tableAxis(of: parsed[0])
-        let constraint: RevenueRecognitionTableStructure.AxisConstraint =
-            RevenueRecognitionTableStructure.axisConstraint(tables: parsed)
+        let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
+        let constraint: RevenueTableStructure.AxisConstraint =
+            RevenueTableStructure.axisConstraint(tables: parsed)
         #expect(axis == .geography)
         #expect(constraint == .geographyOnly)
         let snapshot = try await run(
             html: html, docID: "S100YLC6", fyEnd: "2026-03-31", pick: "t0_c2")
         let needsReview: Bool = snapshot.needsReview
         let geoWarning: Bool = snapshot.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningGeographyAxisOnly)
+            RevenueTableColumnNormalizer.warningGeographyAxisOnly)
         #expect(needsReview)
         #expect(geoWarning)
     }
@@ -1267,15 +1267,15 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let parsed = RevenueRecognitionCandidates.parse(tables: extracted.tables)
-        let axis: RevenueRecognitionTableStructure.TableAxis =
-            RevenueRecognitionTableStructure.tableAxis(of: parsed[0])
+        let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
         #expect(axis == .geography)
         let snapshot = try await run(
             html: html, docID: "S100YG3Q", fyEnd: "2026-03-31", pick: "t0_c1")
         #expect(snapshot.needsReview)
         #expect(
-            snapshot.warnings.contains(RevenueRecognitionColumnNormalizer.warningGeographyAxisOnly)
+            snapshot.warnings.contains(RevenueTableColumnNormalizer.warningGeographyAxisOnly)
                 || snapshot.warnings.contains(
                     SegmentInfoPublishGuards.warningGeographyWhileProductExists))
     }
@@ -1316,15 +1316,15 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let parsed = RevenueRecognitionCandidates.parse(tables: extracted.tables)
-        let axis: RevenueRecognitionTableStructure.TableAxis =
-            RevenueRecognitionTableStructure.tableAxis(of: parsed[0])
+        let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
         #expect(axis == .customer)
         let snapshot = try await run(
             html: html, docID: "S100VTPA", fyEnd: "2025-02-28", pick: "t0_c2")
         let needsReview: Bool = snapshot.needsReview
         let axisWarning: Bool = snapshot.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningCustomerOrTimingAxis)
+            RevenueTableColumnNormalizer.warningCustomerOrTimingAxis)
         #expect(needsReview)
         #expect(axisWarning)
     }
@@ -1349,17 +1349,17 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let parsed = RevenueRecognitionCandidates.parse(tables: extracted.tables)
-        let axis: RevenueRecognitionTableStructure.TableAxis =
-            RevenueRecognitionTableStructure.tableAxis(of: parsed[0])
+        let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
         #expect(axis == .customer)
         let snapshot = try await run(
             html: html, docID: "S100P7P6", fyEnd: "2025-03-31", pick: "t0_c1")
         let needsReview: Bool = snapshot.needsReview
         let axisWarning: Bool = snapshot.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningCustomerOrTimingAxis)
+            RevenueTableColumnNormalizer.warningCustomerOrTimingAxis)
         let priorWarning: Bool = snapshot.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningPriorPeriod)
+            RevenueTableColumnNormalizer.warningPriorPeriod)
         #expect(needsReview)
         #expect(axisWarning)
         #expect(priorWarning)
@@ -1381,15 +1381,15 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let parsed = RevenueRecognitionCandidates.parse(tables: extracted.tables)
-        let axis: RevenueRecognitionTableStructure.TableAxis =
-            RevenueRecognitionTableStructure.tableAxis(of: parsed[0])
+        let parsed = RevenueTableCandidates.parse(tables: extracted.tables)
+        let axis: RevenueTableStructure.TableAxis =
+            RevenueTableStructure.tableAxis(of: parsed[0])
         #expect(axis == .customer)
         let snapshot = try await run(
             html: html, docID: "S100OHPV", fyEnd: "2026-03-31", pick: "t0_c1")
         let needsReview: Bool = snapshot.needsReview
         let axisWarning: Bool = snapshot.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningCustomerOrTimingAxis)
+            RevenueTableColumnNormalizer.warningCustomerOrTimingAxis)
         #expect(needsReview)
         #expect(axisWarning)
     }
@@ -1567,8 +1567,8 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let decider = FakeRevenueRecognitionColumnDecider(selected: "t0_c1", confidence: 0.9)
-        let (snapshot, _) = await RevenueRecognitionColumnNormalizer.normalize(
+        let decider = FakeRevenueTableColumnDecider(selected: "t0_c1", confidence: 0.9)
+        let (snapshot, _) = await RevenueTableColumnNormalizer.normalize(
             extracted, consolidatedSales: yen(1_257_941), decider: decider,
             fiscalYearEnd: "2025-12-31", docID: "S100XTBJ")
         let row = try #require(snapshot)
@@ -1583,7 +1583,7 @@ import Testing
         let segmentCount: Int = segments.count
         let needsReview: Bool = row.needsReview
         let mismatch: Bool = row.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningTableSumMismatch)
+            RevenueTableColumnNormalizer.warningTableSumMismatch)
         #expect(segmentCount == 4)
         #expect(japan)
         #expect(overseas)
@@ -1597,16 +1597,16 @@ import Testing
     }
 
     @Test func emittedSumExceedingDenominatorSetsTableSumMismatch() {
-        let rows: [RevenueRecognitionCandidates.BuiltRow] = [
+        let rows: [RevenueTableCandidates.BuiltRow] = [
             .init(categoryGroup: "製商品売上高", category: nil, amount: 1_077_803, isPartial: false, rowKind: "segment"),
             .init(categoryGroup: "日本", category: nil, amount: 472_365, isPartial: false, rowKind: "segment"),
             .init(categoryGroup: "海外", category: nil, amount: 605_437, isPartial: false, rowKind: "segment"),
         ]
-        let exceeds: Bool = RevenueRecognitionCandidates.emittedSumExceedsCap(
+        let exceeds: Bool = RevenueTableCandidates.emittedSumExceedsCap(
             rows, cap: 1_257_941)
-        let collapsed = RevenueRecognitionCandidates.collapseParentChildRows(rows)
+        let collapsed = RevenueTableCandidates.collapseParentChildRows(rows)
         let collapsedCount: Int = collapsed.count
-        let collapsedExceeds: Bool = RevenueRecognitionCandidates.emittedSumExceedsCap(
+        let collapsedExceeds: Bool = RevenueTableCandidates.emittedSumExceedsCap(
             collapsed, cap: 1_257_941)
         #expect(exceeds)
         #expect(collapsedCount == 2)
@@ -1615,13 +1615,13 @@ import Testing
 
     /// 6140: 列見出しの単位キャプションは結合しない。
     @Test func yjmm6140UnitCaptionIsDroppedFromHeaderJoin() async throws {
-        let joined: String = RevenueRecognitionCandidates.joinHeaderParts(
+        let joined: String = RevenueTableCandidates.joinHeaderParts(
             ["(単位：百万円)", "その他"])
-        let stubAndUnit: String = RevenueRecognitionCandidates.joinHeaderParts(
+        let stubAndUnit: String = RevenueTableCandidates.joinHeaderParts(
             ["業界の名称", "(単位：百万円)", "電子・半導体"])
         #expect(joined == "その他")
         #expect(stubAndUnit == "電子・半導体")
-        #expect(RevenueRecognitionCandidates.isUnitCaptionHeader("(単位：百万円)"))
+        #expect(RevenueTableCandidates.isUnitCaptionHeader("(単位：百万円)"))
         let html = """
             <p>当連結会計年度（自 2025年4月1日 至 2026年3月31日）</p>
             <p>（単位：百万円）</p>
@@ -1670,7 +1670,7 @@ import Testing
               <tr><td>外部顧客への売上高</td><td>83</td></tr>
             </table>
             """
-        let heading: Bool = RevenueRecognitionTableStructure.isProductOrBusinessHeading("品種別")
+        let heading: Bool = RevenueTableStructure.isProductOrBusinessHeading("品種別")
         #expect(heading)
         let snapshot = try await run(html: html, docID: "S100YKHR", fyEnd: "2026-03-31", pick: "t0_c1")
         let segments = snapshot.rows.filter { $0.rowKind == "segment" }
@@ -1702,17 +1702,17 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let decider = FakeRevenueRecognitionColumnDecider(selected: "t1_c1", confidence: 0.49)
-        let (snapshot, audit) = await RevenueRecognitionColumnNormalizer.normalize(
+        let decider = FakeRevenueTableColumnDecider(selected: "t1_c1", confidence: 0.49)
+        let (snapshot, audit) = await RevenueTableColumnNormalizer.normalize(
             extracted, consolidatedSales: 7_000, decider: decider,
             fiscalYearEnd: "2026-03-31", docID: "S100LOW")
         let row = try #require(snapshot)
         #expect(row.needsReview)
-        #expect(row.warnings.contains(RevenueRecognitionColumnNormalizer.warningLowConfidence))
+        #expect(row.warnings.contains(RevenueTableColumnNormalizer.warningLowConfidence))
         #expect(audit?.jev?.calls.first?.probability == 0.49)
         #expect(audit?.columnJev?.calls.first?.probability == 0.49)
-        #expect(RevenueRecognitionColumnNormalizer.confidenceThreshold == 0.5)
-        #expect(RevenueRecognitionColumnNormalizer.confidenceThreshold < 0.75)
+        #expect(RevenueTableColumnNormalizer.confidenceThreshold == 0.5)
+        #expect(RevenueTableColumnNormalizer.confidenceThreshold < 0.75)
     }
 
     @Test func atConfidenceThresholdDoesNotSetNeedsReview() async throws {
@@ -1725,13 +1725,13 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let decider = FakeRevenueRecognitionColumnDecider(selected: "t1_c1", confidence: 0.5)
-        let (snapshot, _) = await RevenueRecognitionColumnNormalizer.normalize(
+        let decider = FakeRevenueTableColumnDecider(selected: "t1_c1", confidence: 0.5)
+        let (snapshot, _) = await RevenueTableColumnNormalizer.normalize(
             extracted, consolidatedSales: 4_751_616_000, decider: decider,
             fiscalYearEnd: "2026-03-31", docID: "S100EDGE")
         let row = try #require(snapshot)
         #expect(row.needsReview == false)
-        #expect(!row.warnings.contains(RevenueRecognitionColumnNormalizer.warningLowConfidence))
+        #expect(!row.warnings.contains(RevenueTableColumnNormalizer.warningLowConfidence))
     }
 
     @Test func noneOfTheseReturnsNoSnapshot() async throws {
@@ -1744,15 +1744,15 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let decider = FakeRevenueRecognitionColumnDecider(
-            selected: RevenueRecognitionColumnNormalizer.noneOfThese, confidence: 0.95,
+        let decider = FakeRevenueTableColumnDecider(
+            selected: RevenueTableColumnNormalizer.noneOfThese, confidence: 0.95,
             pNone: 0.9)
-        let (snapshot, audit) = await RevenueRecognitionColumnNormalizer.normalize(
+        let (snapshot, audit) = await RevenueTableColumnNormalizer.normalize(
             extracted, consolidatedSales: 7_000, decider: decider,
             fiscalYearEnd: "2026-03-31", docID: "S100NONE")
         #expect(snapshot == nil)
-        #expect(audit?.jev?.calls.first?.selected == RevenueRecognitionColumnNormalizer.noneOfThese)
-        #expect(audit?.columnJev?.calls.first?.selected == RevenueRecognitionColumnNormalizer.noneOfThese)
+        #expect(audit?.jev?.calls.first?.selected == RevenueTableColumnNormalizer.noneOfThese)
+        #expect(audit?.columnJev?.calls.first?.selected == RevenueTableColumnNormalizer.noneOfThese)
         #expect(audit?.columnJev != nil)
     }
 
@@ -1770,7 +1770,7 @@ import Testing
         let snapshot = try await run(html: html, docID: "S100UCHI", fyEnd: "2026-03-31", pick: "t0_c1")
         let needsReview: Bool = snapshot.needsReview
         let singleRow: Bool = snapshot.warnings.contains(
-            RevenueRecognitionColumnNormalizer.warningSingleRowTable)
+            RevenueTableColumnNormalizer.warningSingleRowTable)
         #expect(needsReview)
         #expect(singleRow)
         let segments = snapshot.rows.filter { $0.rowKind == "segment" }
@@ -1795,17 +1795,17 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let decider = FakeRevenueRecognitionColumnDecider(
-            selected: RevenueRecognitionColumnNormalizer.noneOfThese, confidence: 0.4,
+        let decider = FakeRevenueTableColumnDecider(
+            selected: RevenueTableColumnNormalizer.noneOfThese, confidence: 0.4,
             pNone: 0.6)
-        let (snapshot, audit) = await RevenueRecognitionColumnNormalizer.normalize(
+        let (snapshot, audit) = await RevenueTableColumnNormalizer.normalize(
             extracted, consolidatedSales: 7_000, decider: decider,
             fiscalYearEnd: "2026-03-31", docID: "S100YRWH")
         let row = try #require(snapshot)
         #expect(row.needsReview)
-        #expect(row.warnings.contains(RevenueRecognitionColumnNormalizer.warningNoneOfTheseOverridden))
+        #expect(row.warnings.contains(RevenueTableColumnNormalizer.warningNoneOfTheseOverridden))
         #expect(row.rows.isEmpty == false)
-        #expect(audit?.columnJev?.calls.first?.selected != RevenueRecognitionColumnNormalizer.noneOfThese)
+        #expect(audit?.columnJev?.calls.first?.selected != RevenueTableColumnNormalizer.noneOfThese)
         #expect(audit?.notes.contains("p_none=0.6") == true)
     }
 
@@ -1873,13 +1873,13 @@ import Testing
             </table>
             """
         let table = try parsedCurrent(html)
-        let (built, _) = RevenueRecognitionCandidates.buildRows(table: table, column: 1)
+        let (built, _) = RevenueTableCandidates.buildRows(table: table, column: 1)
         let labels: [String] = built.map { $0.category ?? $0.categoryGroup }
         let amounts: [Double] = built.map(\.amount)
         #expect(labels == ["医薬品", "その他 (注)"] || labels == ["医薬品", "その他"])
         #expect(amounts == [453_283, 11])
         // 子を持たない平らな表は畳まない。
-        let flat = RevenueRecognitionCandidates.indentedTopLevelRows([100, 50, 30], total: 180)
+        let flat = RevenueTableCandidates.indentedTopLevelRows([100, 50, 30], total: 180)
         #expect(flat == nil)
     }
 
@@ -1976,17 +1976,17 @@ import Testing
         #expect(denominator == expectedDenom)
         #expect(totalAsRow == false)
         #expect(snapshot.needsReview == false)
-        #expect(RevenueRecognitionCandidates.isTotalLabel("外部顧客に対する売上高"))
-        #expect(RevenueRecognitionCandidates.isTotalLabel("外部顧客への収益"))
-        #expect(RevenueRecognitionCandidates.isTotalLabel("小計"))
-        #expect(RevenueRecognitionCandidates.isTotalLabel("売上高"))
-        #expect(RevenueRecognitionCandidates.isTotalLabel("（小計）"))
-        #expect(RevenueRecognitionCandidates.isTotalLabel("計"))
-        #expect(RevenueRecognitionCandidates.isTotalLabel("その他の収益"))
-        #expect(RevenueRecognitionCandidates.isTotalLabel("その他収益"))
-        #expect(!RevenueRecognitionCandidates.isTotalLabel("自動車分野計"))
-        #expect(RevenueRecognitionCandidates.isGroupSubtotalLabel("自動車分野計"))
-        #expect(RevenueRecognitionCandidates.groupNameFromSubtotal("自動車分野計") == "自動車分野")
+        #expect(RevenueTableCandidates.isTotalLabel("外部顧客に対する売上高"))
+        #expect(RevenueTableCandidates.isTotalLabel("外部顧客への収益"))
+        #expect(RevenueTableCandidates.isTotalLabel("小計"))
+        #expect(RevenueTableCandidates.isTotalLabel("売上高"))
+        #expect(RevenueTableCandidates.isTotalLabel("（小計）"))
+        #expect(RevenueTableCandidates.isTotalLabel("計"))
+        #expect(RevenueTableCandidates.isTotalLabel("その他の収益"))
+        #expect(RevenueTableCandidates.isTotalLabel("その他収益"))
+        #expect(!RevenueTableCandidates.isTotalLabel("自動車分野計"))
+        #expect(RevenueTableCandidates.isGroupSubtotalLabel("自動車分野計"))
+        #expect(RevenueTableCandidates.groupNameFromSubtotal("自動車分野計") == "自動車分野")
     }
 
     @Test func y9513092ParenthesizedLinesArePartialUnderBusiness() async throws {
@@ -2201,7 +2201,7 @@ import Testing
     }
 
     @Test func yjee1807WrappedSameAmountRowsMerge() {
-        let merged = RevenueRecognitionCandidates.mergeWrappedRows([
+        let merged = RevenueTableCandidates.mergeWrappedRows([
             .init(categoryGroup: "システムインテグレー", category: nil, amount: 1_000, isPartial: false, rowKind: "segment"),
             .init(categoryGroup: "ションサービス", category: nil, amount: 1_000, isPartial: false, rowKind: "segment"),
             .init(categoryGroup: "その他", category: nil, amount: 200, isPartial: false, rowKind: "segment"),
@@ -2213,7 +2213,7 @@ import Testing
     }
 
     @Test func tableSumMismatchAgainstOwnTotalSetsNeedsReview() {
-        let table = RevenueRecognitionCandidates.ParsedTable(
+        let table = RevenueTableCandidates.ParsedTable(
             tableIndex: 0,
             grid: [
                 ["", "金額"],
@@ -2232,9 +2232,9 @@ import Testing
             totals: [.init(label: "顧客との契約から生じる収益", row: 3)],
             groups: []
         )
-        let (rows, _) = RevenueRecognitionCandidates.buildRows(table: table, column: 1)
-        #expect(RevenueRecognitionCandidates.tableSumMismatch(rows: rows, table: table, column: 1))
-        let total = RevenueRecognitionCandidates.tableTotal(table: table, column: 1)
+        let (rows, _) = RevenueTableCandidates.buildRows(table: table, column: 1)
+        #expect(RevenueTableCandidates.tableSumMismatch(rows: rows, table: table, column: 1))
+        let total = RevenueTableCandidates.tableTotal(table: table, column: 1)
         #expect(total?.label == "顧客との契約から生じる収益")
     }
 
@@ -2252,14 +2252,14 @@ import Testing
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let decider = FakeRevenueRecognitionColumnDecider(selected: "t0_c1", confidence: 0.9)
-        let (snapshot, _) = await RevenueRecognitionColumnNormalizer.normalize(
+        let decider = FakeRevenueTableColumnDecider(selected: "t0_c1", confidence: 0.9)
+        let (snapshot, _) = await RevenueTableColumnNormalizer.normalize(
             extracted, consolidatedSales: 100 * Financial.millionYen, decider: decider,
             fiscalYearEnd: "2026-03-31", docID: "S100YK9A")
         let row = try #require(snapshot)
         #expect(row.needsReview)
         #expect(row.rows.isEmpty)
-        #expect(row.warnings.contains(RevenueRecognitionColumnNormalizer.warningNoCategoryRows))
+        #expect(row.warnings.contains(RevenueTableColumnNormalizer.warningNoCategoryRows))
     }
 
     @Test func replacingJevKeepsColumnJev() {
@@ -2290,7 +2290,7 @@ import Testing
     }
 
     @Test func shortSumWithoutUchiSetsNeedsReviewAndDoesNotMarkPartial() {
-        let table = RevenueRecognitionCandidates.ParsedTable(
+        let table = RevenueTableCandidates.ParsedTable(
             tableIndex: 0,
             grid: [
                 ["", "金額"],
@@ -2310,13 +2310,13 @@ import Testing
             totals: [.init(label: "顧客との契約から生じる収益", row: 4)],
             groups: [.init(group: "日本", row: 1)]
         )
-        let (rows, needsReview) = RevenueRecognitionCandidates.buildRows(table: table, column: 1)
+        let (rows, needsReview) = RevenueTableCandidates.buildRows(table: table, column: 1)
         #expect(needsReview)
         let noPartial: Bool = rows.allSatisfy { !$0.isPartial }
         let categories: Set<String?> = Set(rows.map(\.category))
         let expectedCategories: Set<String?> = ["関東", "関西"]
-        let sumOff: Bool = RevenueRecognitionCandidates.sumMatches(700, subtotal: 1_000, itemCount: 2)
-        let sumOn: Bool = RevenueRecognitionCandidates.sumMatches(998, subtotal: 1_000, itemCount: 2)
+        let sumOff: Bool = RevenueTableCandidates.sumMatches(700, subtotal: 1_000, itemCount: 2)
+        let sumOn: Bool = RevenueTableCandidates.sumMatches(998, subtotal: 1_000, itemCount: 2)
         #expect(noPartial)
         #expect(categories == expectedCategories)
         #expect(sumOff == false)
@@ -2324,53 +2324,53 @@ import Testing
     }
 
     @Test func stripNoteMarkerFromTotalAndDisplayLabelIsCategoryOrGroup() {
-        #expect(RevenueRecognitionCandidates.stripNoteMarker("その他の収益（注）１") == "その他の収益")
-        #expect(RevenueRecognitionCandidates.stripNoteMarker("タイヤ(注１)") == "タイヤ")
-        #expect(RevenueRecognitionCandidates.stripNoteMarker("その他(注２)") == "その他")
-        #expect(RevenueRecognitionCandidates.stripNoteMarker("その他の収入(注)") == "その他の収入")
-        #expect(RevenueRecognitionCandidates.stripNoteMarker("その他の収入（注）") == "その他の収入")
-        let header: String = RevenueRecognitionCandidates.joinHeaderParts(
+        #expect(RevenueTableCandidates.stripNoteMarker("その他の収益（注）１") == "その他の収益")
+        #expect(RevenueTableCandidates.stripNoteMarker("タイヤ(注１)") == "タイヤ")
+        #expect(RevenueTableCandidates.stripNoteMarker("その他(注２)") == "その他")
+        #expect(RevenueTableCandidates.stripNoteMarker("その他の収入(注)") == "その他の収入")
+        #expect(RevenueTableCandidates.stripNoteMarker("その他の収入（注）") == "その他の収入")
+        let header: String = RevenueTableCandidates.joinHeaderParts(
             ["業界の名称", "電子・半導体"])
         #expect(header == "電子・半導体")
-        #expect(RevenueRecognitionCandidates.isStubAxisHeader("業界の名称"))
-        #expect(RevenueRecognitionCandidates.isStubAxisHeader("報告セグメント"))
-        #expect(RevenueRecognitionCandidates.isStubAxisHeader("報告セグメント（耐火物関連事業）"))
-        #expect(RevenueRecognitionCandidates.joinHeaderParts(["報告セグメント", "日本事業"]) == "日本事業")
-        #expect(RevenueRecognitionCandidates.joinHeaderParts(["その他", "その他"]) == "その他")
+        #expect(RevenueTableCandidates.isStubAxisHeader("業界の名称"))
+        #expect(RevenueTableCandidates.isStubAxisHeader("報告セグメント"))
+        #expect(RevenueTableCandidates.isStubAxisHeader("報告セグメント（耐火物関連事業）"))
+        #expect(RevenueTableCandidates.joinHeaderParts(["報告セグメント", "日本事業"]) == "日本事業")
+        #expect(RevenueTableCandidates.joinHeaderParts(["その他", "その他"]) == "その他")
         #expect(
-            RevenueRecognitionCandidates.joinHeaderParts(
+            RevenueTableCandidates.joinHeaderParts(
                 ["みずほフィナンシャルグループ（連結）", "リテール・事業法人カンパニー"])
                 == "リテール・事業法人カンパニー")
         #expect(
-            RevenueRecognitionCandidates.joinHeaderParts(
+            RevenueTableCandidates.joinHeaderParts(
                 ["当連結会計年度", "建設機械・車両"])
                 == "建設機械・車両")
         #expect(
-            RevenueRecognitionCandidates.joinHeaderParts(
+            RevenueTableCandidates.joinHeaderParts(
                 ["北東アジア・欧州／米州・アジアパシフィック", "板紙"])
                 == "板紙")
-        let unitHeader: String = RevenueRecognitionCandidates.joinHeaderParts(
+        let unitHeader: String = RevenueTableCandidates.joinHeaderParts(
             ["(単位：百万円)", "その他"])
         #expect(unitHeader == "その他")
         #expect(
-            RevenueRecognitionCandidates.joinHeaderParts(["海外売上高", "アジア"]) == "アジア")
+            RevenueTableCandidates.joinHeaderParts(["海外売上高", "アジア"]) == "アジア")
         #expect(
-            RevenueRecognitionCandidates.joinHeaderParts(["海外", "アジア"]) == "アジア")
+            RevenueTableCandidates.joinHeaderParts(["海外", "アジア"]) == "アジア")
         // source: code=2802 fy_end=2026-03-31 doc_id=S100Y992 page=0 field=geography 見出しアジア/タイ 185,626百万円（page は未記録。XBRL の表から取得）
         #expect(
-            RevenueRecognitionCandidates.joinHeaderParts(["アジア", "タイ"]) == "タイ（アジア）")
+            RevenueTableCandidates.joinHeaderParts(["アジア", "タイ"]) == "タイ（アジア）")
         // source: code=4612 fy_end=2026-03-31 doc_id=S100XU2S page=0 field=geography 見出しアジア/アジア（中国を除く）（page は未記録。XBRL の表から取得）
         #expect(
-            RevenueRecognitionCandidates.joinHeaderParts(["アジア", "アジア（中国を除く）"])
+            RevenueTableCandidates.joinHeaderParts(["アジア", "アジア（中国を除く）"])
                 == "アジア（中国を除く）")
         #expect(
-            RevenueRecognitionCandidates.joinHeaderParts(["その他の地域", "豪州"]) == "豪州")
+            RevenueTableCandidates.joinHeaderParts(["その他の地域", "豪州"]) == "豪州")
         #expect(
-            RevenueRecognitionCandidates.joinHeaderParts(["その他の地域", "その他"])
+            RevenueTableCandidates.joinHeaderParts(["その他の地域", "その他"])
                 == "その他の地域その他")
         #expect(
-            RevenueRecognitionCandidates.joinHeaderParts(["(1) 売上高", "日本"]) == "日本")
-        let north: String = RevenueRecognitionCandidates.displayLabel(
+            RevenueTableCandidates.joinHeaderParts(["(1) 売上高", "日本"]) == "日本")
+        let north: String = RevenueTableCandidates.displayLabel(
             categoryGroup: "（海外）", category: "北米")
         let appliance: String = BreakdownRowPayload.displayLabel(
             categoryGroup: "（ディスカウントストア）", category: "家電製品")
@@ -2425,22 +2425,22 @@ import Testing
         return snapshot
     }
 
-    private func parsedCurrent(_ html: String) throws -> RevenueRecognitionCandidates.ParsedTable {
+    private func parsedCurrent(_ html: String) throws -> RevenueTableCandidates.ParsedTable {
         let tables = BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係")
-        let parsed = RevenueRecognitionCandidates.parse(tables: tables)
+        let parsed = RevenueTableCandidates.parse(tables: tables)
         return try #require(parsed.first { $0.tableIndex == 1 } ?? parsed.last)
     }
 
     private func run(
         html: String, docID: String, fyEnd: String, pick: String,
-        rowRoleDecider: (any RevenueRecognitionRowRoleDeciding)? = nil
+        rowRoleDecider: (any RevenueTableRowRoleDeciding)? = nil
     ) async throws -> BreakdownSnapshot {
         let extracted = ExtractedBreakdown(
             method: "html_table",
             tables: BreakdownExtractor.allTablesFromHtml(html, defaultHeading: "収益認識関係"),
             facts: [])
-        let decider = FakeRevenueRecognitionColumnDecider(selected: pick, confidence: 0.9)
-        let (snapshot, _) = await RevenueRecognitionColumnNormalizer.normalize(
+        let decider = FakeRevenueTableColumnDecider(selected: pick, confidence: 0.9)
+        let (snapshot, _) = await RevenueTableColumnNormalizer.normalize(
             extracted, consolidatedSales: nil, decider: decider, fiscalYearEnd: fyEnd, docID: docID,
             rowRoleDecider: rowRoleDecider)
         return try #require(snapshot)
@@ -2552,15 +2552,15 @@ import Testing
 }
 
 /// 対象行の文字列が指定の接頭辞で始まれば説明、そうでなければ見出しと答えるスタブ。
-struct StubRowRoleDecider: RevenueRecognitionRowRoleDeciding {
+struct StubRowRoleDecider: RevenueTableRowRoleDeciding {
     var descriptionPrefix: String
     func classifyRow(grid: [[String]], row: Int, docID: String) async -> JevChoiceAggregate.Sample {
         let text = grid[row].first { !$0.isEmpty } ?? ""
         let answer = text.hasPrefix(descriptionPrefix)
-            ? RevenueRecognitionRowRoleJev.descriptionKey : RevenueRecognitionRowRoleJev.headingKey
+            ? RevenueTableRowRoleJev.descriptionKey : RevenueTableRowRoleJev.headingKey
         return JevChoiceAggregate.Sample(
             selected: answer, probability: 0.97,
-            options: [RevenueRecognitionRowRoleJev.headingKey, RevenueRecognitionRowRoleJev.descriptionKey],
+            options: [RevenueTableRowRoleJev.headingKey, RevenueTableRowRoleJev.descriptionKey],
             model: "stub")
     }
 }

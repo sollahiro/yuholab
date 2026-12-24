@@ -22,7 +22,7 @@ enum GeographyBreakdownResolver {
     static func resolve(
         geography: ExtractedBreakdown,
         consolidatedSales: Double?,
-        columnDecider: (any RevenueRecognitionColumnDeciding)?,
+        columnDecider: (any RevenueTableColumnDeciding)?,
         labelsByTag: [String: String] = [:],
         fiscalYearEnd: String? = nil,
         docID: String = "",
