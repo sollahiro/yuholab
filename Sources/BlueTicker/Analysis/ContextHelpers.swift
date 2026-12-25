@@ -85,8 +85,14 @@ enum ContextHelpers {
         }
 
         // 条件2: IFRS/US-GAAP タグが存在し、かつ任意タグに NonConsolidated がある
-        let hasIfrsUsgaap = tagElements.keys.contains(where: { $0.contains("IFRS") || $0.contains("USGAAP") })
-        if hasIfrsUsgaap {
+        // 連結の数値 fact を持つ IFRS/US-GAAP タグが1つも無いときは対象外。連結財務諸表を作成せず
+        // 単体の財務諸表に IFRS 参考値を付ける提出者（6532 の FY2022〜24）は、IFRS タグが全部
+        // `_NonConsolidatedMember` で、ここを真にすると単体フォールバックが止まり現金・従業員などが欠ける。
+        let hasConsolidatedIfrsUsgaapFact = tagElements.contains { tag, ctxMap in
+            (tag.contains("IFRS") || tag.contains("USGAAP"))
+                && ctxMap.keys.contains(where: { allPureConsolidated.contains($0) })
+        }
+        if hasConsolidatedIfrsUsgaapFact {
             return tagElements.values.contains(where: {
                 $0.keys.contains(where: { $0.contains("_NonConsolidated") })
             })
