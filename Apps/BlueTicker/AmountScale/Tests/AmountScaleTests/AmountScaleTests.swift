@@ -134,4 +134,17 @@ import Testing
         // 「0.0」になる値だけは軸の単位で書かない
         #expect(AmountScale.scale(for: 400, in: .man) == nil)
     }
+
+    @Test func largeNetProfitAxisUsesCho() {
+        // 三菱UFJの純利益（通期の最大 約2.4兆）。「30,000億」にせず 0・1・2・3 兆。
+        let mufg = AmountScale.axis(lower: 0, upper: 2.42e12, count: 3)
+        #expect(mufg.scale.unit == .cho)
+        #expect(mufg.ticks == [0, 1e12, 2e12, 3e12])
+        #expect(AmountScale.scale(for: 1.6e12, in: .cho)?.unit == .cho)
+        // 億と兆の境目: 一番上の目盛りが 1 兆以上なら兆、1 兆未満なら億
+        #expect(AmountScale.axis(lower: 0, upper: 9.5e11, count: 3).scale.unit == .cho)
+        #expect(AmountScale.axis(lower: 0, upper: 1.0e12, count: 3).scale.unit == .cho)
+        #expect(AmountScale.axis(lower: 0, upper: 7.5e11, count: 3).scale.unit == .oku)
+        #expect(legendMatchesAxis([1.1e12, 2.3e11], unit: .cho))
+    }
 }
