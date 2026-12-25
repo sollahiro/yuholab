@@ -29,4 +29,31 @@ enum PeriodMatch {
         calendar.timeZone = TimeZone(identifier: "UTC")!
         return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
+
+    /// 推移表の書類と財務の最新年度の書類が違うとき（取り込みの時差）、推移表の `years_ago` が財務の年度の並びに対して
+    /// 何期ずれているかを推定する。戻り値 k は「推移表の years_ago a ＝ 財務の並びの a − k 番目」。
+    /// 推移表のほうが新しい（財務が未取り込みの新しい期末が推移表にある）ときは正。
+    /// 純利益 ÷ EPS ＝ 株数 が発行済株式数に近く、符号も合う並びだけを採る。2期未満しか確かめられない、
+    /// どの k も当てはまらない場合は nil（EPS は出さない）。
+    /// - Parameter netProfitByIndex: 財務の通期の純利益。新しい順の並び（0 が最新）をキーにする。
+    static func shift(
+        history: [(yearsAgo: Int, eps: Double?, issuedShares: Double?)],
+        netProfitByIndex: [Int: Double]
+    ) -> Int? {
+        for k in [1, -1, 2, -2] {
+            var checked = 0
+            var failures = 0
+            for point in history {
+                guard let eps = point.eps, eps != 0, let issued = point.issuedShares, issued > 0,
+                      let net = netProfitByIndex[point.yearsAgo - k], net != 0
+                else { continue }
+                checked += 1
+                let implied = net / eps
+                if implied <= 0 || implied / issued < 0.5 || implied / issued > 1.6 { failures += 1 }
+            }
+            // 分割の遡及修正が抜けた年度が1期あっても足りるよう、5期そろっているときだけ1期の食い違いを許す。
+            if checked >= 3, failures == 0 || (checked >= 5 && failures <= 1) { return k }
+        }
+        return nil
+    }
 }
