@@ -108,12 +108,10 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
     var nonCurrentAssets: Double?
     var currentLiabilities: Double?
     var netAssets: Double?
-    /// 最新 FY の Summary 一株当たり当期純利益。単位は円/株。
+    /// 年度ごとの EPS（円/株）。`/financials` は返さない。アプリが `/shares` の history から入れる（`applyingEps`）。
     var eps: Double?
     /// 分割・併合が未補正だった EPS を直した倍率（EPS をこの値で割った）。補正した年度だけ。アプリで足す。応答には無い。
     var epsSplitFactor: Double?
-    /// 最新 FY の Summary 一株当たり純資産。単位は円/株。
-    var bps: Double?
     /// 期末の発行済株式総数（自己株式を控除する前）。単位は株。
     var issuedShares: Double?
 
@@ -174,7 +172,6 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
         case currentLiabilities = "current_liabilities"
         case netAssets = "net_assets"
         case eps
-        case bps
         case issuedShares = "issued_shares"
         case businessProfit = "business_profit"
         case businessProfitMargin = "business_profit_margin"
