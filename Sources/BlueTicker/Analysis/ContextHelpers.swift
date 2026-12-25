@@ -74,7 +74,13 @@ enum ContextHelpers {
     /// 連結財務諸表ありの書類かどうかを返す。
     ///
     /// True の場合、この書類は連結グループを持つため、単体フォールバックを抑止すべき。
-    static func hasNonConsolidatedContexts(_ tagElements: XbrlTagElements) -> Bool {
+    ///
+    /// `ifrsReferenceFilerFallback` は Summary 組立専用。連結を作成せず単体の財務諸表に IFRS 参考値を
+    /// 付ける提出者（6532 の FY2022〜24）は、IFRS タグが全部 `_NonConsolidatedMember` で連結の数値 fact が
+    /// 1つも無い。このとき条件2を無効にし、単体フォールバックを止めない。notes / breakdown は false のまま。
+    static func hasNonConsolidatedContexts(
+        _ tagElements: XbrlTagElements, ifrsReferenceFilerFallback: Bool = false
+    ) -> Bool {
         let allPureConsolidated = Set(Xbrl.durationContextPatterns + Xbrl.instantContextPatterns)
 
         // 条件1: 同一タグに連結+NonConsolidated
@@ -86,7 +92,11 @@ enum ContextHelpers {
 
         // 条件2: IFRS/US-GAAP タグが存在し、かつ任意タグに NonConsolidated がある
         let hasIfrsUsgaap = tagElements.keys.contains(where: { $0.contains("IFRS") || $0.contains("USGAAP") })
-        if hasIfrsUsgaap {
+        let hasConsolidatedIfrsUsgaapFact = tagElements.contains { tag, ctxMap in
+            (tag.contains("IFRS") || tag.contains("USGAAP"))
+                && ctxMap.keys.contains(where: { allPureConsolidated.contains($0) })
+        }
+        if hasIfrsUsgaap && !(ifrsReferenceFilerFallback && !hasConsolidatedIfrsUsgaapFact) {
             return tagElements.values.contains(where: {
                 $0.keys.contains(where: { $0.contains("_NonConsolidated") })
             })

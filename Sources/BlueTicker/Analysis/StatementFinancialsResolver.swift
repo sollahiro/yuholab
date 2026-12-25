@@ -247,8 +247,9 @@ enum StatementFinancialsResolver {
         let maskedMain = tagElements.filter { mainTags.contains($0.key) }
         let maskedEquity = tagElements.filter { mainTags.union(equityTags).contains($0.key) }
         var durationFS = fieldSetFromDuration(
-            maskedMain, fillMissingIfrsPnLFromNonConsolidated: true)
-        var instantFS = fieldSetFromInstant(maskedMain)
+            maskedMain, fillMissingIfrsPnLFromNonConsolidated: true,
+            ifrsReferenceFilerFallback: true)
+        var instantFS = fieldSetFromInstant(maskedMain, ifrsReferenceFilerFallback: true)
         var equityDurationFS = fieldSetFromDuration(maskedEquity)
         // Statement 本表の当期行を FieldSet に載せる。CF 合計は既に本表行を直接読む。
         // 非連結のみ企業（ニッカトー 5367 / S100Y9NY）は PL/BS が
