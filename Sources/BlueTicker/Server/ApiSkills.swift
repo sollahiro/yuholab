@@ -198,7 +198,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
             ],
             instructions: """
                 有報・半期などの doc_id を知るときに使う。breakdown などの doc_id 指定の前段。
-                DB 同期済みなら DB から返し、未同期銘柄のみライブ EDINET 探索へフォールバックする。
+                DB 同期済みの書類のみ返す（未同期銘柄は 404。ライブ EDINET 探索はしない）。
                 例: GET /v1/companies/6103/filings?max_years=5
                 """
         ),

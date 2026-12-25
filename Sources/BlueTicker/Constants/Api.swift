@@ -52,9 +52,6 @@ public enum Api {
     /// Feed Update 応答の公開契約バージョン。形を破壊的に変えたときのみ +1。
     public static let feedSchemaVersion = 2
 
-    /// filings のライブ EDINET 探索フォールバック（DB 未同期銘柄）の応答待ち上限（秒）。
-    /// URLSession 既定（60s）より長めに取りつつ、リクエストが無期限に待たないようにする。
-    public static let filingsLiveTimeoutSeconds: Double = 90
     /// Feed Update で `limit` 件目が乗る暦日を全件そろえるときの 1 日あたり読み取り上限。
     /// 本番の listed 1 日最大は四半期報告書（140）1,432 件（2023-08-10）、半期報告書（160）693 件（2025-11-14）。
     /// 140 は廃止済みなので通常は届かない安全弁。
@@ -65,7 +62,7 @@ public enum Api {
     // 件数上限
     static let companySearchLimit = 50      // searchCompanies の返却上限
 
-    static let filingsMaxDocuments = 50     // server read（getFilings / filingsList）の filings 上限
+    static let filingsMaxDocuments = 50     // server read（filingsList）の filings 上限
 
     /// REST read パス（Routes.swift）で Neon cold-start（scale-to-zero 後の再接続）を
     /// 吸収するための DB リトライ設定。ingest（`withDbRetry` 既定値、最大10回・待ち合計約4分）より
