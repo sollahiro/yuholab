@@ -135,7 +135,7 @@ private struct RegionMapCanvas: View {
     /// 国ごとの「最も大きい外周」の面積と重心（経度・緯度）。数値の置き場所に使う。形状は変わらないので 1 回だけ計算する。
     private static let anchors: [String: (area: Double, lon: Double, lat: Double)] = {
         var result: [String: (area: Double, lon: Double, lat: Double)] = [:]
-        for (iso, rings) in WorldMapShapes.shapes.countries {
+        for (iso, rings) in WorldFrame.rings {
             var best: (area: Double, lon: Double, lat: Double)?
             for ring in rings where ring.count > 2 {
                 var twiceArea = 0.0, cx = 0.0, cy = 0.0
@@ -167,11 +167,12 @@ private struct RegionMapCanvas: View {
             let markers = WorldMapShapes.shapes.markers
             guard let iso = isos.first(where: { markers[$0]?.count == 2 }), let lonLat = markers[iso]
             else { return nil }
-            return (item, lonLat[0], lonLat[1], true)
+            let moved = WorldFrame.shifted(lonLat)
+            return (item, moved[0], moved[1], true)
         }
     }
 
-    private static let lonSpan = 360.0
+    private static let lonSpan = WorldFrame.span
     private static let latTop = 84.0
     private static let latBottom = -58.0
 
@@ -185,7 +186,7 @@ private struct RegionMapCanvas: View {
             // 拡大は、タップした位置が動かないように、その点を中心に広げ、ドラッグした分だけずらす（枠からはみ出た分は切れる）。
             var ez = zoom, ef = focus, ep = pan
             func base(_ lonLat: [Double]) -> CGPoint {
-                CGPoint(x: originX + (lonLat[0] + 180) * scale, y: originY + (Self.latTop - lonLat[1]) * scale)
+                CGPoint(x: originX + (lonLat[0] - WorldFrame.west) * scale, y: originY + (Self.latTop - lonLat[1]) * scale)
             }
             // 指定した国々の外周が枠の中央に収まる倍率にする（日本だけのときは、隣の大陸が見える程度まで引く）。
             if !fit.isEmpty, let box = RegionMapFit.bounds(of: fit) {
@@ -210,7 +211,7 @@ private struct RegionMapCanvas: View {
             }
             let baseColor = Theme.textMuted.opacity(0.18)
             // 先に全部を下地の色で塗り、そのあと塗る国だけ上から重ねる。
-            for (iso, rings) in shapes.countries {
+            for (iso, rings) in WorldFrame.rings {
                 var path = Path()
                 for ring in rings where ring.count > 2 {
                     path.move(to: point(ring[0]))
@@ -228,7 +229,7 @@ private struct RegionMapCanvas: View {
             // 110m に形状が無い小さな国・地域は点で出す（塗る国だけ）。数値より先に描き、数値が点に重ならないよう点の位置を空けておく。
             for (iso, lonLat) in shapes.markers where lonLat.count == 2 {
                 guard let rank = fills[iso] else { continue }
-                let center = point(lonLat)
+                let center = point(WorldFrame.shifted(lonLat))
                 placed.append(CGRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10))
                 let dot = Path(ellipseIn: CGRect(x: center.x - 3.5, y: center.y - 3.5, width: 7, height: 7))
                 context.fill(dot, with: .color(BreakdownPalette.color(rank)))
@@ -294,6 +295,32 @@ struct RegionViewToggle: View {
     }
 }
 
+/// 地図の東西の並べ方。太平洋を中心にして、日本が左、米国が右になるようにする（切れ目は大西洋）。
+/// 形状は国の外周ごとに東西をまとめてずらす（外周の経度の平均が西経15°より西なら +360°）ので、国が切れない。
+/// 表示範囲は西経18°（アフリカ西端）から東経348.6°（グリーンランド東端）まで。
+enum WorldFrame {
+    static let west = -18.0
+    static let span = 367.0
+    private static let threshold = -15.0
+
+    /// 国ごとの外周（東西をずらしたあと）。
+    static let rings: [String: [[[Double]]]] = {
+        WorldMapShapes.shapes.countries.mapValues { rings in
+            rings.map { ring in
+                guard ring.count > 2 else { return ring }
+                let mean = ring.reduce(0.0) { $0 + $1[0] } / Double(ring.count)
+                guard mean < threshold else { return ring }
+                return ring.map { [$0[0] + 360, $0[1]] }
+            }
+        }
+    }()
+
+    /// 1 点（経度・緯度）を同じ並びに合わせる。
+    static func shifted(_ lonLat: [Double]) -> [Double] {
+        lonLat[0] < threshold ? [lonLat[0] + 360, lonLat[1]] : lonLat
+    }
+}
+
 /// 地図の固定表示の範囲。塗った国の外周（形状が無い小国は点）を囲む長方形から決める。
 enum RegionMapFit {
     struct Bounds { var minLon: Double, maxLon: Double, minLat: Double, maxLat: Double }
@@ -302,10 +329,10 @@ enum RegionMapFit {
         let shapes = WorldMapShapes.shapes
         var points: [[Double]] = []
         for iso in isos {
-            if let rings = shapes.countries[iso] {
+            if let rings = WorldFrame.rings[iso] {
                 points += rings.flatMap { $0 }.filter { $0.count == 2 }
             } else if let marker = shapes.markers[iso], marker.count == 2 {
-                points.append(marker)
+                points.append(WorldFrame.shifted(marker))
             }
         }
         guard let minLon = points.map({ $0[0] }).min(), let maxLon = points.map({ $0[0] }).max(),
@@ -314,10 +341,10 @@ enum RegionMapFit {
         return Bounds(minLon: minLon, maxLon: maxLon, minLat: minLat, maxLat: maxLat)
     }
 
-    /// 塗った国が、世界の一部（経度 130° 以内・緯度 80° 以内）に収まるときはその国々、散らばるときは空。
+    /// 塗った国が、世界の一部（経度 180° 以内・緯度 80° 以内）に収まるときはその国々、散らばるときは空。
     static func compactCountries(painted: [String]) -> [String] {
         guard !painted.isEmpty, let box = bounds(of: painted) else { return [] }
-        let compact = box.maxLon - box.minLon <= 130 && box.maxLat - box.minLat <= 80
+        let compact = box.maxLon - box.minLon <= 180 && box.maxLat - box.minLat <= 80
         return compact ? painted : []
     }
 }
