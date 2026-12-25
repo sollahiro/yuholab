@@ -52,6 +52,7 @@ import Testing
     }
 
     @Test func airtripS100V0TIPriorOnlyInsuranceRevenueKeepsProfits() async throws {
+        // source: code=6191 fy_end=2024-09-30 doc_id=S100V0TI page=60 field=gross_profit,operating_profit,sga
         guard let dir = await Self.ensureAvailable("S100V0TI") else { return }
 
         let values = try #require(StatementFinancialsResolver.resolve(xbrlDir: dir))
