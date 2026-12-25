@@ -280,11 +280,11 @@ extension SharesResponse {
     /// 年度の対応は、通期の年度を期末の新しい順に並べて `years_ago` 番目に当てる（決算期変更で月が変わる会社や、
     /// 短い期を挟む会社でも、推移表は「期」を1つずつ並べているので並びで合う）。期末の間隔が長すぎて年度が抜けているとみなせる期から
     /// 先、および、決算月が変わっている会社で純利益と EPS の符号が食い違う期（対応が確かでない）は nil。
-    /// 最新年度の書類 ID が history の書類 ID と違うとき（取り込みの時差）と、history に値の無い年度（5期より前、取れなかった期）は nil。
+    /// 最新年度の書類 ID が history の書類 ID と違うとき（取り込みの時差）は、並びのずれを純利益÷EPS＝発行済株式数で確かめ、確かめられなければ nil。history に値の無い年度（5期より前、取れなかった期）は nil。
     func applyingEps(to years: [FinancialsYear]) -> [FinancialsYear] {
         var epsByEnd: [String: Double] = [:]
         var factorByEnd: [String: Double] = [:]
-        if let latest = Format.latestYear(years), latest.docId == docId {
+        if let latest = Format.latestYear(years) {
             let annual = years.filter { !$0.isFirstHalfOnly && !($0.fyEnd ?? "").isEmpty }
             let endByAgo = PeriodMatch.assign(periodEnds: annual.compactMap(\.fyEnd))
             // 決算月が変わっている会社だけ、並びの取り違えを符号で確かめる（優先配当などで黒字でも EPS がマイナスの会社を消さないため）。
@@ -294,17 +294,37 @@ extension SharesResponse {
                     guard let end = year.fyEnd, let net = year.netProfit else { return nil }
                     return (end, net)
                 }, uniquingKeysWith: { first, _ in first })
-            let factors = SplitAdjust.factors(points: history.map {
-                SplitAdjust.Point(
-                    yearsAgo: $0.yearsAgo, eps: $0.eps, bps: $0.bps, issuedShares: $0.issuedShares,
-                    netProfit: endByAgo[$0.yearsAgo].flatMap { end in netProfitByEnd[end] })
-            })
-            for point in history {
-                guard let eps = point.eps, let end = endByAgo[point.yearsAgo] else { continue }
-                if monthChanged, let net = netProfitByEnd[end], net != 0, eps != 0, (net > 0) != (eps > 0) { continue }
-                let factor = factors[point.yearsAgo]
-                epsByEnd[end] = factor.map { eps / $0 } ?? eps
-                if let factor { factorByEnd[end] = factor }
+            // 推移表の書類が財務の最新年度の書類と違う（取り込みの時差）ときは、推移表の並びが何期ずれているかを
+            // 純利益 ÷ EPS ＝ 株数 で確かめる。確かめられなければ EPS は出さない。
+            var shift: Int? = 0
+            if latest.docId != docId {
+                shift = PeriodMatch.shift(
+                    history: history.map { (yearsAgo: $0.yearsAgo, eps: $0.eps, issuedShares: $0.issuedShares) },
+                    netProfitByIndex: endByAgo.reduce(into: [:]) { out, pair in
+                        if let net = netProfitByEnd[pair.value] { out[pair.key] = net }
+                    })
+            }
+            if let shift {
+                // 財務の並びの番号に合わせた推移表の点（財務に無い期は外す）。
+                let points = history.compactMap { point -> SharesHistoryPoint? in
+                    let index = point.yearsAgo - shift
+                    guard index >= 0 else { return nil }
+                    var copy = point
+                    copy.yearsAgo = index
+                    return copy
+                }
+                let factors = SplitAdjust.factors(points: points.map {
+                    SplitAdjust.Point(
+                        yearsAgo: $0.yearsAgo, eps: $0.eps, bps: $0.bps, issuedShares: $0.issuedShares,
+                        netProfit: endByAgo[$0.yearsAgo].flatMap { end in netProfitByEnd[end] })
+                })
+                for point in points {
+                    guard let eps = point.eps, let end = endByAgo[point.yearsAgo] else { continue }
+                    if monthChanged, let net = netProfitByEnd[end], net != 0, eps != 0, (net > 0) != (eps > 0) { continue }
+                    let factor = factors[point.yearsAgo]
+                    epsByEnd[end] = factor.map { eps / $0 } ?? eps
+                    if let factor { factorByEnd[end] = factor }
+                }
             }
         }
         return years.map { year in
