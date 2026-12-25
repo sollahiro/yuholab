@@ -18,6 +18,10 @@
 // 本表は営業収益 / 営業費用 / 営業利益。売上総利益行も GrossProfit タグも無い。
 // 営業収益を GP にコピーして粗利率 100% にしてはいけない。
 //
+// エアトリ 6191 / S100V0TI（24/09 有報）:
+// 提出者拡張 InsuranceRevenueIFRS が前期（69 百万円）だけ値を持ち当期は nil。保険扱いにせず、
+// 売上総利益 15,530 百万円・営業利益 2,368 百万円を取る。
+//
 // `BLT_EDINET_API_KEY` があれば不足キャッシュを取得し、無ければ SKIP。
 
 import Foundation
@@ -30,7 +34,11 @@ import Testing
             .appendingPathComponent(".config/blue-ticker/analysis_cache/external/edinet/xbrl")
     }()
 
-    /// `BLT_EDINET_API_KEY` があれば不足キャッシュを取得し、それでも無ければ SKIP する。
+    /// エアトリ 6191 / S100V0TI（24/09 有報）:
+// 提出者拡張 InsuranceRevenueIFRS が前期（69 百万円）だけ値を持ち当期は nil。保険扱いにせず、
+// 売上総利益 15,530 百万円・営業利益 2,368 百万円を取る。
+//
+// `BLT_EDINET_API_KEY` があれば不足キャッシュを取得し、それでも無ければ SKIP する。
     /// 展開途中ディレクトリに `.extract_complete` を書かない。`ensureCached` は
     /// マーカー無しなら再取得し、壊れたキャッシュを信頼しない。
     private static func ensureAvailable(_ docID: String) async -> URL? {
@@ -41,6 +49,15 @@ import Testing
             return nil
         }
         return dir
+    }
+
+    @Test func airtripS100V0TIPriorOnlyInsuranceRevenueKeepsProfits() async throws {
+        guard let dir = await Self.ensureAvailable("S100V0TI") else { return }
+
+        let values = try #require(StatementFinancialsResolver.resolve(xbrlDir: dir))
+        #expect(values.grossProfit == 15_530_000_000)
+        #expect(values.operatingProfit == 2_368_000_000)
+        #expect(values.sga == 12_000_000_000)
     }
 
     @Test func aeonFinancialServiceS100QTUMConstructsGrossProfitFromOpexPlusSga() async throws {

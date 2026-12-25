@@ -204,11 +204,12 @@ enum Xbrl {
         "OperatingIncomeINS",
     ]
 
-    /// FieldSet に保険売上タグがあるか。営業利益フォールバック抑止と粗利益全年 null の判定に使う。
+    /// FieldSet に当期の保険売上があるか。営業利益フォールバック抑止と粗利益全年 null の判定に使う。
+    /// 前期だけの値では保険とみなさない（エアトリ 6191 S100V0TI: 当期 nil・前期 69 百万円の
+    /// 提出者拡張 `InsuranceRevenueIFRS` で、旅行会社が保険扱いになり GP・営業利益が欠けた）。
     static func isInsuranceFiling(_ fieldSet: FieldSet) -> Bool {
         insuranceSalesTags.contains { tag in
-            guard let fv = fieldSet[tag] else { return false }
-            return fv.current != nil || fv.prior != nil
+            fieldSet[tag]?.current != nil
         }
     }
 
