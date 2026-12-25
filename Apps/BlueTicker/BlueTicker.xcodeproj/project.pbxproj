@@ -35,6 +35,7 @@
 		AA0000000000000000000400 /* AmountScale.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000400 /* AmountScale.swift */; };
 		AA0000000000000000000032 /* ZeroAxisFill.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000032 /* ZeroAxisFill.swift */; };
 		AA0000000000000000000091 /* SplitAdjust.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000091 /* SplitAdjust.swift */; };
+		AA0000000000000000000092 /* PeriodMatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000092 /* PeriodMatch.swift */; };
 		AA0000000000000000000037 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000037 /* PrivacyInfo.xcprivacy */; };
 		AA0000000000000000000080 /* BreakdownDTOs.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000080 /* BreakdownDTOs.swift */; };
 		AA0000000000000000000081 /* StackedLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000081 /* StackedLayout.swift */; };
@@ -93,6 +94,7 @@
 		BB0000000000000000000400 /* AmountScale.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmountScale.swift; sourceTree = "<group>"; };
 		BB0000000000000000000032 /* ZeroAxisFill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZeroAxisFill.swift; sourceTree = "<group>"; };
 		BB0000000000000000000091 /* SplitAdjust.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitAdjust.swift; sourceTree = "<group>"; };
+		BB0000000000000000000092 /* PeriodMatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeriodMatch.swift; sourceTree = "<group>"; };
 		BB0000000000000000000037 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		BB0000000000000000000038 /* Info-Release.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-Release.plist"; sourceTree = "<group>"; };
 		BB0000000000000000000080 /* BreakdownDTOs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BreakdownDTOs.swift; sourceTree = "<group>"; };
@@ -268,6 +270,7 @@
 			isa = PBXGroup;
 			children = (
 				BB0000000000000000000091 /* SplitAdjust.swift */,
+				BB0000000000000000000092 /* PeriodMatch.swift */,
 			);
 			name = SplitAdjust;
 			path = SplitAdjust/Sources/SplitAdjust;
@@ -421,6 +424,7 @@
 				AA0000000000000000000032 /* ZeroAxisFill.swift in Sources */,
 				AA0000000000000000000400 /* AmountScale.swift in Sources */,
 				AA0000000000000000000091 /* SplitAdjust.swift in Sources */,
+				AA0000000000000000000092 /* PeriodMatch.swift in Sources */,
 				AA0000000000000000000080 /* BreakdownDTOs.swift in Sources */,
 				AA0000000000000000000081 /* StackedLayout.swift in Sources */,
 				AA0000000000000000000082 /* BreakdownBuilder.swift in Sources */,
