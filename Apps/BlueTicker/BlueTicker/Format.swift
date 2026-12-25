@@ -89,9 +89,10 @@ enum Format {
         let top = values.max() ?? 0
         // 金額と同じ刻みの決め方を使う（万の単位で小数 1 桁に収まる目盛り）。
         let man = AmountScale.axis(lower: 0, upper: top, count: 4)
-        // 軸と凡例がずれないよう、単位はこの目盛りの判定だけで決める。
-        guard man.scale.unit == .man else {
-            let persons = NiceTicks.make(lower: 0, upper: top, count: 4)
+        // 軸と凡例がずれないよう、単位は「人」の目盛りが 1 万に届くかだけで決める。
+        // `AmountScale` の最小の単位は万なので、ここの判定には使えない。
+        let persons = NiceTicks.make(lower: 0, upper: top, count: 4)
+        guard (persons.last ?? 0) >= 10_000 else {
             return HeadcountAxis(ticks: persons, inMan: false, fractionDigits: 0)
         }
         return HeadcountAxis(ticks: man.ticks, inMan: true, fractionDigits: man.scale.fractionDigits)
