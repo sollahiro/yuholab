@@ -133,3 +133,15 @@ import Testing
         #expect(r.kind == .keys && Set(r.keys) == ["CN", "KR", "OTHERS"])
     }
 }
+
+@Suite struct GeoBusinessLabelTests {
+    /// 「事業」付き・複合の地域表記も地図の範囲に解ける。
+    @Test func businessSuffixedAndCompoundRegionLabelsResolve() {
+        #expect(GeoTags.resolve("国内事業", siblings: []).keys == [GeoTags.domestic])
+        #expect(GeoTags.resolve("国際事業", siblings: []).keys == [GeoTags.overseas])
+        #expect(GeoTags.resolve("中国地域", siblings: []).keys == ["CN"])
+        #expect(GeoTags.resolve("北・中南米", siblings: []).keys == ["R:NORTH_AMERICA", "R:LATIN_AMERICA"])
+        #expect(GeoTags.resolve("南・西アジア", siblings: []).keys == ["R:SOUTH_ASIA", "R:MIDDLE_EAST"])
+        #expect(GeoTags.resolve("東南／南アジア", siblings: []).keys == ["R:SOUTHEAST_ASIA", "R:SOUTH_ASIA"])
+    }
+}
