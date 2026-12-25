@@ -51,12 +51,15 @@ func detectAccountingStandard(_ tagElements: XbrlTagElements) -> String {
 func fieldSetFromDuration(
     _ tagElements: XbrlTagElements,
     financialTags: Set<String>? = nil,
-    fillMissingIfrsPnLFromNonConsolidated: Bool = false
+    fillMissingIfrsPnLFromNonConsolidated: Bool = false,
+    ifrsReferenceFilerFallback: Bool = false
 ) -> FieldSet {
     var fieldSet = normalizeConsolidatedDuration(tagElements)
 
     let check = financialTags.map { ft in tagElements.filter { ft.contains($0.key) } } ?? tagElements
-    if !ContextHelpers.hasNonConsolidatedContexts(check) {
+    if !ContextHelpers.hasNonConsolidatedContexts(
+        check, ifrsReferenceFilerFallback: ifrsReferenceFilerFallback)
+    {
         let ncSet = normalizeNonConsolidatedDuration(tagElements)
         for (tag, fv) in ncSet where fieldSet[tag] == nil {
             fieldSet[tag] = fv
@@ -75,12 +78,15 @@ func fieldSetFromDuration(
 /// XbrlTagElements から Instant（残高）コンテキストを正規化して FieldSet を返す。
 func fieldSetFromInstant(
     _ tagElements: XbrlTagElements,
-    financialTags: Set<String>? = nil
+    financialTags: Set<String>? = nil,
+    ifrsReferenceFilerFallback: Bool = false
 ) -> FieldSet {
     var fieldSet = normalizeConsolidatedInstant(tagElements)
 
     let check = financialTags.map { ft in tagElements.filter { ft.contains($0.key) } } ?? tagElements
-    if !ContextHelpers.hasNonConsolidatedContexts(check) {
+    if !ContextHelpers.hasNonConsolidatedContexts(
+        check, ifrsReferenceFilerFallback: ifrsReferenceFilerFallback)
+    {
         let ncSet = normalizeNonConsolidatedInstant(tagElements)
         for (tag, fv) in ncSet where fieldSet[tag] == nil {
             fieldSet[tag] = fv

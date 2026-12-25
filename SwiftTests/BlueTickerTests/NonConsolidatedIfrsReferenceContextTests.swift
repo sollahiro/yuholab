@@ -11,8 +11,12 @@ struct NonConsolidatedIfrsReferenceContextTests {
             "ProfitLossIFRS": ["CurrentYearDuration_NonConsolidatedMember": 25_382_000_000],
             "Assets": ["CurrentYearInstant_NonConsolidatedMember": 1],
         ]
-        #expect(ContextHelpers.hasNonConsolidatedContexts(tags) == false)
-        let fieldSet = fieldSetFromInstant(tags)
+        #expect(ContextHelpers.hasNonConsolidatedContexts(tags) == true)
+        #expect(
+            ContextHelpers.hasNonConsolidatedContexts(tags, ifrsReferenceFilerFallback: true) == false)
+        // 既定（notes / breakdown）は従来どおり単体を入れない。
+        #expect(fieldSetFromInstant(tags)["CashAndCashEquivalentsIFRS"]?.current ?? nil == nil)
+        let fieldSet = fieldSetFromInstant(tags, ifrsReferenceFilerFallback: true)
         #expect(fieldSet["CashAndCashEquivalentsIFRS"]?.current == 45_778_000_000)
     }
 
@@ -22,6 +26,6 @@ struct NonConsolidatedIfrsReferenceContextTests {
             "ProfitLossIFRS": ["CurrentYearDuration": 100],
             "Assets": ["CurrentYearInstant_NonConsolidatedMember": 1],
         ]
-        #expect(ContextHelpers.hasNonConsolidatedContexts(tags) == true)
+        #expect(ContextHelpers.hasNonConsolidatedContexts(tags, ifrsReferenceFilerFallback: true) == true)
     }
 }
