@@ -341,10 +341,10 @@ enum RegionMapFit {
         return Bounds(minLon: minLon, maxLon: maxLon, minLat: minLat, maxLat: maxLat)
     }
 
-    /// 塗った国が、世界の一部（経度 180° 以内・緯度 80° 以内）に収まるときはその国々、散らばるときは空。
+    /// 塗った国が、世界の一部（経度 230° 以内・緯度 80° 以内）に収まるときはその国々、散らばるときは空。
     static func compactCountries(painted: [String]) -> [String] {
         guard !painted.isEmpty, let box = bounds(of: painted) else { return [] }
-        let compact = box.maxLon - box.minLon <= 180 && box.maxLat - box.minLat <= 80
+        let compact = box.maxLon - box.minLon <= 230 && box.maxLat - box.minLat <= 80
         return compact ? painted : []
     }
 }
