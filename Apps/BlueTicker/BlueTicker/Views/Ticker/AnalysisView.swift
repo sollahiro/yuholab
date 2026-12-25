@@ -1631,28 +1631,33 @@ private struct EfficiencyEpsChart: View {
 
             // 率の折れ線。値の無い年で線を切る。
             for item in series {
-                var path = Path()
-                var dots: [(point: CGPoint, negative: Bool)] = []
-                var connected = false
+                var dots: [(point: CGPoint, color: Color)] = []
+                var previous: (point: CGPoint, color: Color)?
                 for (index, year) in years.enumerated() {
                     guard let value = item.value(year) else {
-                        connected = false
+                        previous = nil
                         continue
                     }
                     let point = CGPoint(x: centerX(index), y: ratioY(value))
-                    if connected {
-                        path.addLine(to: point)
-                    } else {
-                        path.move(to: point)
+                    // マイナスの年は赤（赤字の色）。
+                    let color: Color = value < 0 ? Theme.negative : item.color
+                    if let previous {
+                        var segment = Path()
+                        segment.move(to: previous.point)
+                        segment.addLine(to: point)
+                        // 両端の色が違う区間は、点の色から点の色へのグラデーションになる。
+                        context.stroke(
+                            segment,
+                            with: .linearGradient(
+                                Gradient(colors: [previous.color, color]), startPoint: previous.point, endPoint: point),
+                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     }
-                    connected = true
-                    dots.append((point, value < 0))
+                    previous = (point, color)
+                    dots.append((point, color))
                 }
-                context.stroke(path, with: .color(item.color), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
-                // マイナスの年の点は赤（赤字の色）。
-                for (point, negative) in dots {
+                for (point, color) in dots {
                     let dot = CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)
-                    context.fill(Path(ellipseIn: dot), with: .color(negative ? Theme.negative : item.color))
+                    context.fill(Path(ellipseIn: dot), with: .color(color))
                 }
             }
 
