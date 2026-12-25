@@ -147,8 +147,8 @@ do {
             }
         }
         let allowBlankPresent = argv.contains("--allow-blank")
-        let blankGuard = parseBlankGuardPolicy(optionValue("--allow-blank", in: argv))
-        if allowBlankPresent, blankGuard == nil || blankGuard == .strict {
+        let allowBlank = optionValue("--allow-blank", in: argv)
+        if allowBlankPresent, !isValidAllowBlank(allowBlank) {
             printError(
                 "blt-ingest error: --allow-blank は all か、financials の項目名（または ibd）のカンマ区切りで指定してください（例: --allow-blank interest_bearing_debt,net_de）\n")
             exit(1)
@@ -161,7 +161,7 @@ do {
             noteTypes: noteTypes,
             axes: axes,
             fields: fields,
-            blankGuard: blankGuard ?? .strict
+            allowBlank: allowBlank
         )
     } else if argv.count > 1, argv[1] == "master-data-upload" {
         guard argv.count > 2 else {

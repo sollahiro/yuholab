@@ -11,6 +11,12 @@ import BlueTickerCore
 import Foundation
 import Logging
 
+/// `--allow-blank` の値が正しいか（`all`・財務の項目名・別名のカンマ区切り。空は不可）。
+public func isValidAllowBlank(_ csv: String?) -> Bool {
+    guard let policy = parseBlankGuardPolicy(csv) else { return false }
+    return policy != .strict
+}
+
 /// 記録の置き場所。`BLT_BLANK_GUARD_LOG_DIR`（未設定なら `~/.blt-ingest/blank-guard`）の日付別JSONL。
 func blankGuardLogDirectory() -> URL {
     if let dir = ProcessInfo.processInfo.environment["BLT_BLANK_GUARD_LOG_DIR"], !dir.isEmpty {

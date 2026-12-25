@@ -50,8 +50,9 @@ public func runFactsIngestCommand(
     noteTypes: Set<String>? = nil,
     axes: Set<String>? = nil,
     fields: Set<String>? = nil,
-    blankGuard: BlankGuardPolicy = .strict
+    allowBlank: String? = nil
 ) async throws {
+    let blankGuard = parseBlankGuardPolicy(allowBlank) ?? .strict
     // `--fields`（`parseIngestFields` で検証済み）。知らない名前は落とさず止める。
     let patchFieldSet: Set<FinancialsPatchField>?
     if let fields {
