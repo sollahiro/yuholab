@@ -127,6 +127,12 @@ enum OpenRouterDecisionsCodec {
 
 /// `POST https://openrouter.ai/api/alpha/decisions`。Authorization は Bearer。
 actor OpenRouterDecisionsClient: DecisionsCompleting {
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForResource = Api.jevRequestDeadlineSeconds
+        return URLSession(configuration: configuration)
+    }()
+
     private let endpoint: OpenRouterDecisionsEndpoint
 
     init(endpoint: OpenRouterDecisionsEndpoint) {
@@ -144,7 +150,7 @@ actor OpenRouterDecisionsClient: DecisionsCompleting {
         request.timeoutInterval = endpoint.timeoutSeconds
         request.httpBody = requestJSON
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await Self.session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw ChatCompletionError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
             printError("[blue-ticker] OpenRouter decisions HTTP \(http.statusCode)\n")

@@ -90,7 +90,12 @@ func runOverviewIngest(
     let notApplicable = IngestCounter()
     let flushFailed = IngestCounter()
     try await DeferredWriteBuffer.run(db: db, label: "銘柄 Overview 取り込み", logger: logger) { buffer in
+        var progress = IngestProgress(
+            label: "概要取り込み",
+            total: limit.map { min($0, candidates.count) } ?? candidates.count,
+            logger: logger)
         for cand in candidates {
+            progress.tick(attempted)
             if unhealthyRetries + buffer.retryCount >= Api.ingestDbUnhealthyRetryThreshold {
                 logger?.error(
                     "DB接続が不安定なため 銘柄 Overview 取り込み を中断します(リトライ\(unhealthyRetries + buffer.retryCount)回・残り\(candidates.count - attempted)件は次回スケジュールで再試行)"

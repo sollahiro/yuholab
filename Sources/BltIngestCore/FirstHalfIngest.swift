@@ -211,7 +211,12 @@ func runFirstHalfIngest(
     var failed = 0
     let stored = IngestCounter()
     try await DeferredWriteBuffer.run(db: db, label: "上期取り込み", logger: logger) { buffer in
+        var progress = IngestProgress(
+            label: "上期取り込み",
+            total: limit.map { min($0, ordered.count) } ?? ordered.count,
+            logger: logger)
         for candidate in ordered {
+            progress.tick(attempted)
             if unhealthyRetries + buffer.retryCount >= Api.ingestDbUnhealthyRetryThreshold {
                 logger?.error(
                     "DB接続が不安定なため 上期取り込み を中断します(残り\(ordered.count - attempted)社は次回スケジュールで再試行)"

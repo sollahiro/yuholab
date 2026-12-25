@@ -11,8 +11,10 @@ enum NoRedirectFetch {
     static func data(from url: URL) async throws -> (Data, URLResponse) {
         try await withCheckedThrowingContinuation { continuation in
             let delegate = Delegate(continuation: continuation)
+            let configuration = URLSessionConfiguration.default
+            configuration.timeoutIntervalForResource = Api.edinetRequestDeadlineSeconds
             let session = URLSession(
-                configuration: .default, delegate: delegate, delegateQueue: nil)
+                configuration: configuration, delegate: delegate, delegateQueue: nil)
             session.dataTask(with: url).resume()
         }
     }

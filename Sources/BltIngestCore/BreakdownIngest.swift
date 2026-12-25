@@ -150,7 +150,12 @@ func runBreakdownIngest(
     try await DeferredWriteBuffer.run(
         db: db, label: "内訳取り込み(\(axis))", logger: logger
     ) { buffer in
+        var progress = IngestProgress(
+            label: "内訳取り込み(\(axis))",
+            total: limit.map { min($0, candidates.count) } ?? candidates.count,
+            logger: logger)
         for cand in candidates {
+            progress.tick(attempted)
             if unhealthyRetries + buffer.retryCount >= Api.ingestDbUnhealthyRetryThreshold {
                 logger?.error(
                     "DB接続が不安定なため 内訳取り込み(\(axis)) を中断します(リトライ\(unhealthyRetries + buffer.retryCount)回・残り\(candidates.count - attempted)件は次回スケジュールで再試行)"
@@ -445,6 +450,8 @@ func backfillGeoTags(
                 .all()
         }
         if batch.isEmpty { break }
+        // 1 行ずつの更新は Neon への往復で時間がかかる。無言だと停止と区別できないので束ごとに出す。
+        logger?.notice("内訳 地理タグ埋め戻し(\(axis)): 更新済み \(updated) 行、次の \(batch.count) 行を更新します")
         for row in batch {
             let tags = GeoRowTagging.tags(for: row.payload)
             row.geoTags = tags
