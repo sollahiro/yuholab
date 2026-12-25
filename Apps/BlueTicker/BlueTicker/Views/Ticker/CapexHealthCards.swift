@@ -335,6 +335,15 @@ enum FinancialHealthKind {
     }
 }
 
+/// 赤字の年をまたぐ点線の両端。
+struct DebtLossLink: Identifiable {
+    var id: String
+    var startLabel: String
+    var startValue: Double
+    var endLabel: String
+    var endValue: Double
+}
+
 /// 財務の健全性。比率（自己資本比率・CET1 比率・ESR）の推移と、
 /// 有利子負債が純利益の何年分かの推移を 2 枚の折れ線で出す。
 struct FinancialHealthSection: View {
@@ -377,6 +386,36 @@ struct FinancialHealthSection: View {
         return Format.groupedNumber(value, fractionDigits: 1) + "年分"
     }
 
+    /// 純利益が 0 以下で年数を出せない年か。値の欠けた年は含めない。
+    static func isLossYear(_ year: FinancialsYear) -> Bool {
+        debtYears(year) == nil && debtYearsText(year) != nil
+    }
+
+    /// 赤字の年をまたいで前後の点を結ぶ点線。値の欠けた年を挟むときは結ばない。
+    static func lossLinks(_ years: [FinancialsYear]) -> [DebtLossLink] {
+        var links: [DebtLossLink] = []
+        var previous: (label: String, value: Double)?
+        var crossedLoss = false
+        for year in years {
+            let label: String = Format.fy(year.fyEnd)
+            if let value = debtYears(year) {
+                if let previous, crossedLoss {
+                    links.append(DebtLossLink(
+                        id: year.id, startLabel: previous.label, startValue: previous.value,
+                        endLabel: label, endValue: value))
+                }
+                previous = (label, value)
+                crossedLoss = false
+            } else if isLossYear(year) {
+                crossedLoss = true
+            } else {
+                previous = nil
+                crossedLoss = false
+            }
+        }
+        return links
+    }
+
     @ViewBuilder private var debtPart: some View {
         if let latest = years.last(where: { Self.debtYearsText($0) != nil }) {
             Text("有利子負債は純利益の何年分か")
@@ -397,7 +436,20 @@ struct FinancialHealthSection: View {
     private var debtChart: some View {
         let points: [LinePoint] = ChartMath.linePoints(years, value: Self.debtYears)
         let labels: [String] = years.map { Format.fy($0.fyEnd) }
+        let lossLabels: [String] = years.filter(Self.isLossYear).map { Format.fy($0.fyEnd) }
+        let links: [DebtLossLink] = Self.lossLinks(years)
+        let values: [Double] = points.map(\.value)
+        let ticks: [Double] = ChartMath.niceTicks(lower: 0, upper: values.max() ?? 0)
+        // 全部の年が赤字のときは目盛りが 0 だけになるので、帯の高さを 1 にして目盛りは出さない。
+        let top: Double = max(ticks.last ?? 0, 0) > 0 ? ticks.last ?? 1 : 1
+        let axisTicks: [Double] = values.isEmpty ? [] : ticks
         return Chart {
+            ForEach(lossLabels, id: \.self) { label in
+                lossBand(label, top: top)
+            }
+            ForEach(links) { link in
+                lossLinkMarks(link)
+            }
             ForEach(points) { point in
                 debtMarks(point)
             }
@@ -406,6 +458,7 @@ struct FinancialHealthSection: View {
                 .lineStyle(ChartStyle.zeroLineStroke)
         }
         .chartXScale(domain: labels)
+        .chartYScale(domain: 0...top)
         .chartXAxis {
             AxisMarks { _ in
                 AxisValueLabel()
@@ -414,7 +467,7 @@ struct FinancialHealthSection: View {
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+            AxisMarks(position: .leading, values: axisTicks) { value in
                 AxisGridLine(stroke: ChartStyle.grid)
                     .foregroundStyle(ChartStyle.gridColor)
                 AxisValueLabel {
@@ -428,6 +481,35 @@ struct FinancialHealthSection: View {
         }
         .chartLegend(.hidden)
         .frame(height: ChartStyle.height)
+    }
+
+    /// 赤字の年の縦の帯。色だけでは意味が伝わらないので、下に「赤字」と書く。
+    @ChartContentBuilder private func lossBand(_ label: String, top: Double) -> some ChartContent {
+        RectangleMark(
+            x: .value("年度", label), yStart: .value("下", 0.0), yEnd: .value("上", top), width: .ratio(0.8)
+        )
+        .foregroundStyle(Theme.negative.opacity(0.16))
+        .annotation(position: .overlay, alignment: .bottom) {
+            Text("赤字")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Theme.negative)
+                .padding(.bottom, 4)
+        }
+        .accessibilityLabel("\(label) 純利益")
+        .accessibilityValue("赤字")
+    }
+
+    @ChartContentBuilder private func lossLinkMarks(_ link: DebtLossLink) -> some ChartContent {
+        let series: String = "loss-\(link.id)"
+        let style = StrokeStyle(lineWidth: 2, dash: [4, 4])
+        LineMark(x: .value("年度", link.startLabel), y: .value("年数", link.startValue), series: .value("線", series))
+            .foregroundStyle(Theme.growthTint)
+            .lineStyle(style)
+            .accessibilityHidden(true)
+        LineMark(x: .value("年度", link.endLabel), y: .value("年数", link.endValue), series: .value("線", series))
+            .foregroundStyle(Theme.growthTint)
+            .lineStyle(style)
+            .accessibilityHidden(true)
     }
 
     @ChartContentBuilder private func debtMarks(_ point: LinePoint) -> some ChartContent {
