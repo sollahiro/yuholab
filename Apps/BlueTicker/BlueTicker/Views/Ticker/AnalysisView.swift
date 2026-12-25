@@ -600,30 +600,34 @@ struct LegendItem: Identifiable {
     var shape: Shape
     var detail: String?
     var id: String { title }
+
+    /// 凡例に添える値の書き方。全カードで「値（年度）」にそろえる。上期だけの年度は年度の後ろに「上期」。
+    static func valueText(_ value: String, year: FinancialsYear) -> String {
+        "\(value)（\(Format.fy(year.fyEnd))\(year.isFirstHalfOnly ? " 上期" : "")）"
+    }
+
+    /// 値のある最新の年度の値。どの年度にも値が無ければ nil。
+    static func latestDetail(
+        _ years: [FinancialsYear], value: (FinancialsYear) -> Double?, format: (Double) -> String
+    ) -> String? {
+        for year in years.reversed() {
+            if let number = value(year) { return valueText(format(number), year: year) }
+        }
+        return nil
+    }
 }
 
+/// グラフの下の凡例。項目ごとに改行して縦に並べる。
 struct ChartLegend: View {
     var items: [LegendItem]
-    /// true なら項目ごとに改行して縦に並べる（項目名が長く 1 行に収まらないとき。EPS と純利益・株数のカード）。
-    var stacked = false
 
     var body: some View {
-        if stacked {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(items) { item in
-                    itemView(item)
-                }
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(items) { item in
+                itemView(item)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            HStack(spacing: 14) {
-                ForEach(items) { item in
-                    itemView(item)
-                }
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func itemView(_ item: LegendItem) -> some View {
@@ -880,12 +884,30 @@ struct PerformanceSection: View {
                         HalfStackXLabels(years: years)
                     }
                 }
+                ChartLegend(items: valueLegend)
                 HalfStackLegend(
                     showsNegative: years.contains { year in
                         (year.salesHalves.values + year.netProfitHalves.values).contains { $0 < 0 }
                     })
             }
         }
+    }
+
+    private var valueLegend: [LegendItem] {
+        [
+            legendItem("売上高", stacks: years.map(\.salesHalves)),
+            legendItem("純利益", stacks: years.map(\.netProfitHalves)),
+        ]
+    }
+
+    private func legendItem(_ name: String, stacks: [HalfStack]) -> LegendItem {
+        for (year, stack) in zip(years, stacks).reversed() {
+            guard let total = stack.total else { continue }
+            return LegendItem(
+                title: name, color: total < 0 ? Theme.negative : ChartStyle.primaryBar, shape: .bar,
+                detail: LegendItem.valueText(Format.autoYen(total, currency: currency), year: year))
+        }
+        return LegendItem(title: name, color: ChartStyle.primaryBar, shape: .bar)
     }
 
     /// 凡例の名前。「売上高（左軸・兆円）」のように軸と単位を添える。
@@ -1306,13 +1328,16 @@ struct BusinessProfitSection: View {
                     .foregroundStyle(Theme.textMuted)
                 marginChart(layers, selected: current)
                 ChartLegend(items: layers.map { layer -> LegendItem in
-                    let value = current.flatMap { year(of: $0) }.flatMap { layer.value($0) }
+                    let shown = current.flatMap { year(of: $0) }
+                    let detail: String? = shown.flatMap { year in
+                        layer.value(year).map { LegendItem.valueText(Format.percent($0), year: year) }
+                    }
                     return LegendItem(
                         title: layer.title,
                         color: layer.color,
                         shape: .bar,
-                        detail: value.map { Format.percent($0) })
-                }, stacked: true)
+                        detail: detail)
+                })
             }
         }
     }
@@ -1420,7 +1445,7 @@ struct EfficiencyEpsSection: View {
         AnalysisCard(title: "資本効率とEPS") {
             if hasRatio || hasEps {
                 EfficiencyEpsChart(years: years, currency: currency, ratioName: ratioName, series: shownSeries)
-                ChartLegend(items: legendItems, stacked: true)
+                ChartLegend(items: legendItems)
                 notes
             } else {
                 AnalysisNote(text: "資本効率と EPS の開示がありません。")
@@ -1437,18 +1462,17 @@ struct EfficiencyEpsSection: View {
     /// 値はグラフに注記せず、凡例に直近値を添える。
     private var legendItems: [LegendItem] {
         var items: [LegendItem] = shownSeries.map { series -> LegendItem in
-            let latest = years.last { series.value($0) != nil }
-            return LegendItem(
+            LegendItem(
                 title: series.title(ratioName),
                 color: series.color,
                 shape: .line,
-                detail: latest.map { "\(Format.percent(series.value($0), digits: 2))（\(Format.fy($0.fyEnd))）" })
+                detail: LegendItem.latestDetail(years, value: series.value) { Format.percent($0) })
         }
-        if let latest = years.last(where: { $0.eps != nil }), let eps = latest.eps {
-            let value: String = Format.groupedNumber(eps, fractionDigits: 2) + Format.currencyName(currency)
-            items.append(LegendItem(
-                title: "EPS", color: ChartStyle.secondaryBar, shape: .bar,
-                detail: "\(value)（\(Format.fy(latest.fyEnd))）"))
+        if years.contains(where: { $0.eps != nil }) {
+            let detail = LegendItem.latestDetail(years, value: \.eps) { eps in
+                Format.groupedNumber(eps, fractionDigits: 2) + Format.currencyName(currency)
+            }
+            items.append(LegendItem(title: "EPS", color: ChartStyle.secondaryBar, shape: .bar, detail: detail))
         }
         return items
     }
@@ -1692,14 +1716,24 @@ struct ProductivitySection: View {
         AnalysisCard(title: "従業員数") {
             if hasEmployees || hasSalesPerEmployee {
                 chart
-                ChartLegend(items: [
-                    LegendItem(title: "従業員数（左軸）", color: ChartStyle.primaryBar, shape: .bar),
-                    LegendItem(
-                        title: PerformanceSection.axisTitle("1人あたり売上高", side: "右軸", unit: scale?.unit),
-                        color: ChartStyle.line, shape: .line),
-                ])
+                ChartLegend(items: legendItems)
             }
         }
+    }
+
+    private var legendItems: [LegendItem] {
+        let employees = LegendItem.latestDetail(years, value: { $0.employees.map(Double.init) }) {
+            Format.groupedNumber($0) + "人"
+        }
+        let sales = LegendItem.latestDetail(years, value: Self.salesPerEmployee) {
+            Format.autoYen($0, currency: currency)
+        }
+        return [
+            LegendItem(title: "従業員数（左軸）", color: ChartStyle.primaryBar, shape: .bar, detail: employees),
+            LegendItem(
+                title: PerformanceSection.axisTitle("1人あたり売上高", side: "右軸", unit: scale?.unit),
+                color: ChartStyle.line, shape: .line, detail: sales),
+        ]
     }
 
     private var labels: [String] { years.map { Format.fy($0.fyEnd) } }
