@@ -104,7 +104,12 @@ func runStatementIngest(
     // 抽出は DB を触らずに進め、書き込みは DeferredWriteBuffer に積んでまとめて流す
     // （Neon の compute を起こし続けない）。upsert 時の find は flush 内で行う。
     try await DeferredWriteBuffer.run(db: db, label: "Statement 取り込み", logger: logger) { buffer in
+        var progress = IngestProgress(
+            label: "Statement 取り込み",
+            total: limit.map { min($0, candidates.count) } ?? candidates.count,
+            logger: logger)
         for cand in candidates {
+            progress.tick(attempted)
             if unhealthyRetries + buffer.retryCount >= Api.ingestDbUnhealthyRetryThreshold {
                 logger?.error(
                     "DB接続が不安定なため Statement 取り込み を中断します(リトライ\(unhealthyRetries + buffer.retryCount)回・残り\(candidates.count - attempted)件は次回スケジュールで再試行)"

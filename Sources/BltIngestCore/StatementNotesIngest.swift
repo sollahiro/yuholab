@@ -126,7 +126,12 @@ func runStatementNotesIngest(
     try await DeferredWriteBuffer.run(
         db: db, label: "財務諸表注記取り込み(\(noteType))", logger: logger
     ) { buffer in
+        var progress = IngestProgress(
+            label: "注記取り込み(\(noteType))",
+            total: limit.map { min($0, candidates.count) } ?? candidates.count,
+            logger: logger)
         for cand in candidates {
+            progress.tick(attempted)
             if unhealthyRetries + buffer.retryCount >= Api.ingestDbUnhealthyRetryThreshold {
                 logger?.error(
                     "DB接続が不安定なため 財務諸表注記取り込み(\(noteType)) を中断します(リトライ\(unhealthyRetries + buffer.retryCount)回・残り\(candidates.count - attempted)件は次回スケジュールで再試行)"

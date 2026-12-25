@@ -261,7 +261,12 @@ func runFinancialsIngest(
         return storedForNewYears.removeValue(forKey: code)
     }
     try await DeferredWriteBuffer.run(db: db, label: "財務取り込み", logger: logger) { buffer in
+        var progress = IngestProgress(
+            label: "財務取り込み",
+            total: limit.map { min($0, candidates.count) } ?? candidates.count,
+            logger: logger)
         for cand in candidates {
+            progress.tick(attempted)
             let code = cand.code
             let highWater = cand.highWater
             if unhealthyRetries + buffer.retryCount >= Api.ingestDbUnhealthyRetryThreshold {

@@ -150,7 +150,12 @@ func runBreakdownIngest(
     try await DeferredWriteBuffer.run(
         db: db, label: "内訳取り込み(\(axis))", logger: logger
     ) { buffer in
+        var progress = IngestProgress(
+            label: "内訳取り込み(\(axis))",
+            total: limit.map { min($0, candidates.count) } ?? candidates.count,
+            logger: logger)
         for cand in candidates {
+            progress.tick(attempted)
             if unhealthyRetries + buffer.retryCount >= Api.ingestDbUnhealthyRetryThreshold {
                 logger?.error(
                     "DB接続が不安定なため 内訳取り込み(\(axis)) を中断します(リトライ\(unhealthyRetries + buffer.retryCount)回・残り\(candidates.count - attempted)件は次回スケジュールで再試行)"
