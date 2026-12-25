@@ -930,8 +930,9 @@ struct PerformanceSection: View {
     }
 
     private func legendItem(_ name: String, stacks: [HalfStack]) -> LegendItem {
-        for (year, stack) in zip(years, stacks).reversed() {
-            guard let total = stack.total else { continue }
+        // 凡例は最新の通期の値。通期の値が 1 つも無い項目だけ、上期の値を「上期」と添えて出す。
+        let pairs = Array(zip(years, stacks)).reversed().filter { $0.1.total != nil }
+        if let (year, stack) = pairs.first(where: { !$0.0.isFirstHalfOnly }) ?? pairs.first, let total = stack.total {
             return LegendItem(
                 title: name, color: total < 0 ? Theme.negative : ChartStyle.primaryBar, shape: .bar,
                 detail: LegendItem.valueText(
