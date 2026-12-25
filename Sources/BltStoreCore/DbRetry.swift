@@ -118,7 +118,7 @@ package func withOperationTimeout<T>(
 
 /// DB 操作を一過性エラー（接続断等）に対して指数 backoff で再試行する。
 /// `maxAttempts` 回試して全て失敗したら ERROR ログを1行出してから最後のエラーを再 throw する。
-/// backoff は 1, 2, 4, 8 ... 秒（上限 `maxBackoffSeconds`）。
+/// backoff は 1, 2, 4, 8 ... 秒（上限 `maxBackoffSeconds`）。既定は ingest 向け（10回・最大60秒）。
 ///
 /// 1試行あたりの応答待ちには `operationTimeoutSeconds`（既定 `Api.dbOperationTimeoutSeconds`）の
 /// 上限がある（`withOperationTimeout`）。無応答のまま死んだ接続で操作が永久に待ち続けることを防ぎ、
@@ -129,8 +129,8 @@ package func withOperationTimeout<T>(
 /// - `onRetry`: リトライ発生のたびに呼ばれる。呼び出し側が「DB が不安定かどうか」を追跡し、
 ///   閾値超で早期中断する（サーキットブレーカー）用途に使う。
 package func withDbRetry<T>(
-    maxAttempts: Int = 5,
-    maxBackoffSeconds: Double = 16,
+    maxAttempts: Int = Api.dbIngestRetryMaxAttempts,
+    maxBackoffSeconds: Double = Api.dbIngestRetryMaxBackoffSeconds,
     operationTimeoutSeconds: Double = Api.dbOperationTimeoutSeconds,
     logger: Logger? = nil,
     context: String? = nil,

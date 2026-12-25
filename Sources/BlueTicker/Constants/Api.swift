@@ -68,10 +68,17 @@ public enum Api {
     static let filingsMaxDocuments = 50     // server read（getFilings / filingsList）の filings 上限
 
     /// REST read パス（Routes.swift）で Neon cold-start（scale-to-zero 後の再接続）を
-    /// 吸収するための DB リトライ設定。ingest（`withDbRetry` 既定値、最大5回/16秒）より
+    /// 吸収するための DB リトライ設定。ingest（`withDbRetry` 既定値、最大10回・待ち合計約4分）より
     /// 短めにし、DB が本当に落ちている場合に同期リクエストを長時間ブロックしないようにする。
     public static let dbReadRetryMaxAttempts = 3
     public static let dbReadRetryMaxBackoffSeconds: Double = 4
+
+    /// ingest（`withDbRetry` の既定値）の再試行。Mac から Neon への接続直後に TLS が壊れる
+    /// （BAD_RECORD_MAC）失敗が、12/21〜12/25 の定例で旧既定（5回・待ち合計15秒）を使い切って
+    /// 段ごと止めていた。待ちを 1,2,4,8,16,32,60,60,60 秒（合計約4分）に延ばし、家庭回線の数分の乱れを越える。
+    /// 失敗は接続直後でクエリ未実行のため、再試行で同じ行を読み直して転送量が増えることはない。
+    public static let dbIngestRetryMaxAttempts = 10
+    public static let dbIngestRetryMaxBackoffSeconds: Double = 60
 
     /// `withDbRetry` のエラーログに含めるエラー詳細（`String(reflecting:)`）の最大文字数。
     /// 数値 fact 取り込み/財務取り込みの facts/response は JSONB で巨大なため、ログ行が肥大化しないよう切り詰める。
