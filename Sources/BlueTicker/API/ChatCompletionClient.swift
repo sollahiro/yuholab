@@ -56,6 +56,12 @@ enum ChatCompletionError: Error {
 /// OpenAI Chat Completions 互換の actor クライアント（`EdinetAPIClient` と同じ actor + URLSession
 /// + async/await パターン）。
 actor ChatCompletionClient: ChatCompleting {
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForResource = Api.llmRequestDeadlineSeconds
+        return URLSession(configuration: configuration)
+    }()
+
     private let endpoint: ChatCompletionEndpoint
 
     init(endpoint: ChatCompletionEndpoint) {
@@ -113,7 +119,7 @@ actor ChatCompletionClient: ChatCompleting {
             : endpoint.timeoutSeconds
         request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await Self.session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw ChatCompletionError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
             let text = String(data: data, encoding: .utf8) ?? ""

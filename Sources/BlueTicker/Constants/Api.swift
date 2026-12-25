@@ -125,6 +125,13 @@ public enum Api {
     /// R2 へ置く XBRL パッケージの Content-Type。
     static let xbrlZipContentType = "application/zip"
 
+    /// 外部 HTTP 1 リクエストの開始から完了までの上限（秒）。`URLRequest.timeoutInterval` は
+    /// 無通信の時間しか数えず、少しずつ届く接続や keep-alive が続くと待ち続ける
+    /// （全体の既定上限は 7 日）。超えたらその要求は失敗し、呼び出し側の通常の失敗扱いになる。
+    static let jevRequestDeadlineSeconds: Double = 180
+    static let llmRequestDeadlineSeconds: Double = 300
+    static let edinetRequestDeadlineSeconds: Double = 300
+
     /// 生 XBRL ZIP の R2 GET/PUT 待ち上限（秒）。有報パッケージは数十 MB になりうる。
     static let r2XbrlTransferTimeoutSeconds: Double = 180
 
