@@ -1,17 +1,17 @@
 # システムアーキテクチャ
 
-**現構成の正本**（箱・依存・エンドポイント）。方針は `blt-server-roadmap.md`、進捗はオーナー管理のトラッカー Sheet（`docs/process/tracker-placement.md`）、cache 床は各 Contract 定数（バンプ規則は `.agents/rules/versioning.md`）、経緯は Git。
+**現構成の正本**（箱・依存・エンドポイント）。方針は `blt-server-roadmap.md`、進捗はGitHub Issues（置き場は `docs/process/tracker-placement.md`）、cache 床は各 Contract 定数（バンプ規則は `.agents/rules/versioning.md`）、経緯は Git。
 
 ## 提供面
 
 | 面 | 位置づけ |
 |---|---|
 | REST `/v1` | **製品の契約の正**。段階 A は Access（Service Token はゲートウェイ専用）。段階 B の公開入口は HAPIS（併存は `public-api.md` / `api-auth.md`） |
-| iOS | 近傍の製品面（`Apps/BlueTicker`。REST `/v1` の HTTP クライアント。IA は `ios-client.md`、進捗はオーナー管理のトラッカー Sheet） |
+| iOS | 近傍の製品面（`Apps/BlueTicker`。REST `/v1` の HTTP クライアント。IA は `ios-client.md`、進捗はGitHub Issues） |
 | MCP（公開コネクタ） | HAPIS の `mcp/`（Claude の Connectors Directory を先に、次に ChatGPT）。HAPIS ゲートウェイ経由で REST を呼ぶ |
 | Web / RSS | Web は将来候補（優先度低）。RSS は `workers/feed-rss` の静的フィード（日次 Cron → R2。REST が正。`public-api.md` の例外） |
 
-機能単位の有料マスクは採らない。公開ゲート（どの Feature をいつ外に出すか）はオーナー管理のトラッカー Sheet。実装サイクルは `.agents/skills/xbrl-development/SKILL.md`。
+機能単位の有料マスクは採らない。公開ゲート（どの Feature をいつ外に出すか）はGitHub Issues。実装サイクルは `.agents/skills/xbrl-development/SKILL.md`。
 
 ## Class 依存
 
@@ -154,7 +154,7 @@ Neon 接続・R2 秘密・LLM キーの正本は `.env.example`。プロセス�
 
 ## データパイプライン（構成）
 
-取り込み対象と保存先の**構成**のみ。進捗はオーナー管理のトラッカー Sheet。床定数は `.agents/rules/versioning.md`。
+取り込み対象と保存先の**構成**のみ。進捗はGitHub Issues。床定数は `.agents/rules/versioning.md`。
 
 | 対象 | 保存先 |
 |---|---|

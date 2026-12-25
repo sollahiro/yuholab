@@ -10,7 +10,7 @@
 * 「blt は Business Line Terminal の略」と `AGENTS.md` に明記し、エージェントが旧ブランドの残りとして消さないようにする。
 * 英字の識別子は `yuholab`（ドメインに合わせる）。`yuho-lab` にはしない（`AGENTS.md` で確定）。
 
-## 現状（読み取り調査 2026-10-27、以降の進捗は Sheet）
+## 現状（読み取り調査 2026-10-27、以降の進捗は GitHub Issues）
 
 * 調査時点: blue-ticker @ `3a5fe026` で約1,700か所、hapis @ `21ca050` で約135か所（28ファイル）の表記が残っている。
 * iOS の表示名（`CFBundleDisplayName`）と法務ページ（`yuholab.com`）は対応済み。`sollahiro.com/blue-ticker/*` は 301 で残している。
@@ -58,4 +58,4 @@
 
 ## 関連
 
-Claude Connectors Directory への掲載は公開 MCP の出荷面。進捗はオーナー管理のトラッカー Sheet（`docs/process/tracker-placement.md`）。
+Claude Connectors Directory への掲載は公開 MCP の出荷面。進捗はGitHub Issues（置き場は `docs/process/tracker-placement.md`）。

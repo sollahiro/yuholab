@@ -52,4 +52,4 @@
 
 ## 残作業
 
-取得原価・累計額列、IFRS の HTML 増減表、J-GAAP 附属明細表は未着手。期待値（golden）は構造的に特別なケースだけ足す（任天堂の附属明細表と連結の差、大隈の Instant Goodwill、名鉄の負ののれん）。進捗はオーナー管理のトラッカー Sheet。
+取得原価・累計額列、IFRS の HTML 増減表、J-GAAP 附属明細表は未着手。期待値（golden）は構造的に特別なケースだけ足す（任天堂の附属明細表と連結の差、大隈の Instant Goodwill、名鉄の負ののれん）。進捗はGitHub Issues。
