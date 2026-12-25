@@ -240,6 +240,23 @@ import Testing
         #expect(map.items.map(\.isOthers) == [false, true, false])
     }
 
+    @Test func rowsThatRoundToZeroPercentAreNotShown() throws {
+        let json = """
+            {"breakdown":{"rows":[
+              {"label":"日本","row_kind":"segment","amount":28013,"geo":{"kind":"KEYS","keys":["JP"]}},
+              {"label":"米国","row_kind":"segment","amount":12,"geo":{"kind":"KEYS","keys":["US"]}},
+              {"label":"その他","row_kind":"segment","amount":79,"geo":{"kind":"OTHERS","parent":"R:WORLD"}}
+            ]}}
+            """
+        let response = try JSONDecoder().decode(BreakdownResponse.self, from: Data(json.utf8))
+        let regions = GeoRegionsResponse(
+            version: "v", countries: expansion.countries, regions: expansion.regions)
+        let map = try #require(RegionMapModel.make(response: response, regions: regions))
+        // 米国は 0.04% なので消え、日本とその他だけの表示（日本に固定）になる。
+        #expect(map.items.map(\.label) == ["日本", "その他"])
+        #expect(map.fit == "JP" && map.fills == ["JP": 0])
+    }
+
     @Test func domesticDominantShowsFixedShareTexts() {
         let over = RegionMapModel.domesticDominant(over90: true)
         #expect(over.items.map(\.shareText) == ["90%+", "<10%"] && over.fit == "JP" && over.fills == ["JP": 0])
