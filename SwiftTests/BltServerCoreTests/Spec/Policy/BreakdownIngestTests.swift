@@ -818,6 +818,39 @@ extension BreakdownLoadResult {
 
     // MARK: - read 経路
 
+    /// 地域別の開示が無い会社は、地域別の報告セグメントを geography 軸として返す。
+    @Test func loadGeographyFallsBackToGeographicSegments() async throws {
+        try await withMigratedApp { app in
+            try await seedReadRow(
+                "S25", code: "6103", submit: "2025-06-20 09:00", db: app.db,
+                axis: breakdownAxisSegment, cacheVersion: breakdownCacheVersion(forAxis: breakdownAxisSegment))
+            let segmentRow = try #require(
+                try await CompanyBreakdown.find(
+                    CompanyBreakdown.compositeID(docID: "S25", axis: breakdownAxisSegment), on: app.db))
+            var payload = segmentRow.payload
+            payload.rows = ["日本", "米州"].map { label in
+                var row = BreakdownRowPayload(
+                    labelRaw: label, label: label, amount: 100, profit: nil, rowKind: "segment",
+                    segmentBasis: breakdownSegmentBasisGeographic)
+                row.externalSales = BreakdownMetricCellPayload(value: 100, basis: "xbrl_facts", source: "RevenuesFromExternalCustomers")
+                return row
+            }
+            segmentRow.payload = payload
+            try await segmentRow.update(on: app.db)
+
+            let result = try await loadStoredBreakdown(
+                code: "6103", docId: nil, axis: breakdownAxisGeography, db: app.db)
+            let json = try #require(result.foundJSON)
+            #expect(json["doc_id"] as? String == "S25")
+            #expect(json["axis"] as? String == breakdownAxisGeography)
+            let breakdown = try #require(json["breakdown"] as? [String: Any])
+            #expect(breakdown["source"] as? String == "segment")
+            let rows = try #require(breakdown["rows"] as? [[String: Any]])
+            #expect(rows.compactMap { $0["label"] as? String } == ["日本", "米州"])
+            #expect(rows.allSatisfy { $0["geo"] != nil })
+        }
+    }
+
     @Test func loadByCodeReturnsLatestDocument() async throws {
         try await withMigratedApp { app in
             try await seedReadRow("S24", code: "7203", submit: "2024-06-20 09:00", db: app.db)
