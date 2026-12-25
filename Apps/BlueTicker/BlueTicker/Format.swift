@@ -63,7 +63,7 @@ enum Format {
             unit: axis.scale.unit, currency: currency)
     }
 
-    /// 人数のグラフの軸。目盛りが 1 万人を超えるときは「万人」（小数 1 桁まで）、10,000 人までは「人」のまま。
+    /// 人数のグラフの軸。目盛りが 10 万人以上になるときは「万人」（小数 1 桁まで）、それ未満は「人」のまま。
     struct HeadcountAxis {
         var ticks: [Double]
         fileprivate var inMan: Bool
@@ -89,10 +89,10 @@ enum Format {
         let top = values.max() ?? 0
         // 金額と同じ刻みの決め方を使う（万の単位で小数 1 桁に収まる目盛り）。
         let man = AmountScale.axis(lower: 0, upper: top, count: 4)
-        // 軸と凡例がずれないよう、単位は「人」の目盛りが 1 万を超えるかだけで決める（「10,000人」までは「人」）。
+        // 軸と凡例がずれないよう、単位は「人」の目盛りが 10 万に届くかだけで決める。
         // `AmountScale` の最小の単位は万なので、ここの判定には使えない。
         let persons = NiceTicks.make(lower: 0, upper: top, count: 4)
-        guard (persons.last ?? 0) > 10_000 else {
+        guard (persons.last ?? 0) >= 100_000 else {
             return HeadcountAxis(ticks: persons, inMan: false, fractionDigits: 0)
         }
         return HeadcountAxis(ticks: man.ticks, inMan: true, fractionDigits: man.scale.fractionDigits)
