@@ -61,8 +61,11 @@ struct GeoMapModel: Equatable {
                 scopes[index] = set
             case "OTHERS":
                 othersRows.append(index)
+            case "RELATIVE" where row.keys.contains("DOMESTIC"):
+                // 「国内」は日本（キーエンスの「国内・米国・中国・海外その他」）。
+                scopes[index] = ["JP"]
             default:
-                // RELATIVE（国内・海外）/ NON_GEO / UNRESOLVED は地図に塗れない。
+                // RELATIVE（海外）/ NON_GEO / UNRESOLVED は地図に塗れない。
                 return .failure(.unpaintableRows)
             }
         }
@@ -135,7 +138,7 @@ struct RegionMapModel: Equatable {
     /// 範囲の無い「その他」（塗られていない領域全体）。親が世界全体でない（限られた地域の）「その他」は含まない。
     fileprivate static func isUnpaintedOthers(_ row: GeoRowInput) -> Bool {
         // 親が世界全体（R:WORLD）の「その他」も、範囲が無いのと同じ（塗られていない領域全体）。
-        row.kind == "OTHERS" && (row.parent == nil || row.parent == "R:WORLD")
+        row.kind == "OTHERS" && (row.parent == nil || row.parent == "R:WORLD" || row.parent == "OVERSEAS")
     }
 
     /// 地域別（最新の有報）の応答と展開表から作る。塗れない行がある・塗る行が無いときは nil（地図は出さずグラフだけ）。

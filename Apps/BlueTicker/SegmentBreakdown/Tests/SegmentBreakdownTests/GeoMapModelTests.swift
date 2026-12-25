@@ -223,6 +223,23 @@ import Testing
         #expect(RegionMapModel.japanKnown(rows: [row("不明", 20, "UNRESOLVED")]) == nil)
     }
 
+    @Test func domesticRelativeIsPaintedAsJapanAmongRegions() throws {
+        let json = """
+            {"breakdown":{"rows":[
+              {"label":"国内","row_kind":"segment","amount":39,"geo":{"kind":"RELATIVE","keys":["DOMESTIC"]}},
+              {"label":"米国","row_kind":"segment","amount":23,"geo":{"kind":"KEYS","keys":["US"]}},
+              {"label":"海外その他","row_kind":"segment","amount":38,"geo":{"kind":"OTHERS","parent":"OVERSEAS"}}
+            ]}}
+            """
+        let response = try JSONDecoder().decode(BreakdownResponse.self, from: Data(json.utf8))
+        let regions = GeoRegionsResponse(
+            version: "v", countries: expansion.countries, regions: expansion.regions)
+        let map = try #require(RegionMapModel.make(response: response, regions: regions))
+        // 大きい順: 国内, 海外その他, 米国
+        #expect(map.fills["JP"] == 0 && map.fills["US"] == 2)
+        #expect(map.items.map(\.isOthers) == [false, true, false])
+    }
+
     @Test func domesticDominantShowsFixedShareTexts() {
         let over = RegionMapModel.domesticDominant(over90: true)
         #expect(over.items.map(\.shareText) == ["90%+", "<10%"] && over.fit == "JP" && over.fills == ["JP": 0])
