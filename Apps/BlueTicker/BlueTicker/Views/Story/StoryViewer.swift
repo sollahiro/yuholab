@@ -753,11 +753,9 @@ private struct StoryCardContent: View {
         case .performance:
             PerformanceSection(years: context.performanceYears, currency: context.currency)
         case .businessProfit:
-            BusinessProfitSection(years: context.years, currency: context.currency)
+            BusinessProfitSection(years: context.years, currency: context.currency, isBank: context.healthKind == .bank)
         case .efficiency:
-            ManagementEfficiencySection(years: context.years, currency: context.currency, ratioName: context.ratioName)
-        case .epsNetProfit:
-            EpsNetProfitSection(code: company.code, years: context.years, currency: context.currency)
+            EfficiencyEpsSection(years: context.years, currency: context.currency, ratioName: context.ratioName)
         case .cashPower:
             CashPowerSection(years: context.years, currency: context.currency)
         case .health:
@@ -826,11 +824,9 @@ private struct StoryNumberTableCard: View {
                 rows: AnalysisTableRows(years: performanceYears, currency: context.currency).performance,
                 limit: performanceYears.count)
         case .businessProfit:
-            YearValueTable(years: context.years, rows: rows.businessProfit)
+            YearValueTable(years: context.years, rows: rows.businessProfit(isBank: context.healthKind == .bank))
         case .efficiency:
-            YearValueTable(years: context.years, rows: rows.efficiency(ratioName: context.ratioName))
-        case .epsNetProfit:
-            YearValueTable(years: context.years, rows: rows.epsNetProfit)
+            YearValueTable(years: context.years, rows: rows.efficiencyEps(ratioName: context.ratioName))
         case .cashPower:
             YearValueTable(years: context.years, rows: rows.cashPower)
         case .health:

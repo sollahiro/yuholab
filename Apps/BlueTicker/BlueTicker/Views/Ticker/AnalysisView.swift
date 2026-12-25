@@ -62,6 +62,7 @@ struct AnalysisView: View {
         let years = Format.chronological(response.years)
         // 銀行は API の `roic` が RORA（当期純利益 ÷ 期末リスク・アセット）。キーは同じでラベルだけ変える。
         let ratioName = response.sector == "銀行業" ? "RORA" : "ROIC"
+        let isBank = response.sector == "銀行業"
         let healthKind = FinancialHealthKind(sector: response.sector)
         let showsCashPower = CashPowerSection.isShown(sector: response.sector)
         let currency = response.currency ?? Format.latestYear(response.years)?.currency
@@ -74,10 +75,9 @@ struct AnalysisView: View {
                 VStack(spacing: Theme.cardContentInset) {
                     if let header { header }
                     PerformanceSection(years: performanceYears, currency: currency)
-                    BusinessProfitSection(years: years, currency: currency)
+                    BusinessProfitSection(years: years, currency: currency, isBank: isBank)
                     BreakdownSections(model: breakdown)
-                    ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
-                    EpsNetProfitSection(code: code, years: years, currency: currency)
+                    EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName)
                     if showsCashPower { CashPowerSection(years: years, currency: currency) }
                     FinancialHealthSection(years: years, kind: healthKind)
                     ProductivitySection(years: years, currency: currency)
@@ -88,12 +88,11 @@ struct AnalysisView: View {
                     VStack(spacing: Theme.cardContentInset) {
                         PerformanceSection(years: performanceYears, currency: currency)
                         BreakdownSections(model: breakdown)
-                        EpsNetProfitSection(code: code, years: years, currency: currency)
                         ProductivitySection(years: years, currency: currency)
                     }
                     VStack(spacing: Theme.cardContentInset) {
-                        BusinessProfitSection(years: years, currency: currency)
-                        ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName)
+                        BusinessProfitSection(years: years, currency: currency, isBank: isBank)
+                        EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName)
                         if showsCashPower { CashPowerSection(years: years, currency: currency) }
                         FinancialHealthSection(years: years, kind: healthKind)
                     }
@@ -109,13 +108,12 @@ struct AnalysisView: View {
                         rows: AnalysisTableRows(years: performanceYears, currency: currency).performance,
                         tableYears: performanceYears)
                     b.mergedCard(
-                        BusinessProfitSection(years: years, currency: currency),
-                        rows: rows.businessProfit)
+                        BusinessProfitSection(years: years, currency: currency, isBank: isBank),
+                        rows: rows.businessProfit(isBank: isBank))
                     BreakdownSections(model: breakdown)
                     b.mergedCard(
-                        ManagementEfficiencySection(years: years, currency: currency, ratioName: ratioName),
-                        rows: rows.efficiency(ratioName: ratioName))
-                    b.mergedCard(EpsNetProfitSection(code: code, years: years, currency: currency), rows: rows.epsNetProfit)
+                        EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName),
+                        rows: rows.efficiencyEps(ratioName: ratioName))
                     if showsCashPower {
                         b.mergedCard(CashPowerSection(years: years, currency: currency), rows: rows.cashPower)
                     }
@@ -284,7 +282,8 @@ struct AnalysisTableRows {
 
     /// 利益率。粗利率・事業利益率・純利益率（売上高に対する割合）と事業利益の金額。
     /// 事業利益を作れない会社は営業利益・営業利益率・純利益率にする。
-    var businessProfit: [AnalysisTableRow] {
+    /// 銀行の事業利益は業務純益、粗利は業務粗利益、売上高は経常収益なので、その名前で出す。
+    func businessProfit(isBank: Bool) -> [AnalysisTableRow] {
         if showsOperatingProfitOnly {
             let scale = commonScale(\.operatingProfit)
             return [
@@ -293,25 +292,26 @@ struct AnalysisTableRows {
                 percent("純利益率") { Format.netProfitMargin($0) },
             ]
         }
-        var rows = [amount("事業利益") { $0.businessProfit }]
-        if years.contains(where: { $0.grossProfitMargin != nil }) {
-            rows.append(percent("粗利率") { $0.grossProfitMargin })
+        var rows = [amount(isBank ? "業務純益" : "事業利益") { $0.businessProfit }]
+        // 銀行の率は名前が長いので、表では分母を単位の行に分ける。
+        func margin(_ label: String, _ bankLabel: String, _ value: @escaping (FinancialsYear) -> Double?) -> AnalysisTableRow {
+            guard isBank else { return percent(label, value) }
+            return .init(bankLabel, unit: "÷経常収益 %") { Format.percent(value($0), includeUnit: false) }
         }
-        rows.append(percent("事業利益率") { $0.businessProfitMargin })
+        if years.contains(where: { $0.grossProfitMargin != nil }) {
+            rows.append(margin("粗利率", "業務粗利益") { $0.grossProfitMargin })
+        }
+        rows.append(margin("事業利益率", "業務純益") { $0.businessProfitMargin })
         rows.append(percent("純利益率") { Format.netProfitMargin($0) })
         return rows
     }
 
-    /// 資本効率。出す指標はカードのグラフと同じ（`ManagementEfficiencySection.shownSeries`）。
-    func efficiency(ratioName: String) -> [AnalysisTableRow] {
-        ManagementEfficiencySection.shownSeries(years, ratioName: ratioName).map { series in
+    /// 資本効率と EPS。率の指標はカードのグラフと同じ（`EfficiencyEpsSection.shownSeries`）。純利益も並べる。
+    func efficiencyEps(ratioName: String) -> [AnalysisTableRow] {
+        let ratios = EfficiencyEpsSection.shownSeries(years, ratioName: ratioName).map { series in
             percent(series.title(ratioName)) { series.value($0) }
         }
-    }
-
-    /// EPS。純利益も並べる。
-    var epsNetProfit: [AnalysisTableRow] {
-        [
+        return ratios + [
             .init("EPS", unit: Format.currencyName(currency)) { year in
                 year.eps.map { Format.groupedNumber($0, fractionDigits: 2) } ?? "—"
             },
@@ -600,30 +600,34 @@ struct LegendItem: Identifiable {
     var shape: Shape
     var detail: String?
     var id: String { title }
+
+    /// 凡例に添える値の書き方。全カードで「値（年度）」にそろえる。上期だけの年度は年度の後ろに「上期」。
+    static func valueText(_ value: String, year: FinancialsYear) -> String {
+        "\(value)（\(Format.fy(year.fyEnd))\(year.isFirstHalfOnly ? " 上期" : "")）"
+    }
+
+    /// 値のある最新の年度の値。どの年度にも値が無ければ nil。
+    static func latestDetail(
+        _ years: [FinancialsYear], value: (FinancialsYear) -> Double?, format: (Double) -> String
+    ) -> String? {
+        for year in years.reversed() {
+            if let number = value(year) { return valueText(format(number), year: year) }
+        }
+        return nil
+    }
 }
 
+/// グラフの下の凡例。項目ごとに改行して縦に並べる。
 struct ChartLegend: View {
     var items: [LegendItem]
-    /// true なら項目ごとに改行して縦に並べる（項目名が長く 1 行に収まらないとき。EPS と純利益・株数のカード）。
-    var stacked = false
 
     var body: some View {
-        if stacked {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(items) { item in
-                    itemView(item)
-                }
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(items) { item in
+                itemView(item)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            HStack(spacing: 14) {
-                ForEach(items) { item in
-                    itemView(item)
-                }
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func itemView(_ item: LegendItem) -> some View {
@@ -644,7 +648,8 @@ struct ChartLegend: View {
             if let detail = item.detail {
                 Text(detail)
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(Theme.text)
+                    // 数値の表と同じく、マイナスと赤字は赤。
+                    .foregroundStyle(detail.hasPrefix("-") || detail.hasPrefix("赤字") ? Theme.negative : Theme.text)
             }
         }
         .accessibilityElement(children: .combine)
@@ -880,12 +885,30 @@ struct PerformanceSection: View {
                         HalfStackXLabels(years: years)
                     }
                 }
+                ChartLegend(items: valueLegend)
                 HalfStackLegend(
                     showsNegative: years.contains { year in
                         (year.salesHalves.values + year.netProfitHalves.values).contains { $0 < 0 }
                     })
             }
         }
+    }
+
+    private var valueLegend: [LegendItem] {
+        [
+            legendItem("売上高", stacks: years.map(\.salesHalves)),
+            legendItem("純利益", stacks: years.map(\.netProfitHalves)),
+        ]
+    }
+
+    private func legendItem(_ name: String, stacks: [HalfStack]) -> LegendItem {
+        for (year, stack) in zip(years, stacks).reversed() {
+            guard let total = stack.total else { continue }
+            return LegendItem(
+                title: name, color: total < 0 ? Theme.negative : ChartStyle.primaryBar, shape: .bar,
+                detail: LegendItem.valueText(Format.autoYen(total, currency: currency), year: year))
+        }
+        return LegendItem(title: name, color: ChartStyle.primaryBar, shape: .bar)
     }
 
     /// 凡例の名前。「売上高（左軸・兆円）」のように軸と単位を添える。
@@ -1247,6 +1270,8 @@ private struct HalfStackLegend: View {
 struct BusinessProfitSection: View {
     var years: [FinancialsYear]
     var currency: String?
+    /// 銀行は凡例を業務粗利益・業務純益（÷経常収益）にする。
+    var isBank = false
     /// タップで選んだ年（`Format.fy` の表記）。無いときは最新の年。
     @State private var selectedLabel: String?
 
@@ -1264,11 +1289,11 @@ struct BusinessProfitSection: View {
         let hasBusinessProfit = years.contains { $0.businessProfit != nil }
         var result: [MarginSeries] = []
         if years.contains(where: { $0.grossProfitMargin != nil }) && hasBusinessProfit {
-            result.append(MarginSeries(id: "gross", title: "粗利率", color: ChartStyle.line) { $0.grossProfitMargin })
+            result.append(MarginSeries(id: "gross", title: isBank ? "業務粗利益÷経常収益" : "粗利率", color: ChartStyle.line) { $0.grossProfitMargin })
         }
         if hasBusinessProfit {
             result.append(
-                MarginSeries(id: "business", title: "事業利益率", color: Self.businessProfitColor) { $0.businessProfitMargin })
+                MarginSeries(id: "business", title: isBank ? "業務純益÷経常収益" : "事業利益率", color: Self.businessProfitColor) { $0.businessProfitMargin })
         } else if years.contains(where: { Format.operatingProfitMargin($0) != nil }) {
             result.append(
                 MarginSeries(id: "business", title: "営業利益率", color: Self.businessProfitColor) {
@@ -1299,18 +1324,21 @@ struct BusinessProfitSection: View {
         let current = selected(layers)
         AnalysisCard(title: "利益率") {
             if !layers.isEmpty {
-                Text("売上高に対する割合")
+                Text(isBank ? "経常収益に対する割合" : "売上高に対する割合")
                     .font(.footnote)
                     .foregroundStyle(Theme.textMuted)
                 marginChart(layers, selected: current)
                 ChartLegend(items: layers.map { layer -> LegendItem in
-                    let value = current.flatMap { year(of: $0) }.flatMap { layer.value($0) }
+                    let shown = current.flatMap { year(of: $0) }
+                    let detail: String? = shown.flatMap { year in
+                        layer.value(year).map { LegendItem.valueText(Format.percent($0), year: year) }
+                    }
                     return LegendItem(
                         title: layer.title,
                         color: layer.color,
                         shape: .bar,
-                        detail: value.map { Format.percent($0) })
-                }, stacked: true)
+                        detail: detail)
+                })
             }
         }
     }
@@ -1404,207 +1432,54 @@ struct BusinessProfitSection: View {
     }
 }
 
-// MARK: - EPS
+// MARK: - 資本効率と EPS
 
-/// EPS の推移（棒）。潜在株式調整後 EPS と継続 EPS は最新値を文字で添える。
-/// ROE は資本効率のカードだけに出す。
-struct EpsNetProfitSection: View {
-    var code: String
-    var years: [FinancialsYear]
-    var currency: String?
-
-    var body: some View {
-        AnalysisCard(title: "EPS") {
-            PerShareCharts(code: code, years: years, currency: currency)
-        }
-    }
-}
-
-private struct PerShareFigure: Identifiable {
-    var title: String
-    /// 表示する文字列（円は通貨名つき、株数は億株・万株）。
-    var text: String
-    var id: String { title }
-}
-
-private struct PerShareCharts: View {
-    var code: String
-    var years: [FinancialsYear]
-    var currency: String?
-    /// shares の `history` の最新年度（years_ago 0）。潜在株式調整後 EPS と継続 EPS の最新値を凡例の下に文字で出す
-    /// （グラフにはしない）。取れなければ何も出さない。
-    @State private var latestShares: SharesHistoryPoint?
-
-    private var labels: [String] { years.map { Format.fy($0.fyEnd) } }
-
-    /// 凡例の下の最新値（潜在株式調整後 EPS・継続 EPS）。開示のある値だけを並べる。
-    private var perShareFigureItems: [PerShareFigure] {
-        var items: [PerShareFigure] = []
-        if let value = latestShares?.dilutedEps {
-            items.append(PerShareFigure(title: "潜在株式調整後EPS", text: Format.groupedNumber(value, fractionDigits: 2) + Format.currencyName(currency)))
-        }
-        if let value = latestShares?.continuingEps {
-            items.append(PerShareFigure(title: "継続EPS", text: Format.groupedNumber(value, fractionDigits: 2) + Format.currencyName(currency)))
-        }
-        return items
-    }
-
-    @ViewBuilder private var perShareFigures: some View {
-        if !perShareFigureItems.isEmpty {
-            HStack(spacing: 14) {
-                ForEach(perShareFigureItems) { figure in
-                    HStack(spacing: 5) {
-                        Text(figure.title)
-                            .font(.caption)
-                            .foregroundStyle(Theme.textMuted)
-                        Text(figure.text)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(Theme.text)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-        }
-    }
-
-    /// 分割・併合の補正をした年度（`epsSplitFactor` あり）。年度ラベルの下に補正マークを付ける。
-    private var splitAdjustedLabels: Set<String> {
-        Set(years.filter { $0.epsSplitFactor != nil }.map { Format.fy($0.fyEnd) })
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if years.contains(where: { $0.eps != nil }) {
-                epsNetProfitChart
-                ChartLegend(items: [
-                    LegendItem(
-                        title: "EPS", color: ChartStyle.primaryBar, shape: .bar,
-                        detail: years.last { $0.eps != nil }.flatMap { $0.eps }.map {
-                            Format.groupedNumber($0, fractionDigits: 2) + Format.currencyName(currency)
-                        }),
-                ], stacked: true)
-                perShareFigures
-                AnalysisExplainerNote(
-                    title: "EPS（1株あたり純利益）",
-                    text: "純利益を発行済み株式数で割った、1株あたりの利益です。純利益が増えるか、株数が減る（自社株買い・消却）と大きくなります。")
-                // 潜在株式調整後 EPS の説明は、その値が出ている銘柄にだけ出す（継続 EPS は値だけで、説明カードは出さない）。
-                if latestShares?.dilutedEps != nil {
-                    AnalysisExplainerNote(
-                        title: "潜在株式調整後EPS",
-                        text: "新株予約権や転換社債などが、すべて株式に変わったと仮定して計算した1株あたり純利益です。株数が増える分、通常のEPSより小さくなることがあります。")
-                }
-            } else {
-                AnalysisNote(text: "EPS の開示がありません。")
-            }
-        }
-        .task(id: code) {
-            let shares = try? await APIClient.shared.shares(code: code)
-            latestShares = shares?.history.first { $0.yearsAgo == 0 }
-        }
-    }
-
-    // MARK: EPS のグラフ
-
-    private var epsTicks: [Double] {
-        let values = years.compactMap(\.eps)
-        return ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
-    }
-
-    private var epsDomain: ClosedRange<Double> {
-        let lower = epsTicks.min() ?? 0
-        let upper = epsTicks.max() ?? 0
-        let pad = (upper - lower) * 0.05
-        return (lower - (lower < 0 ? pad : 0))...(upper + pad)
-    }
-
-    private var epsNetProfitChart: some View {
-        let adjusted = splitAdjustedLabels
-        return Chart {
-            ForEach(years) { year in
-                if let eps = year.eps {
-                    let label = Format.fy(year.fyEnd)
-                    BarMark(x: .value("年度", label), y: .value("EPS", eps), width: .fixed(18))
-                        .foregroundStyle(eps < 0 ? Theme.negative : ChartStyle.primaryBar)
-                        .cornerRadius(3)
-                        .accessibilityLabel("\(label) EPS")
-                        .accessibilityValue(Format.groupedNumber(eps, fractionDigits: 2) + Format.currencyName(currency))
-                }
-            }
-            RuleMark(y: .value("zero", 0))
-                .foregroundStyle(ChartStyle.zeroLine)
-                .lineStyle(ChartStyle.zeroLineStroke)
-        }
-        .chartXScale(domain: labels)
-        .chartYScale(domain: epsDomain)
-        .chartXAxis {
-            AxisMarks { value in
-                AxisValueLabel {
-                    if let label = value.as(String.self) {
-                        VStack(spacing: 2) {
-                            Text(label)
-                                .font(.caption2)
-                                .foregroundStyle(Theme.textMuted)
-                            // 分割・併合の補正をした年度の印。
-                            if adjusted.contains(label) {
-                                Text("補正")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(Theme.textMuted)
-                                    .accessibilityLabel("分割補正済み")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .chartYAxis {
-            AxisMarks(position: .leading, values: epsTicks) { value in
-                AxisGridLine(stroke: ChartStyle.grid)
-                    .foregroundStyle(ChartStyle.gridColor)
-                AxisValueLabel {
-                    if let number = value.as(Double.self) {
-                        Text(Format.groupedNumber(number))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-            }
-        }
-        .chartLegend(.hidden)
-        .frame(height: ChartStyle.height)
-    }
-}
-
-// MARK: - 資本効率
-
-/// 資本効率。ROIC がある会社は ROIC だけ、無い会社は ROE を出す。銀行は ROE と RORA を重ねる。
-struct ManagementEfficiencySection: View {
+/// 資本効率の率と EPS を 1 枚にまとめる。上に率の折れ線（右軸・％）、下に EPS の棒（左軸）を置き、年の軸を共有する。
+/// 線と棒は重ねない。率は ROIC がある会社は ROIC だけ、無い会社と銀行は ROE。
+struct EfficiencyEpsSection: View {
     var years: [FinancialsYear]
     var currency: String?
     /// 銀行は「RORA」、それ以外は「ROIC」（API キーはどちらも `roic`）。
     var ratioName: String = "ROIC"
 
     var body: some View {
-        AnalysisCard(title: "資本効率") {
-            if years.contains(where: { $0.roic != nil || $0.roe != nil }) {
-                ratioChart
-                ChartLegend(items: shownSeries.map { series -> LegendItem in
-                    let latest = years.last { series.value($0) != nil }
-                    return LegendItem(
-                        title: series.title(ratioName),
-                        color: series.color,
-                        shape: .line,
-                        detail: latest.map { "\(Format.percent(series.value($0), digits: 2))（\(Format.fy($0.fyEnd))）" }
-                    )
-                })
-                ratioNotes
+        AnalysisCard(title: "資本効率とEPS") {
+            if hasRatio || hasEps {
+                EfficiencyEpsChart(years: years, currency: currency, ratioName: ratioName, series: shownSeries)
+                ChartLegend(items: legendItems)
+                notes
+            } else {
+                AnalysisNote(text: "資本効率と EPS の開示がありません。")
             }
         }
     }
 
-    /// 指標の説明（ROE・ROIC・RORA）。表示している指標の分だけ出す。
-    private var ratioNotes: some View {
+    private var hasRatio: Bool {
+        shownSeries.contains { series in years.contains { series.value($0) != nil } }
+    }
+
+    private var hasEps: Bool { years.contains { $0.eps != nil } }
+
+    /// 値はグラフに注記せず、凡例に直近値を添える。
+    private var legendItems: [LegendItem] {
+        var items: [LegendItem] = shownSeries.map { series -> LegendItem in
+            LegendItem(
+                title: series.title(ratioName),
+                color: series.color,
+                shape: .line,
+                detail: LegendItem.latestDetail(years, value: series.value) { Format.percent($0) })
+        }
+        if years.contains(where: { $0.eps != nil }) {
+            let detail = LegendItem.latestDetail(years, value: \.eps) { eps in
+                Format.groupedNumber(eps, fractionDigits: 2) + Format.currencyName(currency)
+            }
+            items.append(LegendItem(title: "EPS", color: ChartStyle.secondaryBar, shape: .bar, detail: detail))
+        }
+        return items
+    }
+
+    /// 指標の説明（ROE・ROIC・EPS）。表示している指標の分だけ出す。
+    private var notes: some View {
         VStack(spacing: 8) {
             if shownSeries.contains(.roe), years.contains(where: { $0.roe != nil }) {
                 AnalysisExplainerNote(
@@ -1612,23 +1487,22 @@ struct ManagementEfficiencySection: View {
                     text: "純利益を株主の持ち分（自己資本）で割った比率です。株主から預かったお金で、1年にどれだけ利益を生んだかを表します。")
             }
             if shownSeries.contains(.roic), years.contains(where: { $0.roic != nil }) {
-                if ratioName == "RORA" {
-                    AnalysisExplainerNote(
-                        title: "RORA（リスク・アセット利益率）",
-                        text: "純利益をリスク・アセット（損の出やすさで重みづけした貸出や有価証券など）で割った比率です。銀行業ではROICに代えて、RORAを表示しています。")
-                } else {
-                    AnalysisExplainerNote(
-                        title: "ROIC（投下資本利益率）",
-                        text: "本業の利益（税引き後の営業利益）を、事業に投じたお金（自己資本＋有利子負債）で割った比率です。借入を含めた事業全体のお金が、どれだけ効率よく利益を生んでいるかを表します。")
-                }
+                AnalysisExplainerNote(
+                    title: "ROIC（投下資本利益率）",
+                    text: "本業の利益（税引き後の営業利益）を、事業に投じたお金（自己資本＋有利子負債）で割った比率です。借入を含めた事業全体のお金が、どれだけ効率よく利益を生んでいるかを表します。")
+            }
+            if hasEps {
+                AnalysisExplainerNote(
+                    title: "EPS（1株あたり純利益）",
+                    text: "純利益を発行済み株式数で割った、1株あたりの利益です。純利益が増えるか、株数が減る（自社株買い・消却）と大きくなります。")
             }
         }
     }
 
-    /// 出す指標。銀行（RORA）は ROE と並べる。それ以外は ROIC があれば ROIC だけ、無ければ ROE。
+    /// 出す指標。銀行（API の `roic` が RORA）は ROE だけ。それ以外は ROIC があれば ROIC だけ、無ければ ROE。
     /// ROIC が一部の年だけ欠ける会社は ROIC のままにし、欠けた年は空ける。
     static func shownSeries(_ years: [FinancialsYear], ratioName: String) -> [RatioSeries] {
-        if ratioName == "RORA" { return [.roe, .roic] }
+        if ratioName == "RORA" { return [.roe] }
         return years.contains { $0.roic != nil } ? [.roic] : [.roe]
     }
 
@@ -1661,53 +1535,171 @@ struct ManagementEfficiencySection: View {
             }
         }
     }
+}
 
-    /// 値は線に注記せず、凡例に直近値を添える。未算出の年は点も線も描かない。
-    private var ratioChart: some View {
-        Chart {
-            ForEach(shownSeries) { series in
-                ForEach(ChartMath.linePoints(years, value: series.value)) { point in
-                    LineMark(
-                        x: .value("年度", point.label),
-                        y: .value("比率", point.value),
-                        series: .value("線", "\(series.rawValue)-\(point.run)")
-                    )
-                    .foregroundStyle(series.color)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5))
-                    PointMark(x: .value("年度", point.label), y: .value("比率", point.value))
-                        .foregroundStyle(series.color)
-                        .symbolSize(40)
-                        .accessibilityLabel("\(point.label) \(series.title(ratioName))")
-                        .accessibilityValue(Format.percent(point.value, digits: 2))
+/// 上下 2 段のグラフ。2 段の年の位置を必ずそろえるため、1 枚の Canvas に描く。
+private struct EfficiencyEpsChart: View {
+    var years: [FinancialsYear]
+    var currency: String?
+    var ratioName: String
+    var series: [EfficiencyEpsSection.RatioSeries]
+
+    private static let leftWidth: CGFloat = 40
+    private static let rightWidth: CGFloat = 40
+    private static let inset: CGFloat = 8
+    private static let ratioHeight: CGFloat = 92
+    private static let gap: CGFloat = 38
+    private static let epsHeight: CGFloat = 132
+    private static let labelHeight: CGFloat = 28
+    private static let barWidth: CGFloat = 18
+
+    private static var height: CGFloat { inset + ratioHeight + gap + epsHeight + labelHeight }
+
+    /// 0 を含む目盛り。値がすべて 0 でも幅を持たせる。
+    private static func ticks(_ values: [Double]) -> [Double] {
+        let ticks = ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0, count: 3)
+        return ticks.count > 1 ? ticks : [0, 1]
+    }
+
+    var body: some View {
+        canvas
+            .frame(height: Self.height)
+            .accessibilityElement()
+            .accessibilityLabel("資本効率の折れ線と EPS の棒グラフ")
+            .accessibilityValue(accessibilityText)
+    }
+
+    private var accessibilityText: String {
+        years.compactMap { year -> String? in
+            var parts: [String] = []
+            for item in series {
+                if let value = item.value(year) {
+                    parts.append("\(item.title(ratioName)) \(Format.percent(value, digits: 2))")
                 }
             }
-            RuleMark(y: .value("zero", 0))
-                .foregroundStyle(ChartStyle.zeroLine)
-                .lineStyle(ChartStyle.zeroLineStroke)
-        }
-        .chartXScale(domain: years.map { Format.fy($0.fyEnd) })
-        .chartXAxis {
-            AxisMarks { _ in
-                AxisValueLabel()
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textMuted)
+            if let eps = year.eps {
+                let adjusted: String = year.epsSplitFactor != nil ? "（分割補正済み）" : ""
+                parts.append("EPS \(Format.groupedNumber(eps, fractionDigits: 2))\(Format.currencyName(currency))\(adjusted)")
             }
+            guard !parts.isEmpty else { return nil }
+            return "\(Format.fy(year.fyEnd)) " + parts.joined(separator: "、")
         }
-        .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine(stroke: ChartStyle.grid)
-                    .foregroundStyle(ChartStyle.gridColor)
-                AxisValueLabel {
-                    if let number = value.as(Double.self) {
-                        Text(Format.percent(number, digits: 0))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
+        .joined(separator: "。")
+    }
+
+    private var canvas: some View {
+        let years = self.years
+        let series = self.series
+        let ratioValues: [Double] = series.flatMap { item in years.compactMap { item.value($0) } }
+        let epsValues: [Double] = years.compactMap(\.eps)
+        let ratioTicks = Self.ticks(ratioValues)
+        let epsTicks = Self.ticks(epsValues)
+        let unit = Format.currencyName(currency)
+        return Canvas { context, size in
+            let left = Self.leftWidth
+            let right = size.width - Self.rightWidth
+            let slot = (right - left) / CGFloat(max(years.count, 1))
+            func centerX(_ index: Int) -> CGFloat { left + slot * (CGFloat(index) + 0.5) }
+
+            func scale(_ ticks: [Double], top: CGFloat, height: CGFloat) -> (Double) -> CGFloat {
+                let lower = ticks.first ?? 0
+                let upper = ticks.last ?? 1
+                return { value in top + height * CGFloat(1 - (value - lower) / (upper - lower)) }
+            }
+            func gridLine(_ y: CGFloat, color: Color, style: StrokeStyle) {
+                var line = Path()
+                line.move(to: CGPoint(x: left, y: y))
+                line.addLine(to: CGPoint(x: right, y: y))
+                context.stroke(line, with: .color(color), style: style)
+            }
+            func label(_ text: String, at point: CGPoint, anchor: UnitPoint) {
+                context.draw(Text(text).font(.caption2).foregroundStyle(Theme.textMuted), at: point, anchor: anchor)
+            }
+            func number(_ value: Double) -> String {
+                Format.groupedNumber(value, fractionDigits: value == value.rounded() ? 0 : 1)
+            }
+
+            let epsTop = Self.inset + Self.ratioHeight + Self.gap
+            let ratioY = scale(ratioTicks, top: Self.inset, height: Self.ratioHeight)
+            let epsY = scale(epsTicks, top: epsTop, height: Self.epsHeight)
+
+            // 率の段。0 の線は目立たせない。マイナスがある会社だけ、0 の位置が分かるように同じ濃さの実線にする。
+            if !ratioValues.isEmpty {
+                let hasNegative = ratioValues.contains { $0 < 0 }
+                for tick in ratioTicks {
+                    let style = tick == 0 && hasNegative ? StrokeStyle(lineWidth: 0.5) : ChartStyle.grid
+                    gridLine(ratioY(tick), color: ChartStyle.gridColor, style: style)
+                    label(number(tick) + "%", at: CGPoint(x: size.width, y: ratioY(tick)), anchor: .trailing)
+                }
+            }
+
+            // EPS の段。棒の根元になる 0 の線はほかのグラフと同じ。
+            if !epsValues.isEmpty {
+                label(unit, at: CGPoint(x: 0, y: epsTop - 16), anchor: .leading)
+                for tick in epsTicks {
+                    if tick == 0 {
+                        gridLine(epsY(tick), color: ChartStyle.zeroLine, style: ChartStyle.zeroLineStroke)
+                    } else {
+                        gridLine(epsY(tick), color: ChartStyle.gridColor, style: ChartStyle.grid)
                     }
+                    label(number(tick), at: CGPoint(x: 0, y: epsY(tick)), anchor: .leading)
+                }
+                for (index, year) in years.enumerated() {
+                    guard let eps = year.eps else { continue }
+                    let zero = epsY(0)
+                    let end = epsY(eps)
+                    let bar = CGRect(
+                        x: centerX(index) - Self.barWidth / 2, y: min(zero, end),
+                        width: Self.barWidth, height: max(abs(end - zero), 1))
+                    context.fill(
+                        Path(roundedRect: bar, cornerRadius: 3),
+                        with: .color(eps < 0 ? Theme.negative : ChartStyle.secondaryBar))
+                }
+            }
+
+            // 率の折れ線。値の無い年で線を切る。
+            for item in series {
+                var dots: [(point: CGPoint, color: Color)] = []
+                var previous: (point: CGPoint, color: Color)?
+                for (index, year) in years.enumerated() {
+                    guard let value = item.value(year) else {
+                        previous = nil
+                        continue
+                    }
+                    let point = CGPoint(x: centerX(index), y: ratioY(value))
+                    // マイナスの年は赤（赤字の色）。
+                    let color: Color = value < 0 ? Theme.negative : item.color
+                    if let previous {
+                        var segment = Path()
+                        segment.move(to: previous.point)
+                        segment.addLine(to: point)
+                        // 両端の色が違う区間は、点の色から点の色へのグラデーションになる。
+                        context.stroke(
+                            segment,
+                            with: .linearGradient(
+                                Gradient(colors: [previous.color, color]), startPoint: previous.point, endPoint: point),
+                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    }
+                    previous = (point, color)
+                    dots.append((point, color))
+                }
+                for (point, color) in dots {
+                    let dot = CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)
+                    context.fill(Path(ellipseIn: dot), with: .color(color))
+                }
+            }
+
+            // 年の軸は 2 段で共通。分割・併合の補正をした年度には印を付ける。
+            let labelTop = epsTop + Self.epsHeight + 6
+            for (index, year) in years.enumerated() {
+                label(Format.fy(year.fyEnd), at: CGPoint(x: centerX(index), y: labelTop), anchor: .top)
+                if year.epsSplitFactor != nil {
+                    context.draw(
+                        Text("補正").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.textMuted),
+                        at: CGPoint(x: centerX(index), y: labelTop + 14), anchor: .top)
                 }
             }
         }
-        .chartLegend(.hidden)
-        .frame(height: ChartStyle.height)
     }
 }
 
@@ -1725,14 +1717,24 @@ struct ProductivitySection: View {
         AnalysisCard(title: "従業員数") {
             if hasEmployees || hasSalesPerEmployee {
                 chart
-                ChartLegend(items: [
-                    LegendItem(title: "従業員数（左軸）", color: ChartStyle.primaryBar, shape: .bar),
-                    LegendItem(
-                        title: PerformanceSection.axisTitle("1人あたり売上高", side: "右軸", unit: scale?.unit),
-                        color: ChartStyle.line, shape: .line),
-                ])
+                ChartLegend(items: legendItems)
             }
         }
+    }
+
+    private var legendItems: [LegendItem] {
+        let employees = LegendItem.latestDetail(years, value: { $0.employees.map(Double.init) }) {
+            Format.groupedNumber($0) + "人"
+        }
+        let sales = LegendItem.latestDetail(years, value: Self.salesPerEmployee) {
+            Format.autoYen($0, currency: currency)
+        }
+        return [
+            LegendItem(title: "従業員数（左軸）", color: ChartStyle.primaryBar, shape: .bar, detail: employees),
+            LegendItem(
+                title: PerformanceSection.axisTitle("1人あたり売上高", side: "右軸", unit: scale?.unit),
+                color: ChartStyle.line, shape: .line, detail: sales),
+        ]
     }
 
     private var labels: [String] { years.map { Format.fy($0.fyEnd) } }

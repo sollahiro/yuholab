@@ -54,90 +54,28 @@ struct CashPowerSection: View {
 
     private var cashFlowLegend: some View {
         let unit = Format.commonScale(for: CapexFreeCashFlowChart.extremes(years), currency: currency)?.unit
-        let latest = years.last { $0.netCash != nil }
-        return CapexLegendFlow {
-            CapexLegendItem(title: "営業CF", color: CapexFreeCashFlowChart.cashFlowColor)
-            CapexLegendItem(title: "フリーCF", color: CapexFreeCashFlowChart.freeCashFlowColor)
-            if let latest, let netCash = latest.netCash {
-                CapexLegendItem(
-                    title: "ネットキャッシュ（期末） \(Format.autoYen(netCash, currency: currency))（\(Format.fy(latest.fyEnd))）",
-                    color: CapexFreeCashFlowChart.netCashColor, isLine: true)
-            }
+        let amount: (Double) -> String = { Format.autoYen($0, currency: currency) }
+        var items = [
+            LegendItem(
+                title: "営業CF", color: CapexFreeCashFlowChart.cashFlowColor, shape: .bar,
+                detail: LegendItem.latestDetail(years, value: \.cfo, format: amount)),
+            LegendItem(
+                title: "フリーCF", color: CapexFreeCashFlowChart.freeCashFlowColor, shape: .bar,
+                detail: LegendItem.latestDetail(years, value: \.freeCashFlow, format: amount)),
+        ]
+        if years.contains(where: { $0.netCash != nil }) {
+            items.append(LegendItem(
+                title: "ネットキャッシュ（期末）", color: CapexFreeCashFlowChart.netCashColor, shape: .line,
+                detail: LegendItem.latestDetail(years, value: \.netCash, format: amount)))
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            ChartLegend(items: items)
             if let unit, !unit.isEmpty {
                 Text("単位：\(unit)")
                     .font(.caption)
                     .foregroundStyle(Theme.textMuted)
             }
         }
-    }
-}
-
-private struct CapexLegendItem: View {
-    var title: String
-    var color: Color
-    /// 折れ線の項目は丸で示す。
-    var isLine = false
-
-    var body: some View {
-        HStack(spacing: 5) {
-            RoundedRectangle(cornerRadius: isLine ? 5 : 2).fill(color).frame(width: 10, height: 10)
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(Theme.textMuted)
-                .lineLimit(1)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// 折り返して並べる凡例。
-private struct CapexLegendFlow: Layout {
-    var spacing: CGFloat = 14
-    var rowSpacing: CGFloat = 6
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
-        let height = rows.last.map { $0.y + $0.height } ?? 0
-        let width = rows.map(\.width).max() ?? 0
-        return CGSize(width: width, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for row in arrange(width: bounds.width, subviews: subviews) {
-            var x = bounds.minX
-            for index in row.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
-                subviews[index].place(at: CGPoint(x: x, y: bounds.minY + row.y), proposal: .unspecified)
-                x += size.width + spacing
-            }
-        }
-    }
-
-    private struct Row {
-        var indices: [Int] = []
-        var y: CGFloat = 0
-        var width: CGFloat = 0
-        var height: CGFloat = 0
-    }
-
-    private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
-        var rows: [Row] = []
-        var current = Row()
-        var y: CGFloat = 0
-        for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
-            let extra = current.indices.isEmpty ? 0 : spacing
-            if !current.indices.isEmpty, current.width + extra + size.width > width {
-                rows.append(current)
-                y += current.height + rowSpacing
-                current = Row(y: y)
-            }
-            current.width += (current.indices.isEmpty ? 0 : spacing) + size.width
-            current.height = max(current.height, size.height)
-            current.indices.append(index)
-        }
-        if !current.indices.isEmpty { rows.append(current) }
-        return rows
     }
 }
 
@@ -366,7 +304,7 @@ struct FinancialHealthSection: View {
                     title: kind.ratioName(years),
                     color: ChartStyle.line,
                     shape: .line,
-                    detail: latest.map { "\(Format.percent(kind.ratio($0), digits: 1))（\(Format.fy($0.fyEnd))）" })
+                    detail: latest.map { LegendItem.valueText(Format.percent(kind.ratio($0)), year: $0) })
             ])
         } else {
             AnalysisNote(text: kind.emptyMessage)
@@ -428,7 +366,7 @@ struct FinancialHealthSection: View {
                     title: "有利子負債 ÷ 純利益",
                     color: Theme.growthTint,
                     shape: .line,
-                    detail: Self.debtYearsText(latest).map { "\($0)（\(Format.fy(latest.fyEnd))）" })
+                    detail: Self.debtYearsText(latest).map { LegendItem.valueText($0, year: latest) })
             ])
         }
     }
