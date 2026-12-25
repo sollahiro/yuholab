@@ -32,11 +32,16 @@ import Testing
         #expect(single(-99_995_000) == "億/1")
     }
 
-    @Test func commonScaleUsesMaxAndKeepsSmallYearsReadable() {
-        // トヨタ型: 最大 4.9兆、最小 0.3兆 → 億にそろえる（49,450億 と 3,000億）
+    @Test func commonScaleWritesSmallYearsAsDecimals() {
+        // 最大 4.9兆、最小 0.1兆 → 億の 5 桁（49,450億）にせず、兆の小数にする
         let s = AmountScale.commonScale(for: [4_945_000_000_000, 300_000_000_000, -100_000_000_000])
-        #expect(s?.unit == .oku)
-        #expect(s?.fractionDigits == 0)
+        #expect(s?.unit == .cho)
+        #expect(s?.fractionDigits == 1)
+    }
+
+    @Test func commonScaleLowersOnlyWhenAValueWouldShowAsZero() {
+        // 300億 は兆だと 0.0 になるので、億にそろえる
+        #expect(AmountScale.commonScale(for: [4_945_000_000_000, 30_000_000_000])?.unit == .oku)
     }
 
     @Test func commonScaleDoesNotLowerPastFiveDigits() {
@@ -62,7 +67,8 @@ import Testing
         // 1人あたり売上 8,000万円 → 万円、整数
         #expect(single(80_000_000) == "万/0")
         let s = AmountScale.commonScale(for: [80_000_000, 95_000_000, 120_000_000])
-        #expect(s?.unit == .man)  // 最大 1.2億 → 億だが、最小 0.8億 < 1 なので万に下げる（12,000万）
+        #expect(s?.unit == .oku)  // 12,000万（5 桁）にせず、0.8億・1.2億
+        #expect(s?.fractionDigits == 1)
     }
 
     private func axis(_ lower: Double, _ upper: Double, count: Int = 4) -> String {
@@ -91,5 +97,13 @@ import Testing
         #expect(AmountScale.scale(for: 86_000_000, in: .oku) == .init(unit: .oku, fractionDigits: 1))
         #expect(AmountScale.scale(for: 500_000_000_000, in: .cho) == .init(unit: .cho, fractionDigits: 1))
         #expect(AmountScale.scale(for: 3_000_000_000, in: .cho) == nil)
+    }
+
+    @Test func smallCompanyNeverShowsZeroPointZero() {
+        // 全部 1 億円未満は万のまま
+        #expect(axis(0, 60_000_000) == "万/0 [0.0, 2000.0, 4000.0, 6000.0]")
+        // 最大の目盛りが 1 億円に届くと億。0.1 億未満の値は凡例で値ごとの単位にする
+        #expect(AmountScale.scale(for: 2_000_000, in: .oku) == nil)
+        #expect(AmountScale.commonScale(for: [95_000_000, 2_000_000])?.unit == .man)
     }
 }
