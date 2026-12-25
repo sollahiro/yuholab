@@ -132,14 +132,13 @@ func registerRoutes(
 
     // GET /v1/companies/{code}/filings?max_years=5
     // DB（書類同期 `edinet_documents`）に同期済みの書類があればそれを読んで返す
-    // （ライブ EDINET 探索なし＝OOM 回避）。未同期銘柄のみライブ探索へフォールバックする。
+    // （ライブ EDINET 探索なし＝OOM 回避・EDINET 枠の消費回避）。未同期銘柄は 404、DB 障害は 503。
     v1.get("companies", ":code", "filings") { req async -> Response in
         let code = req.parameters.get("code") ?? ""
         let maxYears = parseFilingsMaxYears(req.query[Int.self, at: "max_years"])
-        return makeResponse(
-            await serveFilings(
-                code: code, maxYears: maxYears, db: dbAvailable ? req.db : nil,
-                logger: req.logger, context: context))
+        return await serveFilings(
+            code: code, maxYears: maxYears, db: dbAvailable ? req.db : nil,
+            logger: req.logger, context: context)
     }
 
     // GET /v1/companies/{code}/financials?years=5&fields=sales,operating_profit
@@ -522,42 +521,36 @@ func serveStoredShares(
     }
 }
 
-/// `filings` の DB 優先＋ライブ探索フォールバック共通ロジック。`db` の扱いは `serveStoredFinancials` 参照。
+/// `filings` の DB 読み取り共通ロジック。ライブ EDINET 探索へはフォールバックしない
+/// （他の読み取り系と同型。未同期銘柄で探索を走らせるとサーバーと EDINET 枠を消費できてしまう）。
+/// 書類なし→404 / DB 未接続・読み取り失敗→503 / 不正コード→400。
 func serveFilings(
     code: String, maxYears: Int, db: Database?, logger: Logger,
     context: BltServerContext
-) async -> BltServerResponse {
+) async -> Response {
     guard let code = normalizedTickerCode(code) else {
-        return .badRequest("code は4桁の銘柄コードです")
+        return makeResponse(.badRequest("code は4桁の銘柄コードです"))
     }
     let maxYears = parseFilingsMaxYears(maxYears)
-    if let db {
-        do {
-            let records = try await withDbRetry(
-                maxAttempts: Api.dbReadRetryMaxAttempts,
-                maxBackoffSeconds: Api.dbReadRetryMaxBackoffSeconds,
-                logger: logger
-            ) {
-                try await loadStoredFilingRecords(code: code, db: db)
-            }
-            if !records.isEmpty {
-                return await context.getFilingsFromRecords(
-                    code: code, records: records, maxYears: maxYears)
-            }
-        } catch {
-            logger.warning("DB からの filing 取得に失敗、ライブ探索へフォールバック: \(error)")
-        }
+    guard let db else {
+        return errorResponse(.serviceUnavailable, message: "財務データベースに接続できません")
     }
-    // ライブ探索には応答待ち上限を設ける（URLSession 既定の 60s 以上・無限待ち防止）。
     do {
-        return try await withOperationTimeout(
-            label: "filings ライブ探索", seconds: Api.filingsLiveTimeoutSeconds
+        let records = try await withDbRetry(
+            maxAttempts: Api.dbReadRetryMaxAttempts,
+            maxBackoffSeconds: Api.dbReadRetryMaxBackoffSeconds,
+            logger: logger
         ) {
-            await context.getFilings(code: code, maxYears: maxYears)
+            try await loadStoredFilingRecords(code: code, db: db)
         }
+        guard !records.isEmpty else {
+            return errorResponse(.notFound, message: "書類は未同期です")
+        }
+        return makeResponse(
+            await context.getFilingsFromRecords(code: code, records: records, maxYears: maxYears))
     } catch {
-        logger.warning("filings ライブ探索がタイムアウト: \(error)")
-        return .upstreamFailure("書類一覧の取得がタイムアウトしました")
+        logger.warning("DB からの filing 取得に失敗: \(error)")
+        return errorResponse(.serviceUnavailable, message: "財務データベースに接続できません")
     }
 }
 

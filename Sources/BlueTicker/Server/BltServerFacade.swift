@@ -224,26 +224,8 @@ public extension BltServerContext {
         return .ok(results.map(companyJSON))
     }
 
-    func getFilings(code: String, maxYears: Int) async -> BltServerResponse {
-        let stock = await masterDataManager.getByCode(code)
-        let service = FilingService(edinetClient: edinetClient)
-        let docs = await service.searchFilings(
-            code: code, maxYears: maxYears, maxDocuments: Api.filingsMaxDocuments)
-
-        let filings: [[String: Any]] = docs.map { doc in
-            filingDict(
-                docID: doc["docID"] as? String ?? "",
-                docType: doc["docTypeCode"] as? String ?? "",
-                rawFyEnd: doc["edinet_fy_end"] as? String ?? "",
-                submitAt: (doc["submitDateTime"] as? String) ?? (doc["submitDate"] as? String) ?? "",
-                docDescription: doc["docDescription"] as? String ?? "")
-        }
-
-        return .ok(["code": code, "name": stock?.coName ?? "", "filings": filings])
-    }
-
     /// 書類同期 DB（`edinet_documents`）から取り込んだ書類レコードで filings 応答を組み立てる。
-    /// ライブ EDINET 探索（getFilings）と同一スキーマを返す read 経路。EDINET 取得を伴わず OOM を避ける。
+    /// filings 応答を DB の書類から組み立てる read 経路。EDINET 取得を伴わず OOM を避ける。
     /// records は呼び出し側（BltServerCore）が当該銘柄分を DB から引いて渡す（空なら呼ばれない）。
     func getFilingsFromRecords(
         code: String, records: [EdinetDocumentRecord], maxYears: Int
