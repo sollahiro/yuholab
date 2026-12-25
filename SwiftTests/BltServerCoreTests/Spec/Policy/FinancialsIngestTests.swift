@@ -2095,4 +2095,37 @@ struct BlankGuardTests {
         let result = guardAgainstBlanking(stored: nil, computed: computed, policy: .strict)
         #expect(result.held.isEmpty && result.changed.isEmpty)
     }
+
+    @Test("有利子負債が空白で残るときは、計算で出す項目も古い値のまま残す")
+    func holdsDerivedTogether() throws {
+        let stored = try blankGuardResponse([
+            ["fy_end": "2025-03-31", "interest_bearing_debt": 50.0, "cash_equivalents": 20.0,
+             "net_cash": -30.0, "net_de": 0.5, "roic": 8.0, "sales": 100.0]
+        ])
+        let computed = try blankGuardResponse([
+            ["fy_end": "2025-03-31", "cash_equivalents": 25.0, "net_cash": 25.0, "net_de": 0.0,
+             "roic": 9.0, "sales": 110.0]
+        ])
+        let result = guardAgainstBlanking(stored: stored, computed: computed, policy: .strict)
+        let year = try #require(try blankGuardYears(result.response).first)
+        #expect(year["interest_bearing_debt"] as? Double == 50.0)
+        #expect(year["net_cash"] as? Double == -30.0)
+        #expect(year["net_de"] as? Double == 0.5)
+        #expect(year["roic"] as? Double == 8.0)
+        // 入力の現金と売上は新しい値のまま。
+        #expect(year["cash_equivalents"] as? Double == 25.0)
+        #expect(year["sales"] as? Double == 110.0)
+    }
+
+    @Test("ibd を許せば有利子負債とその計算項目は一緒に空白にできる")
+    func allowIbdGroup() throws {
+        let stored = try blankGuardResponse([
+            ["fy_end": "2025-03-31", "interest_bearing_debt": 50.0, "net_cash": -30.0, "net_de": 0.5, "roic": 8.0]
+        ])
+        let computed = try blankGuardResponse([["fy_end": "2025-03-31"]])
+        let policy = try #require(parseBlankGuardPolicy("ibd"))
+        let result = guardAgainstBlanking(stored: stored, computed: computed, policy: policy)
+        #expect(result.held.isEmpty)
+        #expect(Set(result.allowedBlanks.map(\.key)) == ["interest_bearing_debt", "net_cash", "net_de", "roic"])
+    }
 }

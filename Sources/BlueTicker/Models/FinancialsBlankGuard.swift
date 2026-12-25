@@ -81,6 +81,35 @@ private func jsonNumber(_ value: Any?) -> Double? {
 
 private func isBlank(_ value: Any?) -> Bool { value == nil || value is NSNull }
 
+/// 互いに計算で結びつく項目。どれかが空白で残されたら、同じ組の項目はまとめて格納値を残す。
+/// 例: 有利子負債が空白で残ったら、新しい現金で計算したネットキャッシュ・ネットD/E・ROIC は書かない。
+/// 入力の項目（現金・総資産など）は組に入れず、新しい値のまま書く。
+let blankGuardDependencyGroups: [Set<String>] = [
+    ["interest_bearing_debt", "net_cash", "net_de", "roic", "invested_capital_turnover"],
+    [
+        "operating_profit", "operating_margin", "nopat", "nopat_margin", "roic", "invested_capital_turnover",
+        "business_profit", "business_profit_margin", "business_profit_change", "sales_change_impact",
+        "gross_margin_change_impact", "sga_change_impact",
+    ],
+    ["gross_profit", "gross_profit_margin", "sga", "gross_margin_change_impact", "sga_change_impact"],
+    ["roe", "net_margin", "asset_turnover", "financial_leverage"],
+    ["accounts_receivable", "inventory", "accounts_payable", "working_capital", "dso", "dio", "dpo", "ccc"],
+]
+
+/// `blanked` と同じ組にある項目（連鎖して同じ組になるものを含む）を返す。
+func blankGuardClosure(of blanked: Set<String>) -> Set<String> {
+    var result = blanked
+    var changed = true
+    while changed {
+        changed = false
+        for group in blankGuardDependencyGroups where !group.isDisjoint(with: result) && !group.isSubset(of: result) {
+            result.formUnion(group)
+            changed = true
+        }
+    }
+    return result
+}
+
 /// `computed` の各年度を、同じ fy_end の格納年度と比べて、空白で上書きされる数字を戻す。
 /// 年度の追加・脱落（保持窓のずれ）は対象外。上期の項目（h1_*）は別の取り込みが持つので比べない。
 public func guardAgainstBlanking(
@@ -100,19 +129,27 @@ public func guardAgainstBlanking(
             let oldDict = try? JSONSerialization.jsonObject(with: oldData) as? [String: Any],
             var newDict = try? JSONSerialization.jsonObject(with: newData) as? [String: Any]
         else { continue }
+        // 1) 空白になる数字（空白にしてよいと指定されていない項目）。
+        var blanked = Set<String>()
+        for (key, oldValue) in oldDict where !key.hasPrefix("h1_") && jsonNumber(oldValue) != nil {
+            if isBlank(newDict[key]), !policy.allows(key) { blanked.insert(key) }
+        }
+        // 2) 空白になる項目から計算する項目を一緒に残す（古い値と新しい値が混ざった計算結果を保存しない）。
+        let hold = blankGuardClosure(of: blanked)
         var restored = false
         for (key, oldValue) in oldDict.sorted(by: { $0.key < $1.key }) {
             guard !key.hasPrefix("h1_"), let previous = jsonNumber(oldValue) else { continue }
             let newValue = newDict[key]
-            if isBlank(newValue) {
-                if policy.allows(key) {
-                    result.allowedBlanks.append(
-                        BlankGuardEntry(fyEnd: fy, key: key, previous: previous, new: nil))
-                } else {
+            if hold.contains(key) && !policy.allows(key) {
+                let now = jsonNumber(newValue)
+                if isBlank(newValue) || now != previous {
                     newDict[key] = oldValue
                     restored = true
-                    result.held.append(BlankGuardEntry(fyEnd: fy, key: key, previous: previous, new: nil))
+                    result.held.append(BlankGuardEntry(fyEnd: fy, key: key, previous: previous, new: now))
                 }
+            } else if isBlank(newValue) {
+                result.allowedBlanks.append(
+                    BlankGuardEntry(fyEnd: fy, key: key, previous: previous, new: nil))
             } else if let now = jsonNumber(newValue), now != previous {
                 result.changed.append(BlankGuardEntry(fyEnd: fy, key: key, previous: previous, new: now))
             }
