@@ -237,11 +237,37 @@ private final class LogCapture: LogHandler, @unchecked Sendable {
             pre.highWater = "2025-06-01 09:00"
             try await pre.create(on: app.db)
 
-            let summary = try await runFinancialsIngest(db: app.db, years: 5, limit: nil) { _ in .notApplicable }
+            // 縮小ガードの対象外でも、全年度が空白になる書き込みは `--allow-blank all` のときだけ通る。
+            let summary = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil, blankGuard: BlankGuardPolicy(allowAll: true)
+            ) { _ in .notApplicable }
 
             #expect(summary.notApplicable == 1)
             #expect(summary.refused == 0)
             #expect(try await CompanyFinancials.find("7203", on: app.db)?.response.yearCount == 0)
+        }
+    }
+
+    @Test func ingestHoldsPlaceholderThatWouldBlankStoredYearsByDefault() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "S1", secCode: "72030", submitDateTime: "2026-09-18 15:00", periodEnd: "2024-03-31",
+                db: app.db)
+            let pre = CompanyFinancials()
+            pre.id = "7203"
+            pre.response = try makeResponse(code: "7203", years: 2)
+            pre.cacheVersion = companyFinancialsCacheVersion
+            pre.requestedYears = 5
+            pre.highWater = "2025-06-01 09:00"
+            try await pre.create(on: app.db)
+
+            let summary = try await runFinancialsIngest(db: app.db, years: 5, limit: nil) { _ in .notApplicable }
+
+            #expect(summary.refused == 1)
+            #expect(summary.notApplicable == 0)
+            let row = try #require(try await CompanyFinancials.find("7203", on: app.db))
+            #expect(row.response.yearCount == 2)
+            #expect(row.highWater == "2025-06-01 09:00")
         }
     }
 

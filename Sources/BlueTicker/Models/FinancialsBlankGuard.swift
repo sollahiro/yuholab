@@ -96,16 +96,12 @@ let blankGuardDependencyGroups: [Set<String>] = [
     ["accounts_receivable", "inventory", "accounts_payable", "working_capital", "dso", "dio", "dpo", "ccc"],
 ]
 
-/// `blanked` と同じ組にある項目（連鎖して同じ組になるものを含む）を返す。
+/// `blanked` の項目と、それを含む組の項目を返す。組から別の組へは連鎖させない
+/// （粗利が空白でも、営業利益の組まで残さない）。
 func blankGuardClosure(of blanked: Set<String>) -> Set<String> {
     var result = blanked
-    var changed = true
-    while changed {
-        changed = false
-        for group in blankGuardDependencyGroups where !group.isDisjoint(with: result) && !group.isSubset(of: result) {
-            result.formUnion(group)
-            changed = true
-        }
+    for group in blankGuardDependencyGroups where !group.isDisjoint(with: blanked) {
+        result.formUnion(group)
     }
     return result
 }
