@@ -88,3 +88,26 @@ private func points(_ rows: [(eps: Double, bps: Double, issued: Double, net: Dou
     let p = points([(-10, 100, 10_000_000, -100), (-50, 500, 2_000_000, -100)])
     #expect(SplitAdjust.factors(points: p) == [1: 5])
 }
+
+// MARK: - 期の並びの対応（決算期変更）
+
+@Test func periodMatchNormalYears() {
+    let m = PeriodMatch.assign(periodEnds: ["2026-03-31", "2025-03-31", "2024-03-31", "2023-03-31", "2022-03-31"])
+    #expect(m == [0: "2026-03-31", 1: "2025-03-31", 2: "2024-03-31", 3: "2023-03-31", 4: "2022-03-31"])
+}
+
+/// トーシンHD（9444）: 4月期から5月期への変更で、26/05 は8日間の短い期。
+@Test func periodMatchShortPeriodAfterFiscalYearChange() {
+    let m = PeriodMatch.assign(periodEnds: ["2023-04-30", "2024-04-30", "2025-04-30", "2026-04-30", "2026-05-08"])
+    #expect(m == [0: "2026-05-08", 1: "2026-04-30", 2: "2025-04-30", 3: "2024-04-30", 4: "2023-04-30"])
+}
+
+@Test func periodMatchStopsAtMissingYear() {
+    let m = PeriodMatch.assign(periodEnds: ["2026-03-31", "2025-03-31", "2023-03-31", "2022-03-31"])
+    #expect(m == [0: "2026-03-31", 1: "2025-03-31"])
+}
+
+@Test func periodMatchDeduplicates() {
+    let m = PeriodMatch.assign(periodEnds: ["2026-03-31", "2026-03-31", "2025-03-31"])
+    #expect(m == [0: "2026-03-31", 1: "2025-03-31"])
+}

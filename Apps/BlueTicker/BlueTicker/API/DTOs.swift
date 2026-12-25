@@ -277,49 +277,45 @@ extension SharesResponse {
     /// （サーバーが `eps` を返さなくなっても同じ表示になる）。
     /// 推移表は会社によって一部の年度の分割・併合の遡及修正が抜けるので、純利益・BPS・発行済株式数から
     /// 未補正の年度を見つけて直す（`SplitAdjust`）。直した年度は `epsSplitFactor` に倍率を入れる。
-    /// 年度の対応は `years_ago` ではなく、最新年度の決算期末から数えた年・月で合わせる（決算期変更でずれないように）。
+    /// 年度の対応は、通期の年度を期末の新しい順に並べて `years_ago` 番目に当てる（決算期変更で月が変わる会社や、
+    /// 短い期を挟む会社でも、推移表は「期」を1つずつ並べているので並びで合う）。期末の間隔が長すぎて年度が抜けているとみなせる期から
+    /// 先、および純利益と EPS の符号が食い違う期（対応が確かでない）は nil。
     /// 最新年度の書類 ID が history の書類 ID と違うとき（取り込みの時差）と、history に値の無い年度（5期より前、取れなかった期）は nil。
     func applyingEps(to years: [FinancialsYear]) -> [FinancialsYear] {
         var epsByEnd: [String: Double] = [:]
         var factorByEnd: [String: Double] = [:]
-        if let latest = Format.latestYear(years), latest.docId == docId, let latestEnd = Self.yearMonth(latest.fyEnd) {
+        if let latest = Format.latestYear(years), latest.docId == docId {
+            let annual = years.filter { !$0.isFirstHalfOnly && !($0.fyEnd ?? "").isEmpty }
+            let endByAgo = PeriodMatch.assign(periodEnds: annual.compactMap(\.fyEnd))
             let netProfitByEnd = Dictionary(
-                years.compactMap { year -> (String, Double)? in
-                    guard !year.isFirstHalfOnly, let end = Self.yearMonth(year.fyEnd), let net = year.netProfit else { return nil }
-                    return ("\(end.year)-\(end.month)", net)
+                annual.compactMap { year -> (String, Double)? in
+                    guard let end = year.fyEnd, let net = year.netProfit else { return nil }
+                    return (end, net)
                 }, uniquingKeysWith: { first, _ in first })
-            func key(_ point: SharesHistoryPoint) -> String { "\(latestEnd.year - point.yearsAgo)-\(latestEnd.month)" }
             let factors = SplitAdjust.factors(points: history.map {
                 SplitAdjust.Point(
                     yearsAgo: $0.yearsAgo, eps: $0.eps, bps: $0.bps, issuedShares: $0.issuedShares,
-                    netProfit: netProfitByEnd[key($0)])
+                    netProfit: endByAgo[$0.yearsAgo].flatMap { end in netProfitByEnd[end] })
             })
             for point in history {
-                guard let eps = point.eps else { continue }
+                guard let eps = point.eps, let end = endByAgo[point.yearsAgo] else { continue }
+                if let net = netProfitByEnd[end], net != 0, eps != 0, (net > 0) != (eps > 0) { continue }
                 let factor = factors[point.yearsAgo]
-                epsByEnd[key(point)] = factor.map { eps / $0 } ?? eps
-                if let factor { factorByEnd[key(point)] = factor }
+                epsByEnd[end] = factor.map { eps / $0 } ?? eps
+                if let factor { factorByEnd[end] = factor }
             }
         }
         return years.map { year in
             var copy = year
-            if let end = Self.yearMonth(year.fyEnd) {
-                let key = "\(end.year)-\(end.month)"
-                copy.eps = epsByEnd[key]
-                copy.epsSplitFactor = factorByEnd[key]
+            if !year.isFirstHalfOnly, let end = year.fyEnd, !end.isEmpty {
+                copy.eps = epsByEnd[end]
+                copy.epsSplitFactor = factorByEnd[end]
             } else {
                 copy.eps = nil
                 copy.epsSplitFactor = nil
             }
             return copy
         }
-    }
-
-    private static func yearMonth(_ fyEnd: String?) -> (year: Int, month: Int)? {
-        guard let parts = fyEnd?.split(separator: "-"), parts.count >= 2,
-              let year = Int(parts[0]), let month = Int(parts[1])
-        else { return nil }
-        return (year, month)
     }
 }
 
