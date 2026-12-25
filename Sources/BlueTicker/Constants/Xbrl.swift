@@ -687,6 +687,10 @@ enum Xbrl {
         "EquityAttributableToOwnersOfParentJMISSummaryOfBusinessResults",
     ]
 
+    /// 主要な経営指標等の持分合計（非支配持分を含む）。US-GAAP で本表に純資産が無いときの補完。
+    static let usgaapSummaryTotalEquityTag =
+        "EquityIncludingPortionAttributableToNonControllingInterestUSGAAPSummaryOfBusinessResults"
+
     /// 純資産から親会社持分を出すときに引く行（日本基準は純資産合計 − 非支配株主持分 − 新株予約権）。
     static let nonControllingInterestsTags: [String] = [
         "NonControllingInterests", "NonControllingInterestsIFRS",
