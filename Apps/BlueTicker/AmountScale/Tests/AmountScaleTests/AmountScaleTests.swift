@@ -113,4 +113,25 @@ import Testing
         #expect(axis(0, 9_500) == "万/1 [0.0, 0.5, 1.0]")
         #expect(axis(0, 48_000) == "万/0 [0.0, 2.0, 4.0, 6.0]")
     }
+
+    /// 軸の単位と、その軸の下に書く凡例の値の単位が同じになること。
+    private func legendMatchesAxis(_ values: [Double], unit: AmountScale.Unit) -> Bool {
+        let a = AmountScale.axis(lower: 0, upper: values.max() ?? 0, count: 4)
+        return a.scale.unit == unit
+            && values.allSatisfy { AmountScale.scale(for: $0, in: a.scale.unit)?.unit == unit }
+    }
+
+    @Test func legendUsesTheAxisUnitAtTheBoundaries() {
+        // 9,500 人・9,500 万円: 一番上の目盛りが 1.0 万・1.0 億になり、凡例も同じ単位
+        #expect(legendMatchesAxis([9_500], unit: .man))
+        #expect(legendMatchesAxis([95_000_000], unit: .oku))
+        // 一番上がちょうど 1 万人・1 億円
+        #expect(legendMatchesAxis([10_000], unit: .man))
+        #expect(legendMatchesAxis([100_000_000], unit: .oku))
+        // 最新は 1 万未満でも過去が 1 万以上
+        #expect(legendMatchesAxis([48_000, 900], unit: .man))
+        #expect(legendMatchesAxis([300_000_000, 6_000_000], unit: .oku))
+        // 「0.0」になる値だけは軸の単位で書かない
+        #expect(AmountScale.scale(for: 400, in: .man) == nil)
+    }
 }

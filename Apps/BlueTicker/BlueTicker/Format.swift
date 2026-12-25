@@ -46,7 +46,7 @@ enum Format {
             Format.scaledYen(tick, scale: scale) + scale.unit
         }
 
-        /// 凡例の値。軸と同じ単位で書く（軸の単位では 0.0 に潰れる値だけ、値ごとの単位）。
+        /// 凡例の値。軸と同じ単位で書く（軸の単位では「0.0」に潰れる値だけ、値ごとの単位）。
         func text(_ amount: Double) -> String {
             guard let own = AmountScale.scale(for: amount, in: unit) else {
                 return Format.autoYen(amount, currency: currency)

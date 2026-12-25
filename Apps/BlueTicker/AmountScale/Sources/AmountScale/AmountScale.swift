@@ -89,10 +89,10 @@ enum AmountScale {
         }
     }
 
-    /// 軸と同じ単位で 1 つの値を書くときの桁。0.1 未満に潰れる値は nil（値ごとの単位で書く）。
+    /// 軸と同じ単位で 1 つの値を書くときの桁。「0.0」に潰れる値だけ nil（値ごとの単位で書く）。
     static func scale(for amount: Double, in unit: Unit) -> Scale? {
         let scaled = abs(amount) / unit.divisor
-        guard scaled == 0 || scaled >= 0.1 else { return nil }
+        guard scaled == 0 || rounded1(scaled) > 0 else { return nil }
         return Scale(unit: unit, fractionDigits: rounded1(scaled) < unit.decimalLimit ? 1 : 0)
     }
 
