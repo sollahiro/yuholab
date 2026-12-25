@@ -144,8 +144,7 @@ struct RegionMapModel: Equatable {
     /// 地域別（最新の有報）の応答と展開表から作る。塗れない行がある・塗る行が無いときは nil（地図は出さずグラフだけ）。
 
     static func make(response: BreakdownResponse, regions: GeoRegionsResponse) -> RegionMapModel? {
-        // 構成比が 0.0% に丸まる行は、地図（塗り・数値・一覧）に出さない。
-        let rows = visibleRows(GeoRowInput.rows(from: response))
+        let rows = GeoRowInput.rows(from: response)
         // 日本と海外（国内・海外だけの開示、日本とその他だけ）は、日本だけを大きく塗る。
         if let domestic = domesticOnly(rows: rows) { return domestic }
         guard case .success(let geo) = GeoMapModel.build(rows: rows, expansion: GeoExpansion(regions)) else {
@@ -168,13 +167,6 @@ struct RegionMapModel: Equatable {
             if let rank = rankOf[index] { fills[country] = rank }
         }
         return RegionMapModel(items: items, fills: fills)
-    }
-
-    /// 構成比を小数 1 桁で出したとき 0.0% になる行を除く。
-    static func visibleRows(_ rows: [GeoRowInput]) -> [GeoRowInput] {
-        let total = rows.reduce(0) { $0 + $1.value }
-        guard total > 0 else { return rows }
-        return rows.filter { $0.value / total >= 0.0005 }
     }
 
     /// 日本と海外だけの開示（「日本」「海外」・「国内」「海外」・「日本」「その他」）。日本だけを塗り、地図は日本が枠いっぱいに入る大きさにする。
