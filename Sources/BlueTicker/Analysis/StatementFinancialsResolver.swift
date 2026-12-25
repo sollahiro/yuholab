@@ -393,7 +393,7 @@ enum StatementFinancialsResolver {
 
     // MARK: - US-GAAP（HTML Statement ラベル → 仮想タグ）
 
-    private static func resolveFromUSGAAPStatement(
+    static func resolveFromUSGAAPStatement(
         _ year: StatementYear, tagElements: XbrlTagElements = [:]
     ) -> StatementFinancialsValues {
         // CF 合計の最終フォールバック用（本表ラベルで取れないときだけ使う）。
@@ -426,6 +426,11 @@ enum StatementFinancialsResolver {
             }
             if stripped == "負債合計" {
                 assignIfAbsent(&instantFS, "USGAAP_HTML_TotalLiabilities", item.value)
+            }
+            // 親会社持分の行（野村 8604「当社株主資本合計」）。主要な経営指標等に金額タグが無い会社の分母。
+            if stripped.hasSuffix("株主資本合計"),
+               stripped.hasPrefix("当社") || stripped.hasPrefix("親会社") {
+                assignIfAbsent(&instantFS, "USGAAP_HTML_ParentEquity", item.value)
             }
             if stripped == "有形固定資産合計" || stripped == "有形固定資産" {
                 assignIfAbsent(&instantFS, "USGAAP_HTML_PPENet", item.value)
@@ -490,6 +495,13 @@ enum StatementFinancialsResolver {
             nonCurrent = ta - ca
         }
 
+        let summaryFS = fieldSetFromInstant(tagElements.filter {
+            Xbrl.parentEquitySummaryTags.contains($0.key) || $0.key == Xbrl.usgaapSummaryTotalEquityTag
+        })
+        let summaryParentEquity = resolveItem(summaryFS, tags: Xbrl.parentEquitySummaryTags).current
+        let summaryEquityFallback = summaryFS[Xbrl.usgaapSummaryTotalEquityTag]?.current
+            ?? summaryParentEquity
+
         let resolvedSalesLabel = salesLabelOverride ?? is_.salesLabel ?? "売上高"
         var operatingProfit = op.operatingProfit ?? is_.operatingProfit
         var operatingProfitLabel = op.operatingProfit != nil ? op.label : nil
@@ -514,11 +526,10 @@ enum StatementFinancialsResolver {
             nonCurrentAssets: nonCurrent,
             currentLiabilities: bs.currentLiabilities,
             nonCurrentLiabilities: bs.nonCurrentLiabilities,
-            netAssets: bs.netAssets,
-            parentEquity: resolveItem(
-                fieldSetFromInstant(tagElements.filter { Xbrl.parentEquitySummaryTags.contains($0.key) }),
-                tags: Xbrl.parentEquitySummaryTags
-            ).current,
+            // 本表の純資産が無い会社（村田 6981 の US-GAAP 期。連結 BS が XBRL に無い）は、主要な
+            // 経営指標等の持分合計、無ければ親会社持分で補う（ROIC の投下資本に要る）。
+            netAssets: bs.netAssets ?? summaryEquityFallback,
+            parentEquity: summaryParentEquity ?? instantFS["USGAAP_HTML_ParentEquity"]?.current,
             ppeTotal: ppe.total,
             accountsReceivable: ar.current,
             inventory: inv.current,
