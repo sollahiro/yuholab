@@ -630,14 +630,16 @@ private func fixedResolvedResolve(value: Double = 123.45) -> StatementNoteResolv
                 Issue.record("overlay regression must stay hidden, got \(published)")
                 return
             }
-            #expect(handler.messages.count == 1)
-            #expect(handler.messages[0].level == .warning)
-            #expect(handler.messages[0].metadata["event"] == .string("xbrl_overlay_regression"))
-            #expect(handler.messages[0].metadata["code"] == .string("8316"))
-            #expect(handler.messages[0].metadata["fy"] == .string("2025-03-31"))
-            #expect(handler.messages[0].metadata["original_doc_id"] == .string("S100W0S7"))
-            #expect(handler.messages[0].metadata["correction_doc_id"] == .string("S100X7DX"))
-            #expect(handler.messages[0].metadata["reason"] == .string("row_loss"))
+            // 進み具合の notice が同じロガーに出るので、警告だけを見る。
+            let warnings = handler.messages.filter { $0.level == .warning }
+            #expect(warnings.count == 1)
+            #expect(warnings[0].level == .warning)
+            #expect(warnings[0].metadata["event"] == .string("xbrl_overlay_regression"))
+            #expect(warnings[0].metadata["code"] == .string("8316"))
+            #expect(warnings[0].metadata["fy"] == .string("2025-03-31"))
+            #expect(warnings[0].metadata["original_doc_id"] == .string("S100W0S7"))
+            #expect(warnings[0].metadata["correction_doc_id"] == .string("S100X7DX"))
+            #expect(warnings[0].metadata["reason"] == .string("row_loss"))
         }
     }
 }
