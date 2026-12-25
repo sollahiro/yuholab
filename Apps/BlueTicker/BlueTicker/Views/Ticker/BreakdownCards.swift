@@ -123,16 +123,19 @@ struct BreakdownModel {
         }
         // 最新年度の世界地図（地理タグ込み）。取れない・塗れないときは地図なし（グラフだけ）。
         if region != nil {
-            // 報告セグメントが地域の会社は、最新の内訳（segment 軸）の行がそのまま地図の行になる。
             async let geoRegions = try? APIClient.shared.geoRegions()
-            let latestGeography: BreakdownResponse?
-            if geographic {
-                latestGeography = detailResponse
-            } else {
-                latestGeography = try? await APIClient.shared.breakdown(code: code, axis: "geography")
-            }
-            if let latest = latestGeography, let regions = await geoRegions {
-                region?.map = RegionMapModel.make(response: latest, regions: regions)
+            if let regions = await geoRegions {
+                // 地域別の開示（geography 軸）があれば、グラフ・表と同じ項目の行で地図を作る。
+                // 報告セグメントが地域の会社でも、地域別の方が細かいことが多い（オークマ: 4 → 6）。
+                // 地域別が無い・塗れないときだけ、最新の報告セグメントの行（segment 軸）を地図の行にする。
+                var map: RegionMapModel?
+                if let latest = try? await APIClient.shared.breakdown(code: code, axis: "geography") {
+                    map = RegionMapModel.make(response: latest, regions: regions)
+                }
+                if map == nil, geographic, let detailResponse {
+                    map = RegionMapModel.make(response: detailResponse, regions: regions)
+                }
+                region?.map = map
             }
         }
         var final = BreakdownModel(region: region)
