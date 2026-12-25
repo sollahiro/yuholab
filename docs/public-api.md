@@ -37,7 +37,7 @@ iOS と公開 MCP コネクタに向けた公開面。3軸:
 
 iOS のアカウント不要パス（短命匿名トークン + App Attest）はゲートウェイ責務であり、blt-server の責務ではない。
 
-着手順・公開判断はオーナー管理のトラッカー Sheet（`docs/process/tracker-placement.md`）。定義の索引は `blt-server-roadmap.md`。
+着手順・公開判断はGitHub Issues（置き場は `docs/process/tracker-placement.md`）。定義の索引は `blt-server-roadmap.md`。
 
 ## 公開 REST の認証（階層ではなく併存）
 

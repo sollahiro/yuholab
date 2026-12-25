@@ -48,7 +48,7 @@ geography は変えない。本邦90％の `not_found` は既存の Jev ゲー�
 | `capex` | 廃止（REST は 404）。設備投資は financials の `capital_expenditures`（キャッシュ・フロー計算書の支出）だけ。セグメント別は持たない |
 | `interest_bearing_debt` | 有利子負債（社債・借入金＋リース負債）。行=負債の行、セル= `opening` / `closing`、行ごとに `source`・`maturity_class`・`in_total`・`excluded_reason`・`paired_row_index`。合計は `in_total=true` の行だけ |
 
-公開軸（意味。公開判断の現在地はオーナー管理のトラッカー Sheet。`docs/process/tracker-placement.md`）:
+公開軸（意味。公開判断の現在地はGitHub Issues。`docs/process/tracker-placement.md`）:
 
 | axis | 内容 |
 |---|---|

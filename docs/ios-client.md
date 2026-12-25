@@ -2,7 +2,7 @@
 
 ネイティブ iOS の IA・画面対応。実装は `Apps/BlueTicker`（`open Apps/BlueTicker/BlueTicker.xcodeproj`）。REST `/v1` の HTTP クライアント。サーバー契約の正本は REST（`architecture.md`）。見た目は iOS SDK 標準コンポーネント。Figma の長方形はプレースホルダ。
 
-ポンチ絵: [BLUE_TICKER / iOS](https://www.figma.com/design/sSGBrNMRkBLEgJOA43yIYc/BLUE_TICKER?node-id=67-30)。変動する進捗はオーナー管理のトラッカー Sheet（`docs/process/tracker-placement.md`）。いまの床は Summary / Statement-Notes / Breakdown。条件面（Screen）は実装済み。
+ポンチ絵: [BLUE_TICKER / iOS](https://www.figma.com/design/sSGBrNMRkBLEgJOA43yIYc/BLUE_TICKER?node-id=67-30)。変動する進捗はGitHub Issues（置き場は `docs/process/tracker-placement.md`）。いまの床は Summary / Statement-Notes / Breakdown。条件面（Screen）は実装済み。
 
 `BlueTickerCore` をリンクしない。iOS 専用の非公開エンドポイントを足さない。DTO は公開 JSON の手書き。Core の内部型をコピーしない。
 

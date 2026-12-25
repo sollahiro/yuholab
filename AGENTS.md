@@ -10,4 +10,4 @@
 - 製品面は REST・iOS・公開 MCP コネクタ（HAPIS）。コネクタに出すツールと引数の範囲は `hapis/catalog.json` が正本（`hapis/README.md`、`docs/public-api.md`）。
 - Contract `cache_version` / `fin-vN` / `screen-vN` は破壊的変更のときだけバンプする（`.agents/rules/versioning.md`）。
 - 作業ルール（承認、CI の切り分け、カバレッジの書き方、有報と公開面の突合、Neon ブランチ方針）は `docs/process/`。承認は GO とマージを分け、PR は Ready で開き、短縮モードは使わない。Neon の子ブランチは使わない（検証はローカル Postgres）。
-- 生きている進捗・件数は Git に書かず、オーナー管理のトラッカー Sheet の「現在地」を見る（URL と課題の置き場所は `docs/process/tracker-placement.md`）。
+- 生きている進捗・件数は Git に書かず、GitHub Issues を見る（課題の置き場所は `docs/process/tracker-placement.md`）。

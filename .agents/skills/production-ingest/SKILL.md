@@ -25,7 +25,7 @@ description: 本番 Neon への定期・手動取り込み、ジョブ編成、�
 | 抽出ロジックの変更 | `.agents/skills/xbrl-development/SKILL.md` |
 | ローカル Postgres 検証 | `.agents/skills/local-rest-testing/SKILL.md` |
 | Fly / Tunnel | `.agents/skills/deploy/SKILL.md` |
-| 件数・公開ゲートの記録（オーナー管理のトラッカー Sheet） | `.agents/skills/tracker/SKILL.md` |
+| 件数・公開ゲートの記録（GitHub Issues） | `.agents/skills/tracker/SKILL.md` |
 | 会社アイコン | ingest しない（`.agents/skills/company-icon-quality/SKILL.md`） |
 
 ## 実行環境

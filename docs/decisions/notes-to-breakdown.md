@@ -8,7 +8,7 @@
 * 軸 `interest_bearing_debt` は公開済み（`breakdown-interest-bearing-debt-v2`）。セルは `opening` / `closing`。**平均利率は持たない。** 行ごとに `source`・`maturity_class`・`in_total`・`excluded_reason`・`paired_row_index`・`source_tag`。
 * notes の `borrowings_schedule` / `lease_liabilities` / `property_plant_equipment_schedule` / `goodwill_and_intangibles` は公開面から廃止。パーサは IBD / `fixed_assets` が使う。
 * `per_share_information` / `issued_shares_and_capital` は notes に残す。
-* 未公開の `sga_expense_breakdown` は対象外のまま（公開判断はオーナー管理のトラッカー Sheet）。
+* 未公開の `sga_expense_breakdown` は対象外のまま（公開判断はGitHub Issues）。
 
 公開契約の正本は `docs/breakdown.md` / `docs/statement.md`。以下は 2026-10-10 の方針メモ。利率・リース列の当初案は、上の現行契約が勝つ。
 
