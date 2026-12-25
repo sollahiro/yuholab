@@ -200,7 +200,7 @@ func runSolvencyRevoke(_ args: SolvencyRatioCLIArgs) async throws {
 private func withSolvencyDatabase(write: Bool, _ body: (any Database) async throws -> Void) async throws {
     let urlString: String
     if write {
-        guard let writeURL = bltEnvironmentValue(manualXbrlOverrideWriteDatabaseURLEnv) else {
+        guard let writeURL = try await manualWriteDatabaseURL() else {
             throw SolvencyRatioCommandError.writeDatabaseURLMissing
         }
         urlString = writeURL

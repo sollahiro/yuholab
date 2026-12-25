@@ -47,6 +47,9 @@ import Testing
         #expect(ingestCommandNeedsLock(["blt-ingest", "overrides", "add"]))
         #expect(ingestCommandNeedsLock(["blt-ingest", "overrides", "revoke"]))
         #expect(!ingestCommandNeedsLock(["blt-ingest", "overrides", "list"]))
+        #expect(ingestCommandNeedsLock(["blt-ingest", "publish"]))
+        #expect(ingestCommandNeedsLock(["blt-ingest", "publish", "setup"]))
+        #expect(!ingestCommandNeedsLock(["blt-ingest", "publish", "--dry-run"]))
         #expect(!ingestCommandNeedsLock(["blt-ingest"]))
         #expect(!ingestCommandNeedsLock(["blt-ingest", "unknown"]))
     }
