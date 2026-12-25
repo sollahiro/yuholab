@@ -237,11 +237,37 @@ private final class LogCapture: LogHandler, @unchecked Sendable {
             pre.highWater = "2025-06-01 09:00"
             try await pre.create(on: app.db)
 
-            let summary = try await runFinancialsIngest(db: app.db, years: 5, limit: nil) { _ in .notApplicable }
+            // 縮小ガードの対象外でも、全年度が空白になる書き込みは `--allow-blank all` のときだけ通る。
+            let summary = try await runFinancialsIngest(
+                db: app.db, years: 5, limit: nil, blankGuard: BlankGuardPolicy(allowAll: true)
+            ) { _ in .notApplicable }
 
             #expect(summary.notApplicable == 1)
             #expect(summary.refused == 0)
             #expect(try await CompanyFinancials.find("7203", on: app.db)?.response.yearCount == 0)
+        }
+    }
+
+    @Test func ingestHoldsPlaceholderThatWouldBlankStoredYearsByDefault() async throws {
+        try await withMigratedApp { app in
+            try await seedDocument(
+                "S1", secCode: "72030", submitDateTime: "2026-09-18 15:00", periodEnd: "2024-03-31",
+                db: app.db)
+            let pre = CompanyFinancials()
+            pre.id = "7203"
+            pre.response = try makeResponse(code: "7203", years: 2)
+            pre.cacheVersion = companyFinancialsCacheVersion
+            pre.requestedYears = 5
+            pre.highWater = "2025-06-01 09:00"
+            try await pre.create(on: app.db)
+
+            let summary = try await runFinancialsIngest(db: app.db, years: 5, limit: nil) { _ in .notApplicable }
+
+            #expect(summary.refused == 1)
+            #expect(summary.notApplicable == 0)
+            let row = try #require(try await CompanyFinancials.find("7203", on: app.db))
+            #expect(row.response.yearCount == 2)
+            #expect(row.highWater == "2025-06-01 09:00")
         }
     }
 
@@ -2018,5 +2044,114 @@ private var previousFinancialsVersion: String {
             #expect(check(fields: declared) == declared)
             #expect(check(fields: Set(FinancialsPatchField.allCases)) == Set(FinancialsPatchField.allCases))
         }
+    }
+}
+
+// MARK: - 空白で上書きしない守り
+
+private func blankGuardResponse(_ years: [[String: Any]], code: String = "9999") throws -> FinancialsResponse {
+    let dict: [String: Any] = [
+        "schema_version": 2, "code": code, "name": "テスト",
+        "sector": "", "market": "", "currency": "JPY", "unit": "百万円", "years": years,
+    ]
+    return try JSONDecoder().decode(
+        FinancialsResponse.self, from: JSONSerialization.data(withJSONObject: dict))
+}
+
+private func blankGuardYears(_ response: FinancialsResponse) throws -> [[String: Any]] {
+    let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(response)) as? [String: Any]
+    return (object?["years"] as? [[String: Any]]) ?? []
+}
+
+@Suite("空白で上書きしない守り")
+struct BlankGuardTests {
+    @Test("数字が空白になる項目は格納値を残し、別の数字は上書きし、空白から数字は書く")
+    func holdsBlanksOnly() throws {
+        let stored = try blankGuardResponse([
+            ["fy_end": "2025-03-31", "sales": 100.0, "gross_profit": 40.0, "operating_profit": 10.0, "capex": 5.0]
+        ])
+        let computed = try blankGuardResponse([
+            ["fy_end": "2025-03-31", "sales": 110.0, "operating_profit": 12.0, "cfo": 7.0]
+        ])
+        let result = guardAgainstBlanking(stored: stored, computed: computed, policy: .strict)
+        let year = try #require(try blankGuardYears(result.response).first)
+        #expect(year["gross_profit"] as? Double == 40.0)
+        #expect(year["capex"] as? Double == 5.0)
+        #expect(year["sales"] as? Double == 110.0)
+        #expect(year["cfo"] as? Double == 7.0)
+        #expect(Set(result.held.map(\.key)) == ["gross_profit", "capex"])
+        #expect(Set(result.changed.map(\.key)) == ["sales", "operating_profit"])
+    }
+
+    @Test("--allow-blank で指定した項目は空白にしてよい")
+    func allowedBlank() throws {
+        let stored = try blankGuardResponse([["fy_end": "2025-03-31", "gross_profit": 40.0, "capex": 5.0]])
+        let computed = try blankGuardResponse([["fy_end": "2025-03-31"]])
+        let policy = try #require(parseBlankGuardPolicy("capex"))
+        let result = guardAgainstBlanking(stored: stored, computed: computed, policy: policy)
+        let year = try #require(try blankGuardYears(result.response).first)
+        #expect(year["capex"] is NSNull)
+        #expect(year["gross_profit"] as? Double == 40.0)
+        #expect(result.allowedBlanks.map(\.key) == ["capex"])
+        #expect(result.held.map(\.key) == ["gross_profit"])
+    }
+
+    @Test("all は全項目を許し、知らない項目名は拒む")
+    func parsePolicy() {
+        #expect(parseBlankGuardPolicy("all")?.allowAll == true)
+        #expect(parseBlankGuardPolicy("ibd")?.allowedKeys.contains("net_de") == true)
+        #expect(parseBlankGuardPolicy("nope") == nil)
+        #expect(parseBlankGuardPolicy(nil) == .strict)
+    }
+
+    @Test("年度の追加・脱落と上期の項目は比べない")
+    func ignoresWindowAndH1() throws {
+        let stored = try blankGuardResponse([
+            ["fy_end": "2024-03-31", "sales": 90.0], ["fy_end": "2023-03-31", "sales": 80.0, "h1_sales": 40.0],
+        ])
+        let computed = try blankGuardResponse([["fy_end": "2025-03-31", "sales": 100.0], ["fy_end": "2024-03-31", "sales": 90.0]])
+        let result = guardAgainstBlanking(stored: stored, computed: computed, policy: .strict)
+        #expect(result.held.isEmpty)
+        #expect(try blankGuardYears(result.response).count == 2)
+    }
+
+    @Test("格納行が無ければそのまま")
+    func noStored() throws {
+        let computed = try blankGuardResponse([["fy_end": "2025-03-31", "sales": 100.0]])
+        let result = guardAgainstBlanking(stored: nil, computed: computed, policy: .strict)
+        #expect(result.held.isEmpty && result.changed.isEmpty)
+    }
+
+    @Test("有利子負債が空白で残るときは、計算で出す項目も古い値のまま残す")
+    func holdsDerivedTogether() throws {
+        let stored = try blankGuardResponse([
+            ["fy_end": "2025-03-31", "interest_bearing_debt": 50.0, "cash_equivalents": 20.0,
+             "net_cash": -30.0, "net_de": 0.5, "roic": 8.0, "sales": 100.0]
+        ])
+        let computed = try blankGuardResponse([
+            ["fy_end": "2025-03-31", "cash_equivalents": 25.0, "net_cash": 25.0, "net_de": 0.0,
+             "roic": 9.0, "sales": 110.0]
+        ])
+        let result = guardAgainstBlanking(stored: stored, computed: computed, policy: .strict)
+        let year = try #require(try blankGuardYears(result.response).first)
+        #expect(year["interest_bearing_debt"] as? Double == 50.0)
+        #expect(year["net_cash"] as? Double == -30.0)
+        #expect(year["net_de"] as? Double == 0.5)
+        #expect(year["roic"] as? Double == 8.0)
+        // 入力の現金と売上は新しい値のまま。
+        #expect(year["cash_equivalents"] as? Double == 25.0)
+        #expect(year["sales"] as? Double == 110.0)
+    }
+
+    @Test("ibd を許せば有利子負債とその計算項目は一緒に空白にできる")
+    func allowIbdGroup() throws {
+        let stored = try blankGuardResponse([
+            ["fy_end": "2025-03-31", "interest_bearing_debt": 50.0, "net_cash": -30.0, "net_de": 0.5, "roic": 8.0]
+        ])
+        let computed = try blankGuardResponse([["fy_end": "2025-03-31"]])
+        let policy = try #require(parseBlankGuardPolicy("ibd"))
+        let result = guardAgainstBlanking(stored: stored, computed: computed, policy: policy)
+        #expect(result.held.isEmpty)
+        #expect(Set(result.allowedBlanks.map(\.key)) == ["interest_bearing_debt", "net_cash", "net_de", "roic"])
     }
 }

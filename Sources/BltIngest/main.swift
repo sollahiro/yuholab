@@ -35,6 +35,8 @@
 //                                                            --stages に financials が要る。--doc-ids とは併用しない）。
 //                                                            fin-vN で変わった項目だけの版上げは --fields なしでも定例で項目だけ組み直す
 //                                                            （financialsFieldChangesByVersion）。
+//                                                            --allow-blank は格納済みの数字を空白にしてよい項目（all か項目名・ibd のカンマ区切り）。
+//                                                            未指定なら、空白になる項目は格納値を残して記録する（~/.blt-ingest/blank-guard/*.jsonl）。
 //                                                            --note-types は statement-notes ステージで ingest する
 //                                                            note_type を絞る（未指定時は公開全4種）。
 //                                                            バグ修正確認後の手動・単発再計算向け。定期実行では使わない）
@@ -144,6 +146,13 @@ do {
                 exit(1)
             }
         }
+        let allowBlankPresent = argv.contains("--allow-blank")
+        let allowBlank = optionValue("--allow-blank", in: argv)
+        if allowBlankPresent, !isValidAllowBlank(allowBlank) {
+            printError(
+                "blt-ingest error: --allow-blank は all か、financials の項目名（または ibd）のカンマ区切りで指定してください（例: --allow-blank interest_bearing_debt,net_de）\n")
+            exit(1)
+        }
         try await runFactsIngestCommand(
             limit: optionValue("--limit", in: argv).flatMap(Int.init),
             targets: targets,
@@ -151,7 +160,8 @@ do {
             docIDs: docIDs,
             noteTypes: noteTypes,
             axes: axes,
-            fields: fields
+            fields: fields,
+            allowBlank: allowBlank
         )
     } else if argv.count > 1, argv[1] == "master-data-upload" {
         guard argv.count > 2 else {
