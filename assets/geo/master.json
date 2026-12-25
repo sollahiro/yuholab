@@ -153,8 +153,8 @@
  {"key": "G:EMEA", "type": "GROUP", "name": "EMEA", "names": ["EMEA", "欧州・中東・アフリカ", "欧州・中近東・アフリカ", "欧州・アフリカ・中近東", "ヨーロッパ・中東・アフリカ", "ヨーロッパ・中近東・アフリカ", "欧阿中東CIS"], "status": "ACTIVE"},
  {"key": "G:GREATER_CHINA", "type": "GROUP", "name": "中華圏", "names": ["中華圏", "グレーターチャイナ", "グレーターチャイナ地域"], "status": "ACTIVE"},
  {"key": "G:EURO_AMERICA", "type": "GROUP", "name": "欧米", "names": ["欧米", "欧米地域"], "status": "ACTIVE"},
- {"key": "DOMESTIC", "type": "RELATIVE", "name": "国内", "names": ["国内", "国内(日本)", "日本国内", "本邦", "日本向け", "国内事業"], "status": "ACTIVE", "expandable": false},
- {"key": "OVERSEAS", "type": "RELATIVE", "name": "海外", "names": ["海外", "海外事業", "日本以外", "日本以外向け", "国際事業"], "status": "ACTIVE", "expandable": false},
+ {"key": "DOMESTIC", "type": "RELATIVE", "name": "国内", "names": ["国内", "国内(日本)", "日本国内", "本邦", "日本向け"], "status": "ACTIVE", "expandable": false},
+ {"key": "OVERSEAS", "type": "RELATIVE", "name": "海外", "names": ["海外", "海外事業", "日本以外", "日本以外向け"], "status": "ACTIVE", "expandable": false},
  {"key": "OTHERS", "type": "RESIDUAL", "name": "その他", "names": ["その他"], "status": "ACTIVE", "expandable": false}
 ],
 "relations": [
