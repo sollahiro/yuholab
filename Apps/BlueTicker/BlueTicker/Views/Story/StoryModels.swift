@@ -45,11 +45,14 @@ enum StoryCardKind: Int, CaseIterable, Identifiable {
 
     var id: Int { rawValue }
 
-    var title: String {
+    var title: String { title(salesName: "売上高") }
+
+    /// `salesName` は売上高の呼び名（銀行は「経常収益」）。
+    func title(salesName: String) -> String {
         switch self {
-        case .performance: "売上高・純利益"
+        case .performance: "\(salesName)・純利益"
         case .segment: "セグメント別売上高"
-        case .region: "地域別売上高"
+        case .region: "地域別\(salesName)"
         case .businessProfit: "利益率"
         case .efficiency: "資本効率とEPS"
         case .cashPower: "キャッシュ創出力"

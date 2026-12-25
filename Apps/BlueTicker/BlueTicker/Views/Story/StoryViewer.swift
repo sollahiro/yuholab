@@ -187,7 +187,7 @@ struct StoryViewer: View {
     private func frameContent(company: CompanyRef, data: StoryCompanyData, card: StoryCardKind) -> some View {
         let cards = data.availableCards
         return VStack(spacing: 0) {
-            progressBars(cards: cards, current: card)
+            progressBars(cards: cards, current: card, isBank: data.response?.sector == "銀行業")
             header(company: company, data: data)
             page(company: company, data: data, card: card)
                 .id(company.code)
@@ -251,7 +251,7 @@ struct StoryViewer: View {
     }
 
     /// 上の進み具合の棒。見終えたカードは満ち、今のカードは自動で送るまでの時間に合わせて満ちていく。
-    private func progressBars(cards: [StoryCardKind], current: StoryCardKind) -> some View {
+    private func progressBars(cards: [StoryCardKind], current: StoryCardKind, isBank: Bool) -> some View {
         let position = cards.firstIndex(of: current) ?? 0
         return HStack(spacing: 3) {
             ForEach(Array(cards.enumerated()), id: \.element) { offset, _ in
@@ -268,7 +268,7 @@ struct StoryViewer: View {
         .padding(.top, 10)
         .animation(.snappy(duration: 0.2), value: position)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(current.title)、\(cards.count)枚中\(position + 1)枚目")
+        .accessibilityLabel("\(current.title(salesName: isBank ? "経常収益" : "売上高"))、\(cards.count)枚中\(position + 1)枚目")
     }
 
     // MARK: - 自動送り
@@ -726,21 +726,24 @@ private struct StoryCardContent: View {
     var company: CompanyRef
     var data: StoryCompanyData
 
+    private var isBank: Bool { data.response?.sector == "銀行業" }
+    private var salesName: String { isBank ? "経常収益" : "売上高" }
+
     var body: some View {
         switch kind {
         case .segment:
-            StoryPlaceholderCard(title: kind.title, message: nil)
+            StoryPlaceholderCard(title: kind.title(salesName: salesName), message: nil)
         case .region:
             if RegionSection.hasContent(data.breakdown) {
-                RegionSection(model: data.breakdown)
+                RegionSection(model: data.breakdown, isBank: isBank)
             } else {
-                StoryPlaceholderCard(title: kind.title, message: nil)
+                StoryPlaceholderCard(title: kind.title(salesName: salesName), message: nil)
             }
         default:
             if let response = data.response {
                 financialCard(response)
             } else {
-                StoryPlaceholderCard(title: kind.title, message: data.errorMessage)
+                StoryPlaceholderCard(title: kind.title(salesName: salesName), message: data.errorMessage)
             }
         }
     }
@@ -751,7 +754,8 @@ private struct StoryCardContent: View {
         let context = StoryFinancialContext(response)
         switch kind {
         case .performance:
-            PerformanceSection(years: context.performanceYears, currency: context.currency)
+            PerformanceSection(
+                years: context.performanceYears, currency: context.currency, salesName: context.salesName)
         case .businessProfit:
             BusinessProfitSection(years: context.years, currency: context.currency, isBank: context.healthKind == .bank)
         case .efficiency:
@@ -761,7 +765,7 @@ private struct StoryCardContent: View {
         case .health:
             FinancialHealthSection(years: context.years, kind: context.healthKind)
         case .productivity:
-            ProductivitySection(years: context.years, currency: context.currency)
+            ProductivitySection(years: context.years, currency: context.currency, salesName: context.salesName)
         case .segment, .region:
             EmptyView()
         }
@@ -783,6 +787,9 @@ private struct StoryFinancialContext {
         ratioName = response.sector == "銀行業" ? "RORA" : "ROIC"
         healthKind = FinancialHealthKind(sector: response.sector)
     }
+
+    /// 売上高の呼び名。銀行は「経常収益」。
+    var salesName: String { healthKind == .bank ? "経常収益" : "売上高" }
 
     /// 財務の健全性で出す比率（事業会社・銀行・保険）。
     var healthKind: FinancialHealthKind
@@ -821,7 +828,8 @@ private struct StoryNumberTableCard: View {
             let performanceYears = context.performanceYears
             YearValueTable(
                 years: performanceYears,
-                rows: AnalysisTableRows(years: performanceYears, currency: context.currency).performance,
+                rows: AnalysisTableRows(years: performanceYears, currency: context.currency)
+                    .performance(salesName: context.salesName),
                 limit: performanceYears.count)
         case .businessProfit:
             YearValueTable(years: context.years, rows: rows.businessProfit(isBank: context.healthKind == .bank))
@@ -832,7 +840,7 @@ private struct StoryNumberTableCard: View {
         case .health:
             YearValueTable(years: context.years, rows: rows.financialHealth(kind: context.healthKind))
         case .productivity:
-            YearValueTable(years: context.years, rows: rows.productivity)
+            YearValueTable(years: context.years, rows: rows.productivity(salesName: context.salesName))
         case .segment, .region:
             EmptyView()
         }

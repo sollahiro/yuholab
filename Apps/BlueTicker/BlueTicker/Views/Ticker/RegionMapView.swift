@@ -4,6 +4,8 @@ import SwiftUI
 /// 形状は `WorldMapShapes`（Natural Earth 110m）。投影は正距円筒で、枠に収まる大きさで中央に置く。
 struct RegionMapPanel: View {
     var model: RegionMapModel
+    /// 売上高の呼び名。銀行は「経常収益」。
+    var salesName = "売上高"
     /// 拡大の倍率（1 は全体）、拡大の中心（地図の枠の座標）、拡大中にドラッグで動かした量。
     @State private var zoom: CGFloat = 1
     @State private var focus: CGPoint = .zero
@@ -95,7 +97,7 @@ struct RegionMapPanel: View {
             .preference(key: StoryMapZoomedKey.self, value: zoom > 1 && fitCountries.isEmpty)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
-                "地域別売上の世界地図。"
+                "地域別\(salesName)の世界地図。"
                     + model.items.map { "\($0.label) \(Format.percent($0.share * 100))" }.joined(separator: "、"))
             VStack(spacing: 8) {
                 ForEach(model.items) { item in
@@ -115,7 +117,7 @@ struct RegionMapPanel: View {
                 }
             }
             if fitCountries.isEmpty {
-                AnalysisNote(text: "最新年度の地域別売上の構成比です。地図は開示された区分の範囲を塗っています（「その他」は塗りません）。ダブルタップかピンチで拡大し、拡大中はドラッグで動かせます（ダブルタップで戻ります）。")
+                AnalysisNote(text: "最新年度の地域別\(salesName)の構成比です。地図は開示された区分の範囲を塗っています（「その他」は塗りません）。ダブルタップかピンチで拡大し、拡大中はドラッグで動かせます（ダブルタップで戻ります）。")
             }
         }
     }

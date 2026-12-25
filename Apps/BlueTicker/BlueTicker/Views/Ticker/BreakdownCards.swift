@@ -6,10 +6,11 @@ import SwiftUI
 struct BreakdownSections: View {
     /// 読み込み前・取得失敗は nil。読み込みは親が持つ（中身が空の View に付けた `.task` は動かないため）。
     var model: BreakdownModel?
+    var isBank = false
 
     var body: some View {
         Group {
-            RegionSection(model: model)
+            RegionSection(model: model, isBank: isBank)
         }
     }
 }
@@ -17,6 +18,10 @@ struct BreakdownSections: View {
 /// 地域カードだけ。
 struct RegionSection: View {
     var model: BreakdownModel?
+    var isBank = false
+
+    /// 銀行の地域別は経常収益。報告セグメントが地域の会社はセグメントの値（銀行は業務粗利益）なので呼び替えない。
+    private var salesName: String { isBank && model?.regionIsSegment != true ? "経常収益" : "売上高" }
 
     static func hasContent(_ model: BreakdownModel?) -> Bool {
         model?.region != nil || model?.regionOmission != nil
@@ -24,9 +29,9 @@ struct RegionSection: View {
 
     var body: some View {
         if let region = model?.region {
-            RegionCard(model: region)
+            RegionCard(model: region, salesName: salesName)
         } else if let reason = model?.regionOmission {
-            RegionOmittedCard(reason: reason)
+            RegionOmittedCard(reason: reason, salesName: salesName)
         }
     }
 }
@@ -188,23 +193,27 @@ struct BreakdownModel {
 /// 地域ごとの情報を有報が省略している会社。理由は有報の記載（内訳 API の reason）に沿う。
 private struct RegionOmittedCard: View {
     var reason: String
+    var salesName: String
+
+    /// 文中の「売上」。銀行は「経常収益」。
+    private var sales: String { salesName == "売上高" ? "売上" : salesName }
 
     private var note: String {
         switch reason {
         case "unavailable":
             return "まだ取り込んでいません。"
         case "same_as_segment":
-            return "セグメント別売上高と同じです。"
+            return "セグメント別\(salesName)と同じです。"
         case "domestic_dominant_90pct":
-            return "国内売上が9割超のため、地域別の内訳は開示されていません。"
+            return "国内\(sales)が9割超のため、地域別の内訳は開示されていません。"
         case "region_not_disclosed":
             return "地域別の集計が難しいため開示なし。"
         case "no_country_over_10pct":
-            return "売上の1割を超える国がないため開示なし。"
+            return "\(sales)の1割を超える国がないため開示なし。"
         case "domestic_immaterial_overseas":
             return "海外は重要性が乏しいため、地域別の内訳は開示されていません。"
         default:
-            return "海外売上がないため開示なし。"
+            return "海外\(sales)がないため開示なし。"
         }
     }
 
@@ -217,14 +226,15 @@ private struct RegionOmittedCard: View {
     }
 
     var body: some View {
-        AnalysisCard(title: "地域別売上高") {
+        AnalysisCard(title: "地域別\(salesName)") {
             if reason == "domestic_dominant_90pct" || reason == "no_overseas_sales"
                 || reason == "domestic_immaterial_overseas"
             {
                 // 国内だけの会社は、地図の日本だけを大きく塗り、「90%+」「≤100%」「100%」を載せる（切り替えボタンは出さない）。
                 RegionMapPanel(model: .domesticDominant(
                     share: reason == "domestic_dominant_90pct" ? .over90
-                        : reason == "domestic_immaterial_overseas" ? .upTo100 : .all))
+                        : reason == "domestic_immaterial_overseas" ? .upTo100 : .all),
+                    salesName: salesName)
                 AnalysisNote(text: note)
             } else {
                 Text(headline)
@@ -316,6 +326,7 @@ private func shareText(_ ratio: Double?) -> String {
 
 private struct RegionCard: View {
     var model: RegionCardModel
+    var salesName: String
     @State private var mode: BarMode = .amount
     /// 棒をタップして選んだ年（列の番号）。nil は最新期。
     @State private var selected: Int?
@@ -344,18 +355,18 @@ private struct RegionCard: View {
     }
 
     var body: some View {
-        AnalysisCard(title: "地域別売上高", accessory: accessory) {
+        AnalysisCard(title: "地域別\(salesName)", accessory: accessory) {
             if showMap, let map = model.map {
-                RegionMapPanel(model: map)
+                RegionMapPanel(model: map, salesName: salesName)
             } else {
                 StackedBarChart(
-                    layout: layout, accessibilityText: "地域別売上の年次推移",
+                    layout: layout, accessibilityText: "地域別\(salesName)の年次推移",
                     selected: selectedIndex, onSelect: { selected = $0 })
                 YearTables(count: model.columns.count, selected: selectedIndex) { index in
-                    RegionYearTable(model: model, index: index)
+                    RegionYearTable(model: model, salesName: salesName, index: index)
                 }
                 if model.columns.contains(where: \.isMissingYear) {
-                    MissingYearLegend()
+                    MissingYearLegend(salesName: salesName)
                 }
             }
         }
@@ -369,12 +380,14 @@ private func tableHeader(_ name: String, unit: String) -> String {
 
 /// 灰色の棒の凡例。地域別の内訳が無い年は、連結売上高を灰色で出す。
 private struct MissingYearLegend: View {
+    var salesName: String
+
     var body: some View {
         HStack(spacing: 6) {
             RoundedRectangle(cornerRadius: 2)
                 .fill(Theme.textMuted.opacity(0.55))
                 .frame(width: 10, height: 10)
-            Text("内訳なし（連結売上高）")
+            Text("内訳なし（連結\(salesName)）")
                 .font(.caption)
                 .foregroundStyle(Theme.textMuted)
         }
@@ -385,6 +398,7 @@ private struct MissingYearLegend: View {
 /// 地域の 1 年分の表（地域・売上高・構成比と合計）。
 private struct RegionYearTable: View {
     var model: RegionCardModel
+    var salesName: String
     var index: Int
 
     private let salesWidth: CGFloat = 76
@@ -401,7 +415,7 @@ private struct RegionYearTable: View {
             HStack(alignment: .bottom, spacing: 8) {
                 Text(model.columns.indices.contains(index) ? model.columns[index].label : "")
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(tableHeader("売上高", unit: sales.unit))
+                Text(tableHeader(salesName, unit: sales.unit))
                     .frame(width: salesWidth, alignment: .trailing)
                 Text("構成比").frame(width: shareWidth, alignment: .trailing)
             }
