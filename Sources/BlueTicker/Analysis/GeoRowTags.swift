@@ -75,7 +75,7 @@ public struct GeoRowTag: Codable, Sendable, Equatable {
 
 public enum GeoRowTagging {
     /// 解釈ロジックの版。規則を変えたら上げる。
-    public static let parserVersion = "p3"
+    public static let parserVersion = "p4"
 
     /// 保存する版。解釈ロジックの版と、辞書・マスタの内容（seed）から決まる。辞書を更新すると変わり、
     /// 次の定期処理で再計算される。
@@ -117,13 +117,21 @@ public enum GeoRowTagging {
     }
 
     /// 行の表記から解く。XBRL 由来の行は `labelRaw` が要素名（JapanReportableSegmentsMember など）なので、
-    /// 解けなければ表示名 `label` でもう一度解く。
+    /// 解けなければ表示名 `label` でもう一度解く。それでも解けない「国内〜」（国内食品事業など）は国内とする。
     private static func resolve(_ row: BreakdownRowPayload, siblings: Set<String>) -> GeoResolution {
+        // 表示名が「その他」でも、要素名が国内のその他（OtherDomestic…）なら国内の残余。
+        if row.category == nil, row.labelRaw.hasPrefix("OtherDomestic") {
+            return GeoResolution(kind: .others, parent: GeoTags.domestic)
+        }
         let primary = row.category ?? row.labelRaw
         let result = GeoTags.resolve(primary, siblings: siblings)
         if result.kind == .unresolved, row.category == nil, row.label != row.labelRaw {
             let alt = GeoTags.resolve(row.label, siblings: siblings)
             if alt.kind != .unresolved { return alt }
+        }
+        let name = row.category ?? row.label
+        if result.kind == .unresolved, name.hasPrefix("国内"), !name.hasPrefix("国内外") {
+            return GeoResolution(kind: .relative, keys: [GeoTags.domestic])
         }
         return result
     }

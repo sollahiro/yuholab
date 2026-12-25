@@ -213,6 +213,16 @@ import Testing
         #expect(RegionMapModel.domesticOnly(rows: rows) == nil)
     }
 
+    @Test func japanIsPaintedWhenOtherRowsCannotBe() throws {
+        let rows = [
+            row("日本", 50, keys: ["JP"]), row("米国", 30, keys: ["US"]), row("不明", 20, "UNRESOLVED"),
+        ]
+        let map = try #require(RegionMapModel.japanKnown(rows: rows))
+        #expect(map.fit == "JP" && map.fills == ["JP": 0])
+        #expect(map.items.map(\.isOthers) == [false, true, true])
+        #expect(RegionMapModel.japanKnown(rows: [row("不明", 20, "UNRESOLVED")]) == nil)
+    }
+
     @Test func domesticDominantShowsFixedShareTexts() {
         let over = RegionMapModel.domesticDominant(over90: true)
         #expect(over.items.map(\.shareText) == ["90%+", "<10%"] && over.fit == "JP" && over.fills == ["JP": 0])

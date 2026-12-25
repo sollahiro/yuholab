@@ -144,4 +144,18 @@ import Testing
         #expect(GeoTags.resolve("南・西アジア", siblings: []).keys == ["R:SOUTH_ASIA", "R:MIDDLE_EAST"])
         #expect(GeoTags.resolve("東南／南アジア", siblings: []).keys == ["R:SOUTHEAST_ASIA", "R:SOUTH_ASIA"])
     }
+
+    /// 「国内〜」の事業と国内のその他は国内とする。「国内外」は国内にしない。
+    @Test func domesticPrefixedRowsAreDomestic() {
+        func row(_ raw: String, _ label: String) -> BreakdownRowPayload {
+            BreakdownRowPayload(labelRaw: raw, label: label, amount: 100, profit: nil, rowKind: "segment")
+        }
+        let payload = BreakdownSnapshotPayload(
+            axis: breakdownAxisGeography, denominator: 300, denominatorTag: "Sales",
+            rows: [row("国内食品事業", "国内食品事業"), row("OtherDomesticMember", "その他"), row("国内外事業", "国内外事業")],
+            sourceKind: breakdownSourceXbrlFacts, needsReview: false, warnings: [])
+        let tags = GeoRowTagging.tags(for: payload) ?? []
+        #expect(tags.map(\.kind) == ["RELATIVE", "OTHERS", "UNRESOLVED"])
+        #expect(tags.map(\.parent) == [nil, GeoTags.domestic, nil])
+    }
 }

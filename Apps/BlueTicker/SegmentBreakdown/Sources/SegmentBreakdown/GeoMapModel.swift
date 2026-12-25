@@ -145,7 +145,8 @@ struct RegionMapModel: Equatable {
         // 日本と海外（国内・海外だけの開示、日本とその他だけ）は、日本だけを大きく塗る。
         if let domestic = domesticOnly(rows: rows) { return domestic }
         guard case .success(let geo) = GeoMapModel.build(rows: rows, expansion: GeoExpansion(regions)) else {
-            return nil
+            // 塗れない行があっても、日本の行が分かれば日本だけを塗る。
+            return japanKnown(rows: rows)
         }
         let order = rows.indices.sorted { rows[$0].value > rows[$1].value }
         let total = rows.reduce(0) { $0 + $1.value }
@@ -178,6 +179,24 @@ struct RegionMapModel: Equatable {
         guard rows.contains(where: isDomestic), rows.allSatisfy({ isDomestic($0) || isOverseas($0) }) else {
             return nil
         }
+        return paintJapan(rows: rows, isOverseas: isOverseas)
+    }
+
+    /// 全部の行は塗れないが、日本の行が分かる開示。日本の行だけを塗り、ほかの行は塗らない（一覧の点は中立色）。
+    /// 日本の行が無いときは nil。
+    static func japanKnown(rows: [GeoRowInput]) -> RegionMapModel? {
+        func isJapan(_ row: GeoRowInput) -> Bool {
+            (row.kind == "KEYS" && row.keys == ["JP"])
+                || (row.kind == "RELATIVE" && row.keys.contains("DOMESTIC"))
+                || (row.kind == "OTHERS" && row.parent == "DOMESTIC")
+        }
+        guard rows.contains(where: isJapan) else { return nil }
+        return paintJapan(rows: rows, isOverseas: { !isJapan($0) })
+    }
+
+    private static func paintJapan(
+        rows: [GeoRowInput], isOverseas: (GeoRowInput) -> Bool
+    ) -> RegionMapModel? {
         let total = rows.reduce(0) { $0 + $1.value }
         guard total > 0 else { return nil }
         let order = rows.indices.sorted { rows[$0].value > rows[$1].value }
