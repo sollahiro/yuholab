@@ -1,5 +1,6 @@
 import Charts
 import SwiftUI
+import UIKit
 
 /// 銘柄の分析結果。売上高・純利益、利益率、セグメント、地域、資本効率、EPS、キャッシュ創出力、
 /// 財務の健全性、従業員数（9 枚）を縦に並べ、スクロールで見る。
@@ -590,6 +591,15 @@ enum ChartStyle {
     static let zeroLineStroke = StrokeStyle(lineWidth: 1)
 }
 
+/// Canvas のグラフで、目盛りの文字が入る左右の幅。いちばん長い文字に合わせる。
+enum AxisText {
+    static func width(_ labels: [String]) -> CGFloat {
+        let font = UIFont.preferredFont(forTextStyle: .caption2)
+        let widest = labels.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        return max(40, widest.rounded(.up) + 6)
+    }
+}
+
 /// 凡例の印。棒は角丸の四角、線は丸。
 struct LegendItem: Identifiable {
     enum Shape {
@@ -881,12 +891,19 @@ struct PerformanceSection: View {
     var body: some View {
         AnalysisCard(title: "\(salesName)・純利益") {
             if years.contains(where: { $0.sales != nil || $0.netProfit != nil }) {
+                // 2 つのグラフと年度の文字の位置をそろえるため、目盛りの幅は長い方に合わせる。
+                let sales = years.map(\.salesHalves)
+                let profits = years.map(\.netProfitHalves)
+                let axisWidth = max(
+                    AxisText.width(HalfStackChart.tickLabels(sales, currency: currency)),
+                    AxisText.width(HalfStackChart.tickLabels(profits, currency: currency)))
                 VStack(alignment: .leading, spacing: 10) {
-                    HalfStackChart(name: salesName, years: years, stacks: years.map(\.salesHalves), currency: currency)
+                    HalfStackChart(
+                        name: salesName, years: years, stacks: sales, currency: currency, axisWidth: axisWidth)
                     VStack(alignment: .leading, spacing: 2) {
                         HalfStackChart(
-                            name: "純利益", years: years, stacks: years.map(\.netProfitHalves), currency: currency)
-                        HalfStackXLabels(years: years)
+                            name: "純利益", years: years, stacks: profits, currency: currency, axisWidth: axisWidth)
+                        HalfStackXLabels(years: years, axisWidth: axisWidth)
                     }
                 }
                 ChartLegend(items: valueLegend)
@@ -914,18 +931,11 @@ struct PerformanceSection: View {
         }
         return LegendItem(title: name, color: ChartStyle.primaryBar, shape: .bar)
     }
-
-    /// 凡例の名前。「売上高（左軸・兆円）」のように軸と単位を添える。
-    static func axisTitle(_ name: String, side: String, unit: String?) -> String {
-        guard let unit, !unit.isEmpty else { return "\(name)（\(side)）" }
-        return "\(name)（\(side)・\(unit)）"
-    }
 }
 
 /// 積み上げ棒の寸法と描き方。売上高・純利益のグラフ、年度の文字、凡例で共通に使う。
 private enum HalfStackStyle {
-    /// 左の目盛りの文字の幅と、グラフとの間。
-    static let axisWidth: CGFloat = 40
+    /// 左の目盛りの文字と、グラフとの間。
     static let axisGap: CGFloat = 6
     static let plotHeight: CGFloat = 120
     /// 上下の目盛りの文字が切れない余白。
@@ -938,28 +948,12 @@ private enum HalfStackStyle {
     static let framePad: CGFloat = 4
     static let stripeSpacing: CGFloat = 5
 
-    static var plotLeft: CGFloat { axisWidth + axisGap }
-
-    /// 左の目盛りの文字。目盛りの幅に入らない文字（「-10,000」など）は、左が切れないよう縮めて入れる。
-    static func drawAxisLabel(_ context: GraphicsContext, _ text: Text, y: CGFloat) {
-        let maxWidth = axisWidth - 4
-        let resolved = context.resolve(text)
-        let width = resolved.measure(in: CGSize(width: CGFloat.infinity, height: .infinity)).width
-        guard width > maxWidth, width > 0 else {
-            context.draw(resolved, at: CGPoint(x: maxWidth, y: y), anchor: .trailing)
-            return
-        }
-        var scaled = context
-        scaled.translateBy(x: maxWidth, y: y)
-        scaled.scaleBy(x: maxWidth / width, y: maxWidth / width)
-        scaled.draw(resolved, at: .zero, anchor: .trailing)
-    }
-
     static func color(_ value: Double) -> Color {
         value < 0 ? Theme.negative : ChartStyle.primaryBar
     }
 
-    static func centerX(index: Int, count: Int, width: CGFloat) -> CGFloat {
+    static func centerX(index: Int, count: Int, width: CGFloat, axisWidth: CGFloat) -> CGFloat {
+        let plotLeft = axisWidth + axisGap
         let plotWidth = width - plotLeft
         return plotLeft + plotWidth * (CGFloat(index) + 0.5) / CGFloat(max(count, 1))
     }
@@ -1027,29 +1021,29 @@ private struct HalfStackChart: View {
     var years: [FinancialsYear]
     var stacks: [HalfStack]
     var currency: String?
+    var axisWidth: CGFloat
+
+    static func tickValues(_ stacks: [HalfStack]) -> [Double] {
+        let values = stacks.flatMap(\.values)
+        return NiceTicks.make(lower: values.min() ?? 0, upper: values.max() ?? 0, count: 3)
+    }
+
+    static func tickLabels(_ stacks: [HalfStack], currency: String?) -> [String] {
+        let scale = Format.commonScale(for: stacks.flatMap(\.values), currency: currency)
+        return tickValues(stacks).map { Format.axisYen($0, scale: scale) }
+    }
 
     private var scale: Format.YenScale? {
         Format.commonScale(for: stacks.flatMap(\.values), currency: currency)
     }
 
-    private var ticks: [Double] {
-        let values = stacks.flatMap(\.values)
-        return NiceTicks.make(lower: values.min() ?? 0, upper: values.max() ?? 0, count: 3)
-    }
+    private var ticks: [Double] { Self.tickValues(stacks) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(name)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.text)
-                Spacer()
-                if let unit = scale?.unit {
-                    Text(unit)
-                        .font(.caption2)
-                        .foregroundStyle(Theme.textMuted)
-                }
-            }
+            Text(name)
+                .font(.footnote)
+                .foregroundStyle(Theme.text)
             canvas
                 .frame(height: HalfStackStyle.plotHeight + HalfStackStyle.verticalInset * 2)
                 .accessibilityElement()
@@ -1079,6 +1073,7 @@ private struct HalfStackChart: View {
         let scale = self.scale
         let stacks = self.stacks
         let years = self.years
+        let axisWidth = self.axisWidth
         return Canvas { context, size in
             guard let lower = ticks.first, let upper = ticks.last, upper > lower else { return }
             let top = HalfStackStyle.verticalInset
@@ -1088,15 +1083,17 @@ private struct HalfStackChart: View {
             // 目盛りの線と文字。0 の線だけ実線。
             for tick in ticks {
                 var line = Path()
-                line.move(to: CGPoint(x: HalfStackStyle.plotLeft, y: y(tick)))
+                line.move(to: CGPoint(x: axisWidth + HalfStackStyle.axisGap, y: y(tick)))
                 line.addLine(to: CGPoint(x: size.width, y: y(tick)))
                 if tick == 0 {
                     context.stroke(line, with: .color(ChartStyle.zeroLine), lineWidth: 1)
                 } else {
                     context.stroke(line, with: .color(ChartStyle.gridColor), style: ChartStyle.grid)
                 }
-                let text = scale.map { Format.scaledYen(tick, scale: $0) } ?? Format.autoYen(tick)
-                HalfStackStyle.drawAxisLabel(context, Text(text).font(.caption2).foregroundStyle(Theme.textMuted), y: y(tick))
+                let text = Format.axisYen(tick, scale: scale)
+                context.draw(
+                    Text(text).font(.caption2).foregroundStyle(Theme.textMuted),
+                    at: CGPoint(x: axisWidth - 4, y: y(tick)), anchor: .trailing)
             }
 
             // 年の間の帯（棒の下に描く）。隣の年の上期どうし・下期どうしを、セグメント別売上高と同じ曲線でつなぐ。
@@ -1124,8 +1121,8 @@ private struct HalfStackChart: View {
             }
             for index in stacks.indices.dropLast() {
                 let next = index + 1
-                let leftCenter = HalfStackStyle.centerX(index: index, count: stacks.count, width: size.width)
-                let rightCenter = HalfStackStyle.centerX(index: next, count: stacks.count, width: size.width)
+                let leftCenter = HalfStackStyle.centerX(index: index, count: stacks.count, width: size.width, axisWidth: axisWidth)
+                let rightCenter = HalfStackStyle.centerX(index: next, count: stacks.count, width: size.width, axisWidth: axisWidth)
                 let leftOnly = years.indices.contains(index) && years[index].isFirstHalfOnly
                 let rightOnly = years.indices.contains(next) && years[next].isFirstHalfOnly
                 if let left = HalfStackStyle.firstHalfSegment(stacks[index], isFirstHalfOnly: leftOnly),
@@ -1142,7 +1139,7 @@ private struct HalfStackChart: View {
             }
 
             for (index, stack) in stacks.enumerated() {
-                let center = HalfStackStyle.centerX(index: index, count: stacks.count, width: size.width)
+                let center = HalfStackStyle.centerX(index: index, count: stacks.count, width: size.width, axisWidth: axisWidth)
                 /// `a` から `b` までの棒。高さは最低 `minHeight`。
                 func bar(_ a: Double, _ b: Double, width: CGFloat, minHeight: CGFloat = 1) -> CGRect {
                     let y1 = y(a)
@@ -1198,11 +1195,13 @@ private struct HalfStackChart: View {
 /// グラフの下の年度。上期だけの年度は「上期」を 2 行目に添える。
 private struct HalfStackXLabels: View {
     var years: [FinancialsYear]
+    var axisWidth: CGFloat
 
     var body: some View {
         Canvas { context, size in
             for (index, year) in years.enumerated() {
-                let center = HalfStackStyle.centerX(index: index, count: years.count, width: size.width)
+                let center = HalfStackStyle.centerX(
+                    index: index, count: years.count, width: size.width, axisWidth: axisWidth)
                 context.draw(
                     Text(Format.fy(year.fyEnd)).font(.caption2).foregroundStyle(Theme.textMuted),
                     at: CGPoint(x: center, y: 0), anchor: .top)
@@ -1548,8 +1547,6 @@ private struct EfficiencyEpsChart: View {
     var ratioName: String
     var series: [EfficiencyEpsSection.RatioSeries]
 
-    private static let leftWidth: CGFloat = 40
-    private static let rightWidth: CGFloat = 40
     private static let inset: CGFloat = 8
     private static let ratioHeight: CGFloat = 92
     private static let gap: CGFloat = 38
@@ -1599,9 +1596,14 @@ private struct EfficiencyEpsChart: View {
         let ratioTicks = Self.ticks(ratioValues)
         let epsTicks = Self.ticks(epsValues)
         let unit = Format.currencyName(currency)
+        func number(_ value: Double) -> String {
+            Format.groupedNumber(value, fractionDigits: value == value.rounded() ? 0 : 1)
+        }
+        let leftWidth = AxisText.width(epsTicks.map { number($0) + unit })
+        let rightWidth = AxisText.width(ratioTicks.map { number($0) + "%" })
         return Canvas { context, size in
-            let left = Self.leftWidth
-            let right = size.width - Self.rightWidth
+            let left = leftWidth
+            let right = size.width - rightWidth
             let slot = (right - left) / CGFloat(max(years.count, 1))
             func centerX(_ index: Int) -> CGFloat { left + slot * (CGFloat(index) + 0.5) }
 
@@ -1619,10 +1621,6 @@ private struct EfficiencyEpsChart: View {
             func label(_ text: String, at point: CGPoint, anchor: UnitPoint) {
                 context.draw(Text(text).font(.caption2).foregroundStyle(Theme.textMuted), at: point, anchor: anchor)
             }
-            func number(_ value: Double) -> String {
-                Format.groupedNumber(value, fractionDigits: value == value.rounded() ? 0 : 1)
-            }
-
             let epsTop = Self.inset + Self.ratioHeight + Self.gap
             let ratioY = scale(ratioTicks, top: Self.inset, height: Self.ratioHeight)
             let epsY = scale(epsTicks, top: epsTop, height: Self.epsHeight)
@@ -1639,14 +1637,13 @@ private struct EfficiencyEpsChart: View {
 
             // EPS の段。棒の根元になる 0 の線はほかのグラフと同じ。
             if !epsValues.isEmpty {
-                label(unit, at: CGPoint(x: 0, y: epsTop - 16), anchor: .leading)
                 for tick in epsTicks {
                     if tick == 0 {
                         gridLine(epsY(tick), color: ChartStyle.zeroLine, style: ChartStyle.zeroLineStroke)
                     } else {
                         gridLine(epsY(tick), color: ChartStyle.gridColor, style: ChartStyle.grid)
                     }
-                    label(number(tick), at: CGPoint(x: 0, y: epsY(tick)), anchor: .leading)
+                    label(number(tick) + unit, at: CGPoint(x: 0, y: epsY(tick)), anchor: .leading)
                 }
                 for (index, year) in years.enumerated() {
                     guard let eps = year.eps else { continue }
@@ -1738,7 +1735,7 @@ struct ProductivitySection: View {
         return [
             LegendItem(title: "従業員数（左軸）", color: ChartStyle.primaryBar, shape: .bar, detail: employees),
             LegendItem(
-                title: PerformanceSection.axisTitle("1人あたり\(salesName)", side: "右軸", unit: scale?.unit),
+                title: "1人あたり\(salesName)（右軸）",
                 color: ChartStyle.line, shape: .line, detail: sales),
         ]
     }
@@ -1837,7 +1834,7 @@ struct ProductivitySection: View {
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
                         let amount = number / factor
-                        Text(scale.map { Format.scaledYen(amount, scale: $0) } ?? Format.autoYen(amount))
+                        Text(Format.axisYen(amount, scale: scale))
                             .font(.caption2)
                             .foregroundStyle(Theme.textMuted)
                     }

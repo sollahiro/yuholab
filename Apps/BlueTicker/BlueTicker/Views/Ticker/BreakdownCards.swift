@@ -568,7 +568,12 @@ private struct StackedBarChart: View {
     /// 年ラベルの下に「再編」を出す年があるときだけ、下の余白を広げる。
     private var labelBand: CGFloat { layout.columnReorged.contains(true) ? baseLabelBand + 12 : baseLabelBand }
     /// 縦軸の文字を置く左の余白。
-    private let axisInset: CGFloat = 40
+    private var axisInset: CGFloat {
+        guard !layout.isNormalized else { return 40 }
+        let scale = Format.commonScale(for: [max(layout.axisMax, -layout.axisMin)])
+        let ticks = NiceTicks.make(lower: layout.axisMin, upper: layout.axisMax)
+        return AxisText.width(ticks.map { Format.axisYen($0 == 0 ? 0 : $0, scale: scale) })
+    }
 
     var body: some View {
         Canvas { context, size in
@@ -581,7 +586,7 @@ private struct StackedBarChart: View {
             func w(_ value: Double) -> CGFloat { CGFloat(value) * plotWidth }
             func y(_ value: Double) -> CGFloat { CGFloat(value) * plotHeight }
 
-            // 目盛り線（他のグラフと同じ破線・色）と縦軸の文字（共通の単位、単位名は注記）。
+            // 目盛り線（他のグラフと同じ破線・色）と縦軸の文字（共通の単位を各目盛りに付ける）。
             if layout.axisMax - layout.axisMin > 0 {
                 let unit = totalUnit
                 for rawTick in NiceTicks.make(lower: layout.axisMin, upper: layout.axisMax) {
@@ -595,7 +600,7 @@ private struct StackedBarChart: View {
                     context.stroke(line, with: .color(ChartStyle.gridColor), style: ChartStyle.grid)
                     let text = layout.isNormalized
                         ? String(format: "%.0f%%", tick * 100)
-                        : (unit.map { Format.scaledYen(tick, scale: $0) } ?? Format.autoYen(tick))
+                        : Format.axisYen(tick, scale: unit)
                     context.draw(
                         context.resolve(Text(text).font(.caption2).foregroundStyle(Theme.textMuted)),
                         at: CGPoint(x: axisInset - 6, y: y(position)), anchor: .trailing)
