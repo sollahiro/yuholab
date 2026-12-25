@@ -1541,34 +1541,34 @@ struct EfficiencyEpsSection: View {
     }
 }
 
-/// 上下 2 段のグラフ。2 段の年の位置を必ずそろえるため、1 枚の Canvas に描く。
+/// 資本効率の率（上の段）と EPS（下の段）。
 private struct EfficiencyEpsChart: View {
     var years: [FinancialsYear]
     var currency: String?
     var ratioName: String
     var series: [EfficiencyEpsSection.RatioSeries]
 
-    private static let inset: CGFloat = 8
-    private static let ratioHeight: CGFloat = 92
-    private static let gap: CGFloat = 38
-    private static let epsHeight: CGFloat = 132
-    private static let labelHeight: CGFloat = 28
-    private static let barWidth: CGFloat = 18
-
-    private static var height: CGFloat { inset + ratioHeight + gap + epsHeight + labelHeight }
-
-    /// 0 を含む目盛り。値がすべて 0 でも幅を持たせる。
-    private static func ticks(_ values: [Double]) -> [Double] {
-        let ticks = ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0, count: 3)
-        return ticks.count > 1 ? ticks : [0, 1]
-    }
-
     var body: some View {
-        canvas
-            .frame(height: Self.height)
-            .accessibilityElement()
-            .accessibilityLabel("資本効率の折れ線と EPS の棒グラフ")
-            .accessibilityValue(accessibilityText)
+        let ratioValues: [Double] = series.flatMap { item in years.compactMap { item.value($0) } }
+        let unit = Format.currencyName(currency)
+        func number(_ value: Double) -> String {
+            Format.groupedNumber(value, fractionDigits: value == value.rounded() ? 0 : 1)
+        }
+        return TwoPanelChart(
+            years: years,
+            lines: series.map { item in TwoPanelChart.Line(values: years.map { item.value($0) }, color: item.color) },
+            lineTicks: ChartMath.niceTicks(lower: ratioValues.min() ?? 0, upper: ratioValues.max() ?? 0, count: 3),
+            lineLabel: { number($0) + "%" },
+            bars: years.map(\.eps),
+            barColor: ChartStyle.secondaryBar,
+            barTicks: ChartMath.niceTicks(
+                lower: years.compactMap(\.eps).min() ?? 0, upper: years.compactMap(\.eps).max() ?? 0, count: 3),
+            barLabel: { number($0) + unit },
+            marksSplitAdjustment: true
+        )
+        .accessibilityElement()
+        .accessibilityLabel("資本効率の折れ線と EPS の棒グラフ")
+        .accessibilityValue(accessibilityText)
     }
 
     private var accessibilityText: String {
@@ -1588,20 +1588,46 @@ private struct EfficiencyEpsChart: View {
         }
         .joined(separator: "。")
     }
+}
 
-    private var canvas: some View {
-        let years = self.years
-        let series = self.series
-        let ratioValues: [Double] = series.flatMap { item in years.compactMap { item.value($0) } }
-        let epsValues: [Double] = years.compactMap(\.eps)
-        let ratioTicks = Self.ticks(ratioValues)
-        let epsTicks = Self.ticks(epsValues)
-        let unit = Format.currencyName(currency)
-        func number(_ value: Double) -> String {
-            Format.groupedNumber(value, fractionDigits: value == value.rounded() ? 0 : 1)
-        }
-        let leftWidth = AxisText.width(epsTicks.map { number($0) + unit })
-        let rightWidth = AxisText.width(ratioTicks.map { number($0) + "%" })
+/// 上下 2 段のグラフ。上に折れ線（右の軸線）、下に棒（左の軸線）を重ねずに置き、年の軸を共有する。
+/// 2 段の年の位置を必ずそろえるため、1 枚の Canvas に描く。横の目盛り線は引かず、軸線に短い目盛りを付ける。
+private struct TwoPanelChart: View {
+    struct Line {
+        /// 年ごとの値（`years` と同じ並び）。
+        var values: [Double?]
+        var color: Color
+    }
+
+    var years: [FinancialsYear]
+    var lines: [Line]
+    var lineTicks: [Double]
+    var lineLabel: (Double) -> String
+    var bars: [Double?]
+    var barColor: Color
+    var barTicks: [Double]
+    var barLabel: (Double) -> String
+    /// 分割・併合の補正をした年度に印を付ける（EPS）。
+    var marksSplitAdjustment = false
+
+    private static let inset: CGFloat = 8
+    private static let lineHeight: CGFloat = 92
+    private static let gap: CGFloat = 38
+    private static let barHeight: CGFloat = 132
+    private static let labelHeight: CGFloat = 28
+    private static let barWidth: CGFloat = 18
+    private static let tickLength: CGFloat = 5
+
+    private static var height: CGFloat { inset + lineHeight + gap + barHeight + labelHeight }
+
+    var body: some View {
+        // 値がすべて 0 でも幅を持たせる。
+        let topTicks = lineTicks.count > 1 ? lineTicks : [0, 1]
+        let bottomTicks = barTicks.count > 1 ? barTicks : [0, 1]
+        let leftWidth = AxisText.width(bottomTicks.map(barLabel))
+        let rightWidth = AxisText.width(topTicks.map(lineLabel))
+        let hasLines = lines.contains { $0.values.contains { $0 != nil } }
+        let hasBars = bars.contains { $0 != nil }
         return Canvas { context, size in
             let left = leftWidth
             let right = size.width - rightWidth
@@ -1613,61 +1639,65 @@ private struct EfficiencyEpsChart: View {
                 let upper = ticks.last ?? 1
                 return { value in top + height * CGFloat(1 - (value - lower) / (upper - lower)) }
             }
-            func gridLine(_ y: CGFloat, color: Color, style: StrokeStyle) {
+            func stroke(from: CGPoint, to: CGPoint, style: StrokeStyle = ChartStyle.zeroLineStroke) {
                 var line = Path()
-                line.move(to: CGPoint(x: left, y: y))
-                line.addLine(to: CGPoint(x: right, y: y))
-                context.stroke(line, with: .color(color), style: style)
+                line.move(to: from)
+                line.addLine(to: to)
+                context.stroke(line, with: .color(ChartStyle.zeroLine), style: style)
             }
             func label(_ text: String, at point: CGPoint, anchor: UnitPoint) {
                 context.draw(Text(text).font(.caption2).foregroundStyle(Theme.textMuted), at: point, anchor: anchor)
             }
-            let epsTop = Self.inset + Self.ratioHeight + Self.gap
-            let ratioY = scale(ratioTicks, top: Self.inset, height: Self.ratioHeight)
-            let epsY = scale(epsTicks, top: epsTop, height: Self.epsHeight)
+            let barTop = Self.inset + Self.lineHeight + Self.gap
+            let lineY = scale(topTicks, top: Self.inset, height: Self.lineHeight)
+            let barY = scale(bottomTicks, top: barTop, height: Self.barHeight)
 
-            // 率の段。0 の線は目立たせない。マイナスがある会社だけ、0 の位置が分かるように同じ濃さの実線にする。
-            if !ratioValues.isEmpty {
-                let hasNegative = ratioValues.contains { $0 < 0 }
-                for tick in ratioTicks {
-                    let style = tick == 0 && hasNegative ? StrokeStyle(lineWidth: 0.5) : ChartStyle.grid
-                    gridLine(ratioY(tick), color: ChartStyle.gridColor, style: style)
-                    label(number(tick) + "%", at: CGPoint(x: size.width, y: ratioY(tick)), anchor: .trailing)
+            // 上の段の軸線（右）。マイナスがある会社だけ、0 の位置が分かる線を引く。
+            if hasLines {
+                stroke(from: CGPoint(x: right, y: Self.inset), to: CGPoint(x: right, y: Self.inset + Self.lineHeight))
+                for tick in topTicks {
+                    let y = lineY(tick)
+                    stroke(from: CGPoint(x: right - Self.tickLength, y: y), to: CGPoint(x: right, y: y))
+                    label(lineLabel(tick), at: CGPoint(x: size.width, y: y), anchor: .trailing)
+                }
+                if (topTicks.first ?? 0) < 0 {
+                    stroke(
+                        from: CGPoint(x: left, y: lineY(0)), to: CGPoint(x: right, y: lineY(0)),
+                        style: StrokeStyle(lineWidth: 0.5))
                 }
             }
 
-            // EPS の段。棒の根元になる 0 の線はほかのグラフと同じ。
-            if !epsValues.isEmpty {
-                for tick in epsTicks {
-                    if tick == 0 {
-                        gridLine(epsY(tick), color: ChartStyle.zeroLine, style: ChartStyle.zeroLineStroke)
-                    } else {
-                        gridLine(epsY(tick), color: ChartStyle.gridColor, style: ChartStyle.grid)
-                    }
-                    label(number(tick) + unit, at: CGPoint(x: 0, y: epsY(tick)), anchor: .leading)
+            // 下の段の軸線（左）と、棒の根元になる 0 の線。
+            if hasBars {
+                stroke(from: CGPoint(x: left, y: barTop), to: CGPoint(x: left, y: barTop + Self.barHeight))
+                for tick in bottomTicks {
+                    let y = barY(tick)
+                    stroke(
+                        from: CGPoint(x: left, y: y),
+                        to: CGPoint(x: tick == 0 ? right : left + Self.tickLength, y: y))
+                    label(barLabel(tick), at: CGPoint(x: 0, y: y), anchor: .leading)
                 }
-                for (index, year) in years.enumerated() {
-                    guard let eps = year.eps else { continue }
-                    let zero = epsY(0)
-                    let end = epsY(eps)
+                for (index, value) in bars.enumerated() {
+                    guard let value else { continue }
+                    let zero = barY(0)
+                    let end = barY(value)
                     let bar = CGRect(
                         x: centerX(index) - Self.barWidth / 2, y: min(zero, end),
                         width: Self.barWidth, height: max(abs(end - zero), 1))
                     context.fill(
-                        Path(roundedRect: bar, cornerRadius: 3),
-                        with: .color(eps < 0 ? Theme.negative : ChartStyle.secondaryBar))
+                        Path(roundedRect: bar, cornerRadius: 3), with: .color(value < 0 ? Theme.negative : barColor))
                 }
             }
 
-            // 率の折れ線（実際の値を超えない曲線）。値の無い年で線を切る。
-            for item in series {
+            // 折れ線（実際の値を超えない曲線）。値の無い年で線を切る。
+            for item in lines {
                 var runs: [[(point: CGPoint, color: Color)]] = [[]]
-                for (index, year) in years.enumerated() {
-                    guard let value = item.value(year) else {
+                for (index, value) in item.values.enumerated() {
+                    guard let value else {
                         runs.append([])
                         continue
                     }
-                    let point = CGPoint(x: centerX(index), y: ratioY(value))
+                    let point = CGPoint(x: centerX(index), y: lineY(value))
                     // マイナスの年は赤（赤字の色）。
                     let color: Color = value < 0 ? Theme.negative : item.color
                     runs[runs.count - 1].append((point, color))
@@ -1693,23 +1723,24 @@ private struct EfficiencyEpsChart: View {
                 }
             }
 
-            // 年の軸は 2 段で共通。分割・併合の補正をした年度には印を付ける。
-            let labelTop = epsTop + Self.epsHeight + 6
+            // 年の軸は 2 段で共通。
+            let labelTop = barTop + Self.barHeight + 6
             for (index, year) in years.enumerated() {
                 label(Format.fy(year.fyEnd), at: CGPoint(x: centerX(index), y: labelTop), anchor: .top)
-                if year.epsSplitFactor != nil {
+                if marksSplitAdjustment && year.epsSplitFactor != nil {
                     context.draw(
                         Text("補正").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.textMuted),
                         at: CGPoint(x: centerX(index), y: labelTop + 14), anchor: .top)
                 }
             }
         }
+        .frame(height: Self.height)
     }
 }
 
 // MARK: - 従業員数
 
-/// 従業員数の推移（棒・左軸）と、従業員 1 人あたり売上高の推移（折れ線・右軸）を 1 枚に重ねる。
+/// 上に従業員 1 人あたり売上高の折れ線（右軸）、下に従業員数の棒（左軸）を置き、年の軸を共有する。
 struct ProductivitySection: View {
     var years: [FinancialsYear]
     var currency: String?
@@ -1736,17 +1767,13 @@ struct ProductivitySection: View {
         let axis = salesAxis
         let sales = LegendItem.latestDetail(years, value: Self.salesPerEmployee) { axis.text($0) }
         return [
-            LegendItem(title: "従業員数（左軸）", color: ChartStyle.primaryBar, shape: .bar, detail: employees),
-            LegendItem(
-                title: "1人あたり\(salesName)（右軸）",
-                color: ChartStyle.line, shape: .line, detail: sales),
+            LegendItem(title: "1人あたり\(salesName)", color: ChartStyle.line, shape: .line, detail: sales),
+            LegendItem(title: "従業員数", color: ChartStyle.primaryBar, shape: .bar, detail: employees),
         ]
     }
 
-    private var labels: [String] { years.map { Format.fy($0.fyEnd) } }
-
     private var salesAxis: Format.YenAxis {
-        Format.yenAxis(years.compactMap(Self.salesPerEmployee), currency: currency)
+        Format.yenAxis(years.compactMap(Self.salesPerEmployee), count: 3, currency: currency)
     }
 
     static func salesPerEmployee(_ year: FinancialsYear) -> Double? {
@@ -1758,94 +1785,36 @@ struct ProductivitySection: View {
         Format.headcountAxis(years.compactMap { $0.employees.map(Double.init) })
     }
 
-    private var employeeTicks: [Double] { employeeAxis.ticks }
-
-    private var salesTicks: [Double] { salesAxis.ticks }
-
-    /// 1 人あたり売上高を左軸（従業員数）の目盛りに重ねる倍率。0 は共通。
-    private var lineFactor: Double {
-        let leftTop = employeeTicks.max() ?? 0
-        let rightTop = salesTicks.max() ?? 0
-        guard leftTop > 0, rightTop > 0 else { return 1 }
-        return leftTop / rightTop
-    }
-
-    private var domain: ClosedRange<Double> {
-        let factor = lineFactor
-        let lower = min(employeeTicks.min() ?? 0, (salesTicks.min() ?? 0) * factor)
-        let upper = max(employeeTicks.max() ?? 0, (salesTicks.max() ?? 0) * factor)
-        let pad = (upper - lower) * 0.05
-        return (lower - (lower < 0 ? pad : 0))...(upper + pad)
-    }
-
     private var chart: some View {
-        let factor = lineFactor
-        let axis = salesAxis
+        let sales = salesAxis
         let headcount = employeeAxis
-        let points = ChartMath.linePoints(years, value: Self.salesPerEmployee)
-        return Chart {
-            ForEach(years) { year in
-                if let employees = year.employees {
-                    let label = Format.fy(year.fyEnd)
-                    BarMark(x: .value("年度", label), y: .value("従業員数", Double(employees)), width: .fixed(16))
-                        .foregroundStyle(ChartStyle.primaryBar)
-                        .cornerRadius(3)
-                        .accessibilityLabel("\(label) 従業員数")
-                        .accessibilityValue("\(Format.groupedNumber(Double(employees)))人")
-                }
+        return TwoPanelChart(
+            years: years,
+            lines: [TwoPanelChart.Line(values: years.map(Self.salesPerEmployee), color: ChartStyle.line)],
+            lineTicks: sales.ticks,
+            lineLabel: { sales.label($0) },
+            bars: years.map { $0.employees.map(Double.init) },
+            barColor: ChartStyle.primaryBar,
+            barTicks: headcount.ticks,
+            barLabel: { headcount.label($0) }
+        )
+        .accessibilityElement()
+        .accessibilityLabel("1人あたり\(salesName)の折れ線と従業員数の棒グラフ")
+        .accessibilityValue(accessibilityText)
+    }
+
+    private var accessibilityText: String {
+        years.compactMap { year -> String? in
+            var parts: [String] = []
+            if let value = Self.salesPerEmployee(year) {
+                parts.append("1人あたり\(salesName) \(Format.autoYen(value, currency: currency))")
             }
-            ForEach(points) { point in
-                LineMark(
-                    x: .value("年度", point.label),
-                    y: .value("1人あたり\(salesName)", point.value * factor),
-                    series: .value("線", "sales-\(point.run)")
-                )
-                .foregroundStyle(ChartStyle.line)
-                .lineStyle(StrokeStyle(lineWidth: 2.5))
-                .interpolationMethod(.monotone)
-                PointMark(x: .value("年度", point.label), y: .value("1人あたり\(salesName)", point.value * factor))
-                    .foregroundStyle(ChartStyle.line)
-                    .symbolSize(40)
-                    .accessibilityLabel("\(point.label) 従業員あたりの\(salesName)")
-                    .accessibilityValue(Format.autoYen(point.value, currency: currency))
+            if let employees = year.employees {
+                parts.append("従業員数 \(Format.groupedNumber(Double(employees)))人")
             }
-            RuleMark(y: .value("zero", 0))
-                .foregroundStyle(ChartStyle.zeroLine)
-                .lineStyle(StrokeStyle(lineWidth: 0.5))
+            guard !parts.isEmpty else { return nil }
+            return "\(Format.fy(year.fyEnd)) " + parts.joined(separator: "、")
         }
-        .chartXScale(domain: labels)
-        .chartYScale(domain: domain)
-        .chartXAxis {
-            AxisMarks { _ in
-                AxisValueLabel()
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textMuted)
-            }
-        }
-        .chartYAxis {
-            AxisMarks(position: .leading, values: employeeTicks) { value in
-                AxisGridLine(stroke: ChartStyle.grid)
-                    .foregroundStyle(ChartStyle.gridColor)
-                AxisValueLabel {
-                    if let number = value.as(Double.self) {
-                        Text(headcount.label(number))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-            }
-            AxisMarks(position: .trailing, values: salesTicks.map { $0 * factor }) { value in
-                AxisValueLabel {
-                    if let number = value.as(Double.self) {
-                        let amount = number / factor
-                        Text(axis.label(amount))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-            }
-        }
-        .chartLegend(.hidden)
-        .frame(height: ChartStyle.height)
+        .joined(separator: "。")
     }
 }
