@@ -1,6 +1,6 @@
 import Testing
 
-@testable import BlueTicker
+@testable import BlueTickerCore
 
 @Suite("単体のみ提出＋IFRS参考値の会社の連結判定")
 struct NonConsolidatedIfrsReferenceContextTests {
