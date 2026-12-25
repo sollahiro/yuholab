@@ -380,6 +380,19 @@ enum GeographyBreakdownLLMNormalizer {
             }
         }
 
+        // 分母を表の総合計へ切り替えたのに、その総合計が損益計算書売上から大きく外れるとき
+        // （セグメントごとの地域表を1つだけ拾った形。7162 の電力取引関連事業）は、アンカーが
+        // 表の総合計になる営業収益・経常収益でも通さない。純収益の表（野村）は基準が違うので対象外。
+        if denominatorTag == "llm_table_subtotal", consolidatedSales > 0,
+           !gridHasNetRevenueCell(selectedTable.grid),
+           !denominatorTolerance.contains(denominator / consolidatedSales)
+        {
+            needsReview = true
+            if !warnings.contains(warningTableTotalFarFromSales) {
+                warnings.append(warningTableTotalFarFromSales)
+            }
+        }
+
         // 既存の分母整合。アンカーは損益計算書売上、無ければ表の総合計。
         // 経常収益／営業収益／保険収益（売上高と並ぶ営業収益トップラインを含む）は表の総合計。
         if let anchor = coverageCheckAnchor(
@@ -485,6 +498,7 @@ enum GeographyBreakdownLLMNormalizer {
     /// 抽出済み subtotal が segment / reconciling の一部の和と一致しないときの警告。
     /// 公開面は `needs_review` で隠す。
     static let subtotalMismatchWarning = "subtotal_mismatch"
+    static let warningTableTotalFarFromSales = "geography_table_total_far_from_sales"
     /// Jev 最終判定が公開行を誤りとしたとき。公開面は `needs_review` で隠す。
     static let warningFinalReviewWrong = "jev_final_review_wrong"
     /// 前期列の金額を当期として組んだとき。公開面は `needs_review`。最終判定の correct では覆さない。
