@@ -1729,8 +1729,9 @@ struct ProductivitySection: View {
     }
 
     private var legendItems: [LegendItem] {
+        let headcount = employeeAxis
         let employees = LegendItem.latestDetail(years, value: { $0.employees.map(Double.init) }) {
-            Format.groupedNumber($0) + "人"
+            headcount.text($0)
         }
         let axis = salesAxis
         let sales = LegendItem.latestDetail(years, value: Self.salesPerEmployee) { axis.text($0) }
@@ -1753,10 +1754,11 @@ struct ProductivitySection: View {
         return sales / Double(employees)
     }
 
-    private var employeeTicks: [Double] {
-        let values = years.compactMap { $0.employees.map(Double.init) }
-        return ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
+    private var employeeAxis: Format.HeadcountAxis {
+        Format.headcountAxis(years.compactMap { $0.employees.map(Double.init) })
     }
+
+    private var employeeTicks: [Double] { employeeAxis.ticks }
 
     private var salesTicks: [Double] { salesAxis.ticks }
 
@@ -1779,6 +1781,7 @@ struct ProductivitySection: View {
     private var chart: some View {
         let factor = lineFactor
         let axis = salesAxis
+        let headcount = employeeAxis
         let points = ChartMath.linePoints(years, value: Self.salesPerEmployee)
         return Chart {
             ForEach(years) { year in
@@ -1825,7 +1828,7 @@ struct ProductivitySection: View {
                     .foregroundStyle(ChartStyle.gridColor)
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
-                        Text("\(Format.groupedNumber(number))人")
+                        Text(headcount.label(number))
                             .font(.caption2)
                             .foregroundStyle(Theme.textMuted)
                     }

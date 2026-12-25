@@ -63,6 +63,39 @@ enum Format {
             unit: axis.scale.unit, currency: currency)
     }
 
+    /// 人数のグラフの軸。目盛りが 1 万人に届くときは「万人」（小数 1 桁まで）、届かなければ「人」のまま。
+    struct HeadcountAxis {
+        var ticks: [Double]
+        fileprivate var inMan: Bool
+        fileprivate var fractionDigits: Int
+
+        /// 目盛りの文字。
+        func label(_ tick: Double) -> String {
+            guard inMan else { return Format.groupedNumber(tick) + "人" }
+            if tick == 0 { return "0万人" }
+            return Format.groupedNumber(tick / 10_000, fractionDigits: fractionDigits) + "万人"
+        }
+
+        /// 凡例の値。軸と同じ単位で書く（万人では 0.0 に潰れる値だけ「人」）。
+        func text(_ count: Double) -> String {
+            guard inMan, let scale = AmountScale.scale(for: count, in: .man) else {
+                return Format.groupedNumber(count) + "人"
+            }
+            return Format.groupedNumber(count / 10_000, fractionDigits: scale.fractionDigits) + "万人"
+        }
+    }
+
+    static func headcountAxis(_ values: [Double]) -> HeadcountAxis {
+        let top = values.max() ?? 0
+        // 金額と同じ刻みの決め方を使う（万の単位で小数 1 桁に収まる目盛り）。
+        let man = AmountScale.axis(lower: 0, upper: top, count: 4)
+        let persons = NiceTicks.make(lower: 0, upper: top, count: 4)
+        guard (persons.last ?? 0) >= 10_000 else {
+            return HeadcountAxis(ticks: persons, inMan: false, fractionDigits: 0)
+        }
+        return HeadcountAxis(ticks: man.ticks, inMan: true, fractionDigits: man.scale.fractionDigits)
+    }
+
     /// 指定した値群から最適な共通の金額単位を返す。
     static func commonScale(for values: [Double?], currency: String? = nil) -> YenScale? {
         guard let scale = AmountScale.commonScale(for: values.compactMap { $0 }) else { return nil }

@@ -106,4 +106,11 @@ import Testing
         #expect(AmountScale.scale(for: 2_000_000, in: .oku) == nil)
         #expect(AmountScale.commonScale(for: [95_000_000, 2_000_000])?.unit == .man)
     }
+
+    @Test func headcountTicksFitOneDecimalInMan() {
+        // 39 万人 → 10 万人刻み。9,500 人は 1 万人に届くので 0.5 万人刻み（2,500 人刻みにしない）。
+        #expect(axis(0, 390_927) == "万/0 [0.0, 10.0, 20.0, 30.0, 40.0]")
+        #expect(axis(0, 9_500) == "万/1 [0.0, 0.5, 1.0]")
+        #expect(axis(0, 48_000) == "万/0 [0.0, 2.0, 4.0, 6.0]")
+    }
 }
