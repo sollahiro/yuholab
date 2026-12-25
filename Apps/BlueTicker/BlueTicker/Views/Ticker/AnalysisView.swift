@@ -1400,7 +1400,7 @@ struct BusinessProfitSection: View {
 // MARK: - 資本効率と EPS
 
 /// 資本効率の率と EPS を 1 枚にまとめる。上に率の折れ線（右軸・％）、下に EPS の棒（左軸）を置き、年の軸を共有する。
-/// 線と棒は重ねない。率は ROIC がある会社は ROIC だけ、無い会社は ROE、銀行は ROE と RORA。
+/// 線と棒は重ねない。率は ROIC がある会社は ROIC だけ、無い会社と銀行は ROE。
 struct EfficiencyEpsSection: View {
     var years: [FinancialsYear]
     var currency: String?
@@ -1444,7 +1444,7 @@ struct EfficiencyEpsSection: View {
         return items
     }
 
-    /// 指標の説明（ROE・ROIC・RORA・EPS）。表示している指標の分だけ出す。
+    /// 指標の説明（ROE・ROIC・EPS）。表示している指標の分だけ出す。
     private var notes: some View {
         VStack(spacing: 8) {
             if shownSeries.contains(.roe), years.contains(where: { $0.roe != nil }) {
@@ -1453,15 +1453,9 @@ struct EfficiencyEpsSection: View {
                     text: "純利益を株主の持ち分（自己資本）で割った比率です。株主から預かったお金で、1年にどれだけ利益を生んだかを表します。")
             }
             if shownSeries.contains(.roic), years.contains(where: { $0.roic != nil }) {
-                if ratioName == "RORA" {
-                    AnalysisExplainerNote(
-                        title: "RORA（リスク・アセット利益率）",
-                        text: "純利益をリスク・アセット（損の出やすさで重みづけした貸出や有価証券など）で割った比率です。銀行業ではROICに代えて、RORAを表示しています。")
-                } else {
-                    AnalysisExplainerNote(
-                        title: "ROIC（投下資本利益率）",
-                        text: "本業の利益（税引き後の営業利益）を、事業に投じたお金（自己資本＋有利子負債）で割った比率です。借入を含めた事業全体のお金が、どれだけ効率よく利益を生んでいるかを表します。")
-                }
+                AnalysisExplainerNote(
+                    title: "ROIC（投下資本利益率）",
+                    text: "本業の利益（税引き後の営業利益）を、事業に投じたお金（自己資本＋有利子負債）で割った比率です。借入を含めた事業全体のお金が、どれだけ効率よく利益を生んでいるかを表します。")
             }
             if hasEps {
                 AnalysisExplainerNote(
@@ -1471,10 +1465,10 @@ struct EfficiencyEpsSection: View {
         }
     }
 
-    /// 出す指標。銀行（RORA）は ROE と並べる。それ以外は ROIC があれば ROIC だけ、無ければ ROE。
+    /// 出す指標。銀行（API の `roic` が RORA）は ROE だけ。それ以外は ROIC があれば ROIC だけ、無ければ ROE。
     /// ROIC が一部の年だけ欠ける会社は ROIC のままにし、欠けた年は空ける。
     static func shownSeries(_ years: [FinancialsYear], ratioName: String) -> [RatioSeries] {
-        if ratioName == "RORA" { return [.roe, .roic] }
+        if ratioName == "RORA" { return [.roe] }
         return years.contains { $0.roic != nil } ? [.roic] : [.roe]
     }
 
