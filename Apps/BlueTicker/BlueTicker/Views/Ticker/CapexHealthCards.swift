@@ -53,7 +53,8 @@ struct CashPowerSection: View {
     }
 
     private var cashFlowLegend: some View {
-        let amount: (Double) -> String = { Format.autoYen($0, currency: currency) }
+        let axis = Format.yenAxis(CapexFreeCashFlowChart.extremes(years), currency: currency)
+        let amount: (Double) -> String = { axis.text($0) }
         var items = [
             LegendItem(
                 title: "営業CF", color: CapexFreeCashFlowChart.cashFlowColor, shape: .bar,
@@ -92,13 +93,8 @@ private struct CapexFreeCashFlowChart: View {
         }
     }
 
-    private var ticks: [Double] {
-        let values = Self.extremes(years)
-        return NiceTicks.make(lower: values.min() ?? 0, upper: values.max() ?? 0, count: 4)
-    }
-
-    private var scale: Format.YenScale? {
-        Format.commonScale(for: Self.extremes(years), currency: currency)
+    private var axis: Format.YenAxis {
+        Format.yenAxis(Self.extremes(years), currency: currency)
     }
 
     var body: some View {
@@ -125,8 +121,8 @@ private struct CapexFreeCashFlowChart: View {
     }
 
     private var axisWidth: CGFloat {
-        let scale = self.scale
-        return AxisText.width(ticks.map { Format.axisYen($0, scale: scale) })
+        let axis = self.axis
+        return AxisText.width(axis.ticks.map { axis.label($0) })
     }
 
     private func centerX(_ index: Int, width: CGFloat) -> CGFloat {
@@ -148,8 +144,8 @@ private struct CapexFreeCashFlowChart: View {
     }
 
     private var canvas: some View {
-        let ticks = self.ticks
-        let scale = self.scale
+        let axis = self.axis
+        let ticks = axis.ticks
         let years = self.years
         let axisWidth = self.axisWidth
         return Canvas { context, size in
@@ -173,7 +169,7 @@ private struct CapexFreeCashFlowChart: View {
                     context.stroke(line, with: .color(ChartStyle.gridColor), style: ChartStyle.grid)
                 }
                 context.draw(
-                    Text(Format.axisYen(tick, scale: scale)).font(.caption2).foregroundStyle(Theme.textMuted),
+                    Text(axis.label(tick)).font(.caption2).foregroundStyle(Theme.textMuted),
                     at: CGPoint(x: axisWidth - 4, y: y(tick)), anchor: .trailing)
             }
 

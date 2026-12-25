@@ -64,4 +64,32 @@ import Testing
         let s = AmountScale.commonScale(for: [80_000_000, 95_000_000, 120_000_000])
         #expect(s?.unit == .man)  // 最大 1.2億 → 億だが、最小 0.8億 < 1 なので万に下げる（12,000万）
     }
+
+    private func axis(_ lower: Double, _ upper: Double, count: Int = 4) -> String {
+        let a = AmountScale.axis(lower: lower, upper: upper, count: count)
+        let ticks = a.ticks.map { ($0 / a.scale.divisor * 10).rounded() / 10 }
+        return "\(a.scale.unit.name)/\(a.scale.fractionDigits) \(ticks)"
+    }
+
+    @Test func axisDoesNotLowerToManAroundOneOku() {
+        // トヨタの 1 人あたり売上高: 8,600万〜1.36億 → 億
+        #expect(axis(86_000_000, 136_000_000) == "億/1 [0.0, 0.5, 1.0, 1.5]")
+    }
+
+    @Test func axisCarriesWhenTopTickReachesTenThousand() {
+        #expect(axis(0, 90_000_000) == "億/1 [0.0, 0.5, 1.0]")
+        #expect(axis(0, 900_000_000_000) == "兆/1 [0.0, 0.5, 1.0]")
+    }
+
+    @Test func axisKeepsOneDecimalAndNegatives() {
+        #expect(axis(-90_000_000_000, 270_000_000_000) == "億/0 [-1000.0, 0.0, 1000.0, 2000.0, 3000.0]")
+        #expect(axis(0, 4_900_000_000_000, count: 3) == "兆/0 [0.0, 2.0, 4.0, 6.0]")
+        #expect(axis(0, 0) == "万/0 [0.0]")
+    }
+
+    @Test func valueInAxisUnit() {
+        #expect(AmountScale.scale(for: 86_000_000, in: .oku) == .init(unit: .oku, fractionDigits: 1))
+        #expect(AmountScale.scale(for: 500_000_000_000, in: .cho) == .init(unit: .cho, fractionDigits: 1))
+        #expect(AmountScale.scale(for: 3_000_000_000, in: .cho) == nil)
+    }
 }

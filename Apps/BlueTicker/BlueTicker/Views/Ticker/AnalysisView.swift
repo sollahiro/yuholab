@@ -934,7 +934,8 @@ struct PerformanceSection: View {
             guard let total = stack.total else { continue }
             return LegendItem(
                 title: name, color: total < 0 ? Theme.negative : ChartStyle.primaryBar, shape: .bar,
-                detail: LegendItem.valueText(Format.autoYen(total, currency: currency), year: year))
+                detail: LegendItem.valueText(
+                    HalfStackChart.axis(stacks, currency: currency).text(total), year: year))
         }
         return LegendItem(title: name, color: ChartStyle.primaryBar, shape: .bar)
     }
@@ -1030,21 +1031,14 @@ private struct HalfStackChart: View {
     var currency: String?
     var axisWidth: CGFloat
 
-    static func tickValues(_ stacks: [HalfStack]) -> [Double] {
-        let values = stacks.flatMap(\.values)
-        return NiceTicks.make(lower: values.min() ?? 0, upper: values.max() ?? 0, count: 3)
+    static func axis(_ stacks: [HalfStack], currency: String?) -> Format.YenAxis {
+        Format.yenAxis(stacks.flatMap(\.values), count: 3, currency: currency)
     }
 
     static func tickLabels(_ stacks: [HalfStack], currency: String?) -> [String] {
-        let scale = Format.commonScale(for: stacks.flatMap(\.values), currency: currency)
-        return tickValues(stacks).map { Format.axisYen($0, scale: scale) }
+        let axis = axis(stacks, currency: currency)
+        return axis.ticks.map { axis.label($0) }
     }
-
-    private var scale: Format.YenScale? {
-        Format.commonScale(for: stacks.flatMap(\.values), currency: currency)
-    }
-
-    private var ticks: [Double] { Self.tickValues(stacks) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -1076,8 +1070,8 @@ private struct HalfStackChart: View {
     }
 
     private var canvas: some View {
-        let ticks = self.ticks
-        let scale = self.scale
+        let axis = Self.axis(stacks, currency: currency)
+        let ticks = axis.ticks
         let stacks = self.stacks
         let years = self.years
         let axisWidth = self.axisWidth
@@ -1097,7 +1091,7 @@ private struct HalfStackChart: View {
                 } else {
                     context.stroke(line, with: .color(ChartStyle.gridColor), style: ChartStyle.grid)
                 }
-                let text = Format.axisYen(tick, scale: scale)
+                let text = axis.label(tick)
                 context.draw(
                     Text(text).font(.caption2).foregroundStyle(Theme.textMuted),
                     at: CGPoint(x: axisWidth - 4, y: y(tick)), anchor: .trailing)
@@ -1738,9 +1732,8 @@ struct ProductivitySection: View {
         let employees = LegendItem.latestDetail(years, value: { $0.employees.map(Double.init) }) {
             Format.groupedNumber($0) + "人"
         }
-        let sales = LegendItem.latestDetail(years, value: Self.salesPerEmployee) {
-            Format.autoYen($0, currency: currency)
-        }
+        let axis = salesAxis
+        let sales = LegendItem.latestDetail(years, value: Self.salesPerEmployee) { axis.text($0) }
         return [
             LegendItem(title: "従業員数（左軸）", color: ChartStyle.primaryBar, shape: .bar, detail: employees),
             LegendItem(
@@ -1751,8 +1744,8 @@ struct ProductivitySection: View {
 
     private var labels: [String] { years.map { Format.fy($0.fyEnd) } }
 
-    private var scale: Format.YenScale? {
-        Format.commonScale(for: years.map(Self.salesPerEmployee), currency: currency)
+    private var salesAxis: Format.YenAxis {
+        Format.yenAxis(years.compactMap(Self.salesPerEmployee), currency: currency)
     }
 
     static func salesPerEmployee(_ year: FinancialsYear) -> Double? {
@@ -1765,10 +1758,7 @@ struct ProductivitySection: View {
         return ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
     }
 
-    private var salesTicks: [Double] {
-        let values = years.compactMap(Self.salesPerEmployee)
-        return ChartMath.niceTicks(lower: values.min() ?? 0, upper: values.max() ?? 0)
-    }
+    private var salesTicks: [Double] { salesAxis.ticks }
 
     /// 1 人あたり売上高を左軸（従業員数）の目盛りに重ねる倍率。0 は共通。
     private var lineFactor: Double {
@@ -1788,6 +1778,7 @@ struct ProductivitySection: View {
 
     private var chart: some View {
         let factor = lineFactor
+        let axis = salesAxis
         let points = ChartMath.linePoints(years, value: Self.salesPerEmployee)
         return Chart {
             ForEach(years) { year in
@@ -1844,7 +1835,7 @@ struct ProductivitySection: View {
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
                         let amount = number / factor
-                        Text(Format.axisYen(amount, scale: scale))
+                        Text(axis.label(amount))
                             .font(.caption2)
                             .foregroundStyle(Theme.textMuted)
                     }

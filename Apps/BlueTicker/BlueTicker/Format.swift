@@ -34,10 +34,33 @@ enum Format {
         return groupedNumber(scaled, fractionDigits: scale.fractionDigits)
     }
 
-    /// グラフの軸の目盛り。どの目盛りにも単位を付ける（0 も「0億円」）。
-    static func axisYen(_ tick: Double, scale: YenScale?) -> String {
-        guard let scale else { return autoYen(tick) }
-        return scaledYen(tick, scale: scale) + scale.unit
+    /// 金額のグラフの軸。目盛りと単位をまとめて持ち、軸と凡例の単位をそろえる。
+    struct YenAxis {
+        var ticks: [Double]
+        var scale: YenScale
+        fileprivate var unit: AmountScale.Unit
+        fileprivate var currency: String?
+
+        /// 目盛りの文字。どの目盛りにも単位を付ける（0 も「0億円」）。
+        func label(_ tick: Double) -> String {
+            Format.scaledYen(tick, scale: scale) + scale.unit
+        }
+
+        /// 凡例の値。軸と同じ単位で書く（軸の単位では 0.0 に潰れる値だけ、値ごとの単位）。
+        func text(_ amount: Double) -> String {
+            guard let own = AmountScale.scale(for: amount, in: unit) else {
+                return Format.autoYen(amount, currency: currency)
+            }
+            let shown = Format.yenScale(own, currency: currency)
+            return Format.scaledYen(amount, scale: shown) + shown.unit
+        }
+    }
+
+    static func yenAxis(_ values: [Double], count: Int = 4, currency: String? = nil) -> YenAxis {
+        let axis = AmountScale.axis(lower: values.min() ?? 0, upper: values.max() ?? 0, count: count)
+        return YenAxis(
+            ticks: axis.ticks, scale: yenScale(axis.scale, currency: currency),
+            unit: axis.scale.unit, currency: currency)
     }
 
     /// 指定した値群から最適な共通の金額単位を返す。
@@ -196,7 +219,7 @@ enum Format {
         yenScale(AmountScale.scale(for: absAmount), currency: currency)
     }
 
-    private static func yenScale(_ scale: AmountScale.Scale, currency: String? = nil) -> YenScale {
+    fileprivate static func yenScale(_ scale: AmountScale.Scale, currency: String? = nil) -> YenScale {
         YenScale(
             divisor: scale.divisor,
             unit: scale.unit.name + currencyName(currency),
