@@ -648,7 +648,8 @@ struct ChartLegend: View {
             if let detail = item.detail {
                 Text(detail)
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(Theme.text)
+                    // 数値の表と同じく、マイナスと赤字は赤。
+                    .foregroundStyle(detail.hasPrefix("-") || detail.hasPrefix("赤字") ? Theme.negative : Theme.text)
             }
         }
         .accessibilityElement(children: .combine)
