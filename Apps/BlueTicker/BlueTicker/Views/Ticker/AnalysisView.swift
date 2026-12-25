@@ -1632,7 +1632,7 @@ private struct EfficiencyEpsChart: View {
             // 率の折れ線。値の無い年で線を切る。
             for item in series {
                 var path = Path()
-                var dots: [CGPoint] = []
+                var dots: [(point: CGPoint, negative: Bool)] = []
                 var connected = false
                 for (index, year) in years.enumerated() {
                     guard let value = item.value(year) else {
@@ -1646,12 +1646,13 @@ private struct EfficiencyEpsChart: View {
                         path.move(to: point)
                     }
                     connected = true
-                    dots.append(point)
+                    dots.append((point, value < 0))
                 }
                 context.stroke(path, with: .color(item.color), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
-                for point in dots {
+                // マイナスの年の点は赤（赤字の色）。
+                for (point, negative) in dots {
                     let dot = CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)
-                    context.fill(Path(ellipseIn: dot), with: .color(item.color))
+                    context.fill(Path(ellipseIn: dot), with: .color(negative ? Theme.negative : item.color))
                 }
             }
 
