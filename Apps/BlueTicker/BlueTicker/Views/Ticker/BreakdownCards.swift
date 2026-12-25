@@ -570,9 +570,8 @@ private struct StackedBarChart: View {
     /// 縦軸の文字を置く左の余白。
     private var axisInset: CGFloat {
         guard !layout.isNormalized else { return 40 }
-        let scale = Format.commonScale(for: [max(layout.axisMax, -layout.axisMin)])
-        let ticks = NiceTicks.make(lower: layout.axisMin, upper: layout.axisMax)
-        return AxisText.width(ticks.map { Format.axisYen($0 == 0 ? 0 : $0, scale: scale) })
+        let axis = Format.yenAxis([layout.axisMin, layout.axisMax])
+        return AxisText.width(axis.ticks.map { axis.label($0) })
     }
 
     var body: some View {
@@ -580,16 +579,17 @@ private struct StackedBarChart: View {
             let plotHeight = size.height - labelBand
             let plotWidth = size.width - axisInset
             // 100% 棒の縦軸は構成比。棒の上の合計の単位は金額の最大から決める。
-            let totalUnit = Format.commonScale(
-                for: [layout.isNormalized ? (layout.columnNets.max() ?? 0) : max(layout.axisMax, -layout.axisMin)])
+            let amountAxis = Format.yenAxis(
+                layout.isNormalized ? [layout.columnNets.max() ?? 0] : [layout.axisMin, layout.axisMax])
             func x(_ value: Double) -> CGFloat { axisInset + CGFloat(value) * plotWidth }
             func w(_ value: Double) -> CGFloat { CGFloat(value) * plotWidth }
             func y(_ value: Double) -> CGFloat { CGFloat(value) * plotHeight }
 
             // 目盛り線（他のグラフと同じ破線・色）と縦軸の文字（共通の単位を各目盛りに付ける）。
             if layout.axisMax - layout.axisMin > 0 {
-                let unit = totalUnit
-                for rawTick in NiceTicks.make(lower: layout.axisMin, upper: layout.axisMax) {
+                let ticks = layout.isNormalized
+                    ? NiceTicks.make(lower: layout.axisMin, upper: layout.axisMax) : amountAxis.ticks
+                for rawTick in ticks {
                     // -0.0 を「-0.0」と描かない。
                     let tick = rawTick == 0 ? 0 : rawTick
                     let position = layout.y(forValue: tick)
@@ -600,7 +600,7 @@ private struct StackedBarChart: View {
                     context.stroke(line, with: .color(ChartStyle.gridColor), style: ChartStyle.grid)
                     let text = layout.isNormalized
                         ? String(format: "%.0f%%", tick * 100)
-                        : Format.axisYen(tick, scale: unit)
+                        : amountAxis.label(tick)
                     context.draw(
                         context.resolve(Text(text).font(.caption2).foregroundStyle(Theme.textMuted)),
                         at: CGPoint(x: axisInset - 6, y: y(position)), anchor: .trailing)
@@ -672,7 +672,7 @@ private struct StackedBarChart: View {
                 let net = index < layout.columnNets.count ? layout.columnNets[index] : layout.columnTotals[index]
                 context.draw(
                     context.resolve(
-                        Text(totalUnit.map { Format.scaledYen(net, scale: $0) } ?? Format.autoYen(net)).font(.caption2.monospacedDigit())
+                        Text(amountAxis.text(net)).font(.caption2.monospacedDigit())
                             .foregroundStyle(Theme.text)),
                     at: CGPoint(x: x(center), y: y(top) - 9), anchor: .center)
             }
