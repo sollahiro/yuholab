@@ -125,8 +125,8 @@ import Testing
                 "\(docID) compared only \(compared)")
     }
 
-    /// 純資産（資本合計）も比較できること。ソニー 2021 年 3 月期は本表パーサーが資本の部を
-    /// 落とすため（既存課題）known issue。
+    /// 純資産（資本合計）も比較できること。ソニー 2021 年 3 月期は本表パーサーが資本の部を落とすが、
+    /// 主要な経営指標等の持分合計で補うので net_assets は取れる。
     @Test(arguments: docs)
     func equityIsComparedWhereSummaryHasIt(docID: String) async throws {
         guard let xbrlDir = await ensureCached(docID) else { return }
@@ -134,12 +134,6 @@ import Testing
         let tags = Self.usgaapFields[2].tags + Self.ifrsFields[2].tags + Self.jgaapFields[2].tags
         guard tags.contains(where: { summary[$0] != nil }) else { return }
         let values = try #require(StatementFinancialsResolver.resolve(xbrlDir: xbrlDir))
-        if docID == "S100LM4N" {
-            withKnownIssue("ソニー 2021 年 3 月期: 資本の部が statement 行に無い（既存課題）") {
-                #expect(values.netAssets != nil)
-            }
-        } else {
-            #expect(values.netAssets != nil, "\(docID) net_assets is nil")
-        }
+        #expect(values.netAssets != nil, "\(docID) net_assets is nil")
     }
 }
