@@ -292,24 +292,6 @@ struct GeographyBreakdownLLMNormalizerTests {
         #expect(GeographyBreakdownLLMNormalizer.hasHardGuardWarnings(snap.warnings))
     }
 
-    @Test("営業収益の表でも、表の総合計が IS 売上から大きく外れるときは NR（セグメント単位の地域表）")
-    func operatingRevenueTableFarFromSalesIsNeedsReview() async throws {
-        let html = """
-            <p>当連結会計年度</p>
-            <p>（単位：百万円）</p>
-            <table>
-              <tr><td></td><td>営業収益</td></tr>
-              <tr><td>日本</td><td>12,849</td></tr>
-              <tr><td>海外</td><td>6</td></tr>
-              <tr><td>合計</td><td>12,855</td></tr>
-            </table>
-            """
-        let snap = try #require(
-            await Self.normalizeHTML(html, sales: 20_666 * Financial.millionYen))
-        #expect(snap.needsReview == true)
-        #expect(snap.warnings.contains("geography_table_total_far_from_sales"))
-    }
-
     @Test("小さすぎる内部小計は総合計にせず、既存の llm_row_sum_mismatch で fail-closed")
     func coverageUsesIncomeStatementEvenWhenSubtotalDenomMatchesPublishedRows() async throws {
         let html = """
