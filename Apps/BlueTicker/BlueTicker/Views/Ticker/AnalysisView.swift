@@ -752,6 +752,16 @@ extension Path {
     static func monotone(_ points: [CGPoint]) -> Path {
         var path = Path()
         guard points.count > 1 else { return path }
+        path.move(to: points[0])
+        for (i, controls) in monotoneControls(points).enumerated() {
+            path.addCurve(to: points[i + 1], control1: controls.0, control2: controls.1)
+        }
+        return path
+    }
+
+    /// `monotone` の区間ごとの制御点。区間ごとに色を変えて描くときに使う。
+    static func monotoneControls(_ points: [CGPoint]) -> [(CGPoint, CGPoint)] {
+        guard points.count > 1 else { return [] }
         let n = points.count
         var delta = [CGFloat](repeating: 0, count: n - 1)
         for i in 0..<(n - 1) {
@@ -780,16 +790,13 @@ extension Path {
                 m[i + 1] = t * b * delta[i]
             }
         }
-        path.move(to: points[0])
-        for i in 0..<(n - 1) {
+        return (0..<(n - 1)).map { i in
             let dx = (points[i + 1].x - points[i].x) / 3
-            path.addCurve(
-                to: points[i + 1],
-                control1: CGPoint(x: points[i].x + dx, y: points[i].y + m[i] * dx),
-                control2: CGPoint(x: points[i + 1].x - dx, y: points[i + 1].y - m[i + 1] * dx)
+            return (
+                CGPoint(x: points[i].x + dx, y: points[i].y + m[i] * dx),
+                CGPoint(x: points[i + 1].x - dx, y: points[i + 1].y - m[i + 1] * dx)
             )
         }
-        return path
     }
     /// 曲線の終点から軸まで下ろし、始点の真下まで戻って閉じた面にする。
     func addingFill(to end: CGPoint, from start: CGPoint) -> Path {
@@ -1658,33 +1665,35 @@ private struct EfficiencyEpsChart: View {
                 }
             }
 
-            // 率の折れ線。値の無い年で線を切る。
+            // 率の折れ線（実際の値を超えない曲線）。値の無い年で線を切る。
             for item in series {
-                var dots: [(point: CGPoint, color: Color)] = []
-                var previous: (point: CGPoint, color: Color)?
+                var runs: [[(point: CGPoint, color: Color)]] = [[]]
                 for (index, year) in years.enumerated() {
                     guard let value = item.value(year) else {
-                        previous = nil
+                        runs.append([])
                         continue
                     }
                     let point = CGPoint(x: centerX(index), y: ratioY(value))
                     // マイナスの年は赤（赤字の色）。
                     let color: Color = value < 0 ? Theme.negative : item.color
-                    if let previous {
+                    runs[runs.count - 1].append((point, color))
+                }
+                for run in runs {
+                    for (i, controls) in Path.monotoneControls(run.map(\.point)).enumerated() {
+                        let from = run[i]
+                        let to = run[i + 1]
                         var segment = Path()
-                        segment.move(to: previous.point)
-                        segment.addLine(to: point)
+                        segment.move(to: from.point)
+                        segment.addCurve(to: to.point, control1: controls.0, control2: controls.1)
                         // 両端の色が違う区間は、点の色から点の色へのグラデーションになる。
                         context.stroke(
                             segment,
                             with: .linearGradient(
-                                Gradient(colors: [previous.color, color]), startPoint: previous.point, endPoint: point),
+                                Gradient(colors: [from.color, to.color]), startPoint: from.point, endPoint: to.point),
                             style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     }
-                    previous = (point, color)
-                    dots.append((point, color))
                 }
-                for (point, color) in dots {
+                for (point, color) in runs.flatMap({ $0 }) {
                     let dot = CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)
                     context.fill(Path(ellipseIn: dot), with: .color(color))
                 }
@@ -1799,6 +1808,7 @@ struct ProductivitySection: View {
                 )
                 .foregroundStyle(ChartStyle.line)
                 .lineStyle(StrokeStyle(lineWidth: 2.5))
+                .interpolationMethod(.monotone)
                 PointMark(x: .value("年度", point.label), y: .value("1人あたり\(salesName)", point.value * factor))
                     .foregroundStyle(ChartStyle.line)
                     .symbolSize(40)

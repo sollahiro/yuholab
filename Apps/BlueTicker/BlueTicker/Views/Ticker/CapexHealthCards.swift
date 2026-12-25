@@ -191,23 +191,17 @@ private struct CapexFreeCashFlowChart: View {
             }
 
             // ネットキャッシュは棒の上に重ねる。値の無い年で線を切る。
-            var netCashLine = Path()
-            var dots: [CGPoint] = []
-            var connected = false
+            var runs: [[CGPoint]] = [[]]
             for (index, year) in years.enumerated() {
                 guard let netCash = year.netCash else {
-                    connected = false
+                    runs.append([])
                     continue
                 }
-                let point = CGPoint(x: centerX(index, width: size.width), y: y(netCash))
-                if connected {
-                    netCashLine.addLine(to: point)
-                } else {
-                    netCashLine.move(to: point)
-                }
-                connected = true
-                dots.append(point)
+                runs[runs.count - 1].append(CGPoint(x: centerX(index, width: size.width), y: y(netCash)))
             }
+            var netCashLine = Path()
+            for run in runs { netCashLine.addPath(Path.monotone(run)) }
+            let dots = runs.flatMap { $0 }
             context.stroke(netCashLine, with: .color(Self.netCashColor), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
             for point in dots {
                 let dot = CGRect(x: point.x - 3.5, y: point.y - 3.5, width: 7, height: 7)
@@ -444,6 +438,7 @@ struct FinancialHealthSection: View {
         LineMark(x: .value("年度", point.label), y: .value("年数", point.value), series: .value("線", series))
             .foregroundStyle(Theme.growthTint)
             .lineStyle(StrokeStyle(lineWidth: 2.5))
+            .interpolationMethod(.monotone)
         PointMark(x: .value("年度", point.label), y: .value("年数", point.value))
             .foregroundStyle(Theme.growthTint)
             .symbolSize(40)
