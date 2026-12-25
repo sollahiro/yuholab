@@ -291,6 +291,8 @@ final class EdinetCacheStore: Sendable {
         // パストラバーサル防止チェックは ZIPFoundation が行う。
         try validateZipSafety(at: zipURL)
         try fm.unzipItem(at: zipURL, to: destURL)
+        // 予約ファイル名の内部マニフェストは提出物に由来させない（検査で拒否済みだが多重防御）。
+        try? fm.removeItem(at: destURL.appendingPathComponent(xbrlOverlayManifestFileName))
     }
 
     /// 展開前にエントリ数・非圧縮サイズ合計が上限内か検査する。超過時は `XbrlZipError.tooLarge`。
@@ -306,6 +308,12 @@ final class EdinetCacheStore: Sendable {
         for entry in archive {
             entryCount += 1
             totalBytes += Int64(entry.uncompressedSize)
+            // XBRL 提出物にシンボリックリンクは不要。展開先外への参照に使われ得るので拒否する。
+            if entry.type == .symlink { throw XbrlZipError.unsafeEntry(path: entry.path) }
+            // 内部の訂正 overlay マニフェストと同名のエントリは、任意パスを解析対象にできるため拒否する。
+            if (entry.path as NSString).lastPathComponent == xbrlOverlayManifestFileName {
+                throw XbrlZipError.unsafeEntry(path: entry.path)
+            }
             if entryCount > Api.xbrlZipMaxEntryCount || totalBytes > Api.xbrlZipMaxUncompressedBytes {
                 throw XbrlZipError.tooLarge(entries: entryCount, uncompressedBytes: totalBytes)
             }
@@ -355,4 +363,6 @@ enum XbrlZipError: Error, Equatable {
     case tooLarge(entries: Int, uncompressedBytes: Int64)
     /// docID がパス構成に使えない文字を含む。
     case invalidDocID
+    /// シンボリックリンクや内部予約ファイル名など、展開してはならないエントリを含む。
+    case unsafeEntry(path: String)
 }

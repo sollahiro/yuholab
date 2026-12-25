@@ -7,3 +7,12 @@ docs/
 # taxonomy（約 105MB）はサーバー未使用。CSV だけ残す。
 assets/taxonomy/
 **/.DS_Store
+# 秘密・ローカル専用ファイルをビルダへ送らない（dirty tree からの remote build 対策）
+.env
+.env.*
+.dev.vars
+**/.dev.vars
+*.pem
+*.key
+.wrangler/
+node_modules/

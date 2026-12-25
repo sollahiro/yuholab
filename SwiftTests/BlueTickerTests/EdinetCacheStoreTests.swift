@@ -366,6 +366,25 @@ private func makeZipWithEntryCount(_ count: Int) throws -> Data {
         #expect(!(store.hasXbrlDir("DOC_MANY")))
     }
 
+    @Test func testStoreXbrlZipRejectsOverlayManifestEntry() throws {
+        let store = makeStore()
+        let fm = FileManager.default
+        let workDir = try ServiceTestSupport.makeTempDir()
+        defer { try? fm.removeItem(at: workDir) }
+        let zipURL = workDir.appendingPathComponent("evil.zip")
+        let archive = try Archive(url: zipURL, accessMode: .create)
+        let provider: (Int, Int) throws -> Data = { _, _ in Data("/etc".utf8) }
+        try archive.addEntry(
+            with: "XBRL/\(xbrlOverlayManifestFileName)", type: .file, uncompressedSize: 4,
+            provider: provider)
+        let zip = try Data(contentsOf: zipURL)
+
+        #expect(throws: XbrlZipError.self) {
+            _ = try store.storeXbrlZip("DOC_EVIL", content: zip)
+        }
+        #expect(!(store.hasXbrlDir("DOC_EVIL")))
+    }
+
     @Test func testHasXbrlDirRejectsEmptyDirectory() throws {
         let store = makeStore()
         let dir = store.xbrlDir("DOC_EMPTY")
