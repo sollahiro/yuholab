@@ -34,6 +34,12 @@ enum Format {
         return groupedNumber(scaled, fractionDigits: scale.fractionDigits)
     }
 
+    /// グラフの軸の目盛り。どの目盛りにも単位を付ける（0 も「0億円」）。
+    static func axisYen(_ tick: Double, scale: YenScale?) -> String {
+        guard let scale else { return autoYen(tick) }
+        return scaledYen(tick, scale: scale) + scale.unit
+    }
+
     /// 指定した値群から最適な共通の金額単位を返す。
     static func commonScale(for values: [Double?], currency: String? = nil) -> YenScale? {
         guard let scale = AmountScale.commonScale(for: values.compactMap { $0 }) else { return nil }

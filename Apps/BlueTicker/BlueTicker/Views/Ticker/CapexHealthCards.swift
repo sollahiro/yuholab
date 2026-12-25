@@ -53,7 +53,6 @@ struct CashPowerSection: View {
     }
 
     private var cashFlowLegend: some View {
-        let unit = Format.commonScale(for: CapexFreeCashFlowChart.extremes(years), currency: currency)?.unit
         let amount: (Double) -> String = { Format.autoYen($0, currency: currency) }
         var items = [
             LegendItem(
@@ -68,14 +67,7 @@ struct CashPowerSection: View {
                 title: "ネットキャッシュ（期末）", color: CapexFreeCashFlowChart.netCashColor, shape: .line,
                 detail: LegendItem.latestDetail(years, value: \.netCash, format: amount)))
         }
-        return VStack(alignment: .leading, spacing: 6) {
-            ChartLegend(items: items)
-            if let unit, !unit.isEmpty {
-                Text("単位：\(unit)")
-                    .font(.caption)
-                    .foregroundStyle(Theme.textMuted)
-            }
-        }
+        return ChartLegend(items: items)
     }
 }
 
@@ -87,7 +79,6 @@ private struct CapexFreeCashFlowChart: View {
     static let freeCashFlowColor = ChartStyle.line
     static let netCashColor = Theme.growthTint
 
-    private static let axisWidth: CGFloat = 40
     private static let axisGap: CGFloat = 6
     private static let verticalInset: CGFloat = 7
     private static let plotHeight: CGFloat = 170
@@ -133,8 +124,13 @@ private struct CapexFreeCashFlowChart: View {
         .joined(separator: "。")
     }
 
+    private var axisWidth: CGFloat {
+        let scale = self.scale
+        return AxisText.width(ticks.map { Format.axisYen($0, scale: scale) })
+    }
+
     private func centerX(_ index: Int, width: CGFloat) -> CGFloat {
-        let left = Self.axisWidth + Self.axisGap
+        let left = axisWidth + Self.axisGap
         return left + (width - left) * (CGFloat(index) + 0.5) / CGFloat(max(years.count, 1))
     }
 
@@ -155,6 +151,7 @@ private struct CapexFreeCashFlowChart: View {
         let ticks = self.ticks
         let scale = self.scale
         let years = self.years
+        let axisWidth = self.axisWidth
         return Canvas { context, size in
             guard let lower = ticks.first, let upper = ticks.last, upper > lower else { return }
             let top = Self.verticalInset
@@ -168,25 +165,16 @@ private struct CapexFreeCashFlowChart: View {
 
             for tick in ticks {
                 var line = Path()
-                line.move(to: CGPoint(x: Self.axisWidth + Self.axisGap, y: y(tick)))
+                line.move(to: CGPoint(x: axisWidth + Self.axisGap, y: y(tick)))
                 line.addLine(to: CGPoint(x: size.width, y: y(tick)))
                 if tick == 0 {
                     context.stroke(line, with: .color(ChartStyle.zeroLine), lineWidth: 1)
                 } else {
                     context.stroke(line, with: .color(ChartStyle.gridColor), style: ChartStyle.grid)
                 }
-                let text = scale.map { Format.scaledYen(tick, scale: $0) } ?? Format.autoYen(tick)
-                var scaled = context
-                let resolved = context.resolve(Text(text).font(.caption2).foregroundStyle(Theme.textMuted))
-                let maxWidth = Self.axisWidth - 4
-                let width = resolved.measure(in: CGSize(width: CGFloat.infinity, height: CGFloat.infinity)).width
-                if width > maxWidth, width > 0 {
-                    scaled.translateBy(x: maxWidth, y: y(tick))
-                    scaled.scaleBy(x: maxWidth / width, y: maxWidth / width)
-                    scaled.draw(resolved, at: .zero, anchor: .trailing)
-                } else {
-                    context.draw(resolved, at: CGPoint(x: maxWidth, y: y(tick)), anchor: .trailing)
-                }
+                context.draw(
+                    Text(Format.axisYen(tick, scale: scale)).font(.caption2).foregroundStyle(Theme.textMuted),
+                    at: CGPoint(x: axisWidth - 4, y: y(tick)), anchor: .trailing)
             }
 
             for (index, year) in years.enumerated() {
@@ -203,23 +191,17 @@ private struct CapexFreeCashFlowChart: View {
             }
 
             // ネットキャッシュは棒の上に重ねる。値の無い年で線を切る。
-            var netCashLine = Path()
-            var dots: [CGPoint] = []
-            var connected = false
+            var runs: [[CGPoint]] = [[]]
             for (index, year) in years.enumerated() {
                 guard let netCash = year.netCash else {
-                    connected = false
+                    runs.append([])
                     continue
                 }
-                let point = CGPoint(x: centerX(index, width: size.width), y: y(netCash))
-                if connected {
-                    netCashLine.addLine(to: point)
-                } else {
-                    netCashLine.move(to: point)
-                }
-                connected = true
-                dots.append(point)
+                runs[runs.count - 1].append(CGPoint(x: centerX(index, width: size.width), y: y(netCash)))
             }
+            var netCashLine = Path()
+            for run in runs { netCashLine.addPath(Path.monotone(run)) }
+            let dots = runs.flatMap { $0 }
             context.stroke(netCashLine, with: .color(Self.netCashColor), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
             for point in dots {
                 let dot = CGRect(x: point.x - 3.5, y: point.y - 3.5, width: 7, height: 7)
@@ -456,6 +438,7 @@ struct FinancialHealthSection: View {
         LineMark(x: .value("年度", point.label), y: .value("年数", point.value), series: .value("線", series))
             .foregroundStyle(Theme.growthTint)
             .lineStyle(StrokeStyle(lineWidth: 2.5))
+            .interpolationMethod(.monotone)
         PointMark(x: .value("年度", point.label), y: .value("年数", point.value))
             .foregroundStyle(Theme.growthTint)
             .symbolSize(40)
