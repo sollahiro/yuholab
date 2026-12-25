@@ -11,6 +11,41 @@ import Foundation
         return OperatingProfitExtractor.extract(fieldSet: fs, accountingStandard: std)
     }
 
+    // MARK: - 保険判定
+
+    @Test func testPriorOnlyInsuranceRevenueStillReturnsOperatingProfit() {
+        // エアトリ 6191 の形。前期だけの InsuranceRevenueIFRS は保険とみなさない
+        let xml = XBRLTestSupport.makeXbrlDuration("""
+            <jpifrs_cor:BorrowingsCLIFRS contextRef="CurrentYearDuration"
+                unitRef="JPY" decimals="-6">10000000000</jpifrs_cor:BorrowingsCLIFRS>
+            <jpifrs_cor:InsuranceRevenueIFRS contextRef="Prior1YearDuration"
+                unitRef="JPY" decimals="-6">69000000</jpifrs_cor:InsuranceRevenueIFRS>
+            <jpifrs_cor:OperatingProfitLossIFRS contextRef="CurrentYearDuration"
+                unitRef="JPY" decimals="-6">2368000000</jpifrs_cor:OperatingProfitLossIFRS>
+        """)
+        XBRLTestSupport.withXbrlDir(xml) { dir in
+            let result = extract(in: dir)
+            #expect(result.method == "direct")
+            #expect(result.operatingProfit == 2_368_000_000)
+        }
+    }
+
+    @Test func testCurrentInsuranceRevenueSuppressesOperatingProfit() {
+        let xml = XBRLTestSupport.makeXbrlDuration("""
+            <jpifrs_cor:BorrowingsCLIFRS contextRef="CurrentYearDuration"
+                unitRef="JPY" decimals="-6">10000000000</jpifrs_cor:BorrowingsCLIFRS>
+            <jpifrs_cor:InsuranceRevenueIFRS contextRef="CurrentYearDuration"
+                unitRef="JPY" decimals="-6">7693560000000</jpifrs_cor:InsuranceRevenueIFRS>
+            <jpifrs_cor:OperatingProfitLossIFRS contextRef="CurrentYearDuration"
+                unitRef="JPY" decimals="-6">200000000000</jpifrs_cor:OperatingProfitLossIFRS>
+        """)
+        XBRLTestSupport.withXbrlDir(xml) { dir in
+            let result = extract(in: dir)
+            #expect(result.method == "not_found")
+            #expect(result.operatingProfit == nil)
+        }
+    }
+
     // MARK: - 直接法
 
     @Test func testJgaapDirectTagReturnsCurrentAndPriorOperatingProfit() {

@@ -324,6 +324,25 @@ import Foundation
         }
     }
 
+    @Test func testPriorOnlyInsuranceRevenueIsNotInsuranceFiling() {
+        // エアトリ 6191 S100V0TI の形。提出者拡張の InsuranceRevenueIFRS が前期だけ値を持つ
+        let xml = XBRLTestSupport.makeXbrlDuration("""
+            <jpifrs_cor:BorrowingsCLIFRS contextRef="CurrentYearDuration"
+                unitRef="JPY" decimals="-6">10000000000</jpifrs_cor:BorrowingsCLIFRS>
+            <jpcrp_cor:InsuranceRevenueIFRS contextRef="Prior1YearDuration"
+                unitRef="JPY" decimals="-6">69000000</jpcrp_cor:InsuranceRevenueIFRS>
+            <jpcrp_cor:InsuranceRevenueIFRS contextRef="CurrentYearDuration"
+                xsi:nil="true" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"/>
+            <jpifrs_cor:GrossProfitIFRS contextRef="CurrentYearDuration"
+                unitRef="JPY" decimals="-6">15530000000</jpifrs_cor:GrossProfitIFRS>
+        """)
+        XBRLTestSupport.withXbrlDir(xml) { dir in
+            let result = extract(in: dir)
+            #expect(result.method == "direct")
+            #expect(result.grossProfit == 15_530_000_000)
+        }
+    }
+
     @Test func testComputedNoCogsLeavesGrossProfitNil() {
         // 売上原価タグが無いときは売上高を粗利益にしない（粗利率 100% を発明しない）
         let xml = XBRLTestSupport.makeXbrlDuration("""
