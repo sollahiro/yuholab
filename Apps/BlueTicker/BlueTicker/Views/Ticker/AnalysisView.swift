@@ -63,6 +63,8 @@ struct AnalysisView: View {
         // 銀行は API の `roic` が RORA（当期純利益 ÷ 期末リスク・アセット）。キーは同じでラベルだけ変える。
         let ratioName = response.sector == "銀行業" ? "RORA" : "ROIC"
         let isBank = response.sector == "銀行業"
+        // 銀行の `sales` は経常収益なので、その名前で出す。
+        let salesName = isBank ? "経常収益" : "売上高"
         let healthKind = FinancialHealthKind(sector: response.sector)
         let showsCashPower = CashPowerSection.isShown(sector: response.sector)
         let currency = response.currency ?? Format.latestYear(response.years)?.currency
@@ -74,21 +76,21 @@ struct AnalysisView: View {
             case .single:
                 VStack(spacing: Theme.cardContentInset) {
                     if let header { header }
-                    PerformanceSection(years: performanceYears, currency: currency)
+                    PerformanceSection(years: performanceYears, currency: currency, salesName: salesName)
                     BusinessProfitSection(years: years, currency: currency, isBank: isBank)
-                    BreakdownSections(model: breakdown)
+                    BreakdownSections(model: breakdown, isBank: isBank)
                     EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName)
                     if showsCashPower { CashPowerSection(years: years, currency: currency) }
                     FinancialHealthSection(years: years, kind: healthKind)
-                    ProductivitySection(years: years, currency: currency)
+                    ProductivitySection(years: years, currency: currency, salesName: salesName)
                 }
                 .padding(Theme.cardContentInset)
             case .twoColumn:
                 HStack(alignment: .top, spacing: Theme.cardContentInset) {
                     VStack(spacing: Theme.cardContentInset) {
-                        PerformanceSection(years: performanceYears, currency: currency)
-                        BreakdownSections(model: breakdown)
-                        ProductivitySection(years: years, currency: currency)
+                        PerformanceSection(years: performanceYears, currency: currency, salesName: salesName)
+                        BreakdownSections(model: breakdown, isBank: isBank)
+                        ProductivitySection(years: years, currency: currency, salesName: salesName)
                     }
                     VStack(spacing: Theme.cardContentInset) {
                         BusinessProfitSection(years: years, currency: currency, isBank: isBank)
@@ -104,13 +106,13 @@ struct AnalysisView: View {
                 // 全画面: グラフ（左）と数値の表（右）を 1 枚のカードにまとめ、同じ幅のカードを縦に並べる。
                 VStack(spacing: Theme.cardContentInset) {
                     b.mergedCard(
-                        PerformanceSection(years: performanceYears, currency: currency),
-                        rows: AnalysisTableRows(years: performanceYears, currency: currency).performance,
+                        PerformanceSection(years: performanceYears, currency: currency, salesName: salesName),
+                        rows: AnalysisTableRows(years: performanceYears, currency: currency).performance(salesName: salesName),
                         tableYears: performanceYears)
                     b.mergedCard(
                         BusinessProfitSection(years: years, currency: currency, isBank: isBank),
                         rows: rows.businessProfit(isBank: isBank))
-                    BreakdownSections(model: breakdown)
+                    BreakdownSections(model: breakdown, isBank: isBank)
                     b.mergedCard(
                         EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName),
                         rows: rows.efficiencyEps(ratioName: ratioName))
@@ -120,7 +122,7 @@ struct AnalysisView: View {
                     b.mergedCard(
                         FinancialHealthSection(years: years, kind: healthKind),
                         rows: rows.financialHealth(kind: healthKind))
-                    b.mergedCard(ProductivitySection(years: years, currency: currency), rows: rows.productivity)
+                    b.mergedCard(ProductivitySection(years: years, currency: currency, salesName: salesName), rows: rows.productivity(salesName: salesName))
                 }
                 .padding(Theme.cardContentInset)
             }
@@ -266,10 +268,10 @@ struct AnalysisTableRows {
     var currency: String?
 
     /// 売上高・純利益。
-    var performance: [AnalysisTableRow] {
+    func performance(salesName: String) -> [AnalysisTableRow] {
         let scale = commonScale(\.sales, \.netProfit)
         return [
-            amount("売上高", scale: scale) { $0.sales },
+            amount(salesName, scale: scale) { $0.sales },
             amount("純利益", scale: scale) { $0.netProfit },
             percent("純利益率") { Format.netProfitMargin($0) },
         ]
@@ -335,12 +337,12 @@ struct AnalysisTableRows {
     }
 
     /// 従業員数。
-    var productivity: [AnalysisTableRow] {
-        [
+    func productivity(salesName: String) -> [AnalysisTableRow] {
+        return [
             .init("従業員数", unit: "人") { year in
                 year.employees.map { Format.groupedNumber(Double($0)) } ?? "—"
             },
-            amount("1人あたり売上高") { year in
+            amount("1人あたり\(salesName)") { year in
                 guard let sales = year.sales, let employees = year.employees, employees > 0 else { return nil }
                 return sales / Double(employees)
             },
@@ -863,6 +865,8 @@ struct PerformanceSection: View {
 
     /// グラフに並べる通期の年度数。
     static let fullYears = 5
+    /// 売上高の呼び名。銀行は「経常収益」。
+    var salesName = "売上高"
 
     /// グラフと表に出す年度。通期の新しい 5 年度と、その後の上期だけの年度（あれば）。古い順。
     static func shownYears(_ years: [FinancialsYear], latestH1: FirstHalfAmounts?, currency: String?) -> [FinancialsYear] {
@@ -875,10 +879,10 @@ struct PerformanceSection: View {
     }
 
     var body: some View {
-        AnalysisCard(title: "売上高・純利益") {
+        AnalysisCard(title: "\(salesName)・純利益") {
             if years.contains(where: { $0.sales != nil || $0.netProfit != nil }) {
                 VStack(alignment: .leading, spacing: 10) {
-                    HalfStackChart(name: "売上高", years: years, stacks: years.map(\.salesHalves), currency: currency)
+                    HalfStackChart(name: salesName, years: years, stacks: years.map(\.salesHalves), currency: currency)
                     VStack(alignment: .leading, spacing: 2) {
                         HalfStackChart(
                             name: "純利益", years: years, stacks: years.map(\.netProfitHalves), currency: currency)
@@ -896,7 +900,7 @@ struct PerformanceSection: View {
 
     private var valueLegend: [LegendItem] {
         [
-            legendItem("売上高", stacks: years.map(\.salesHalves)),
+            legendItem(salesName, stacks: years.map(\.salesHalves)),
             legendItem("純利益", stacks: years.map(\.netProfitHalves)),
         ]
     }
@@ -1709,6 +1713,8 @@ private struct EfficiencyEpsChart: View {
 struct ProductivitySection: View {
     var years: [FinancialsYear]
     var currency: String?
+    /// 売上高の呼び名。銀行は「経常収益」。
+    var salesName = "売上高"
 
     private var hasEmployees: Bool { years.contains { $0.employees != nil } }
     private var hasSalesPerEmployee: Bool { years.contains { Self.salesPerEmployee($0) != nil } }
@@ -1732,7 +1738,7 @@ struct ProductivitySection: View {
         return [
             LegendItem(title: "従業員数（左軸）", color: ChartStyle.primaryBar, shape: .bar, detail: employees),
             LegendItem(
-                title: PerformanceSection.axisTitle("1人あたり売上高", side: "右軸", unit: scale?.unit),
+                title: PerformanceSection.axisTitle("1人あたり\(salesName)", side: "右軸", unit: scale?.unit),
                 color: ChartStyle.line, shape: .line, detail: sales),
         ]
     }
@@ -1791,15 +1797,15 @@ struct ProductivitySection: View {
             ForEach(points) { point in
                 LineMark(
                     x: .value("年度", point.label),
-                    y: .value("1人あたり売上高", point.value * factor),
+                    y: .value("1人あたり\(salesName)", point.value * factor),
                     series: .value("線", "sales-\(point.run)")
                 )
                 .foregroundStyle(ChartStyle.line)
                 .lineStyle(StrokeStyle(lineWidth: 2.5))
-                PointMark(x: .value("年度", point.label), y: .value("1人あたり売上高", point.value * factor))
+                PointMark(x: .value("年度", point.label), y: .value("1人あたり\(salesName)", point.value * factor))
                     .foregroundStyle(ChartStyle.line)
                     .symbolSize(40)
-                    .accessibilityLabel("\(point.label) 従業員あたりの売上高")
+                    .accessibilityLabel("\(point.label) 従業員あたりの\(salesName)")
                     .accessibilityValue(Format.autoYen(point.value, currency: currency))
             }
             RuleMark(y: .value("zero", 0))
