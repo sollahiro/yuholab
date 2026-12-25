@@ -49,7 +49,8 @@ public func runFactsIngestCommand(
     docIDs: Set<String>? = nil,
     noteTypes: Set<String>? = nil,
     axes: Set<String>? = nil,
-    fields: Set<String>? = nil
+    fields: Set<String>? = nil,
+    blankGuard: BlankGuardPolicy = .strict
 ) async throws {
     // `--fields`（`parseIngestFields` で検証済み）。知らない名前は落とさず止める。
     let patchFieldSet: Set<FinancialsPatchField>?
@@ -221,7 +222,8 @@ public func runFactsIngestCommand(
                     await context.patchFinancialsFields(
                         code: code, years: financialsIngestYears, stored: stored, fields: patchFields)
                 },
-                onlyFields: patchFieldSet
+                onlyFields: patchFieldSet,
+                blankGuard: blankGuard
             ) { code in
                 // capex は CF 本表の取得支出（`CapexDepreciationResolver`）。設備投資等の概要の総額
                 // （本文由来の格納値・手動 capex 上書き）は基準が違うので載せない。

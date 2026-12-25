@@ -113,6 +113,7 @@ func financialsFieldPatchFields(
 /// 組み直せなければ `compute` で全組立する。`nil` は従来どおり全組立。
 /// `onlyFields`（`--fields`）を渡すと、項目だけを組み直せる企業だけを処理し、全組立も新年度の追加もしない
 /// （現行版の行もその項目を組み直す。組み直せない企業は skip）。`patchFields` が要る。
+/// `blankGuard`（`--allow-blank`）は、格納済みの数字を空白にしてよい項目。既定は何も許さず、空白になる項目は格納値を残す。
 func runFinancialsIngest(
     db: Database, years: Int, limit: Int?, listedCodes: Set<String>? = nil,
     explicitCodes: Set<String>? = nil, priorityCodes: Set<String> = [],
@@ -120,6 +121,7 @@ func runFinancialsIngest(
     appendNewYears: FinancialsNewYearsComputer? = nil,
     patchFields: FinancialsFieldPatchComputer? = nil,
     onlyFields: Set<FinancialsPatchField>? = nil,
+    blankGuard: BlankGuardPolicy = .strict,
     compute: FinancialsComputer
 ) async throws -> FinancialsIngestSummary {
     // `--fields` は項目だけの組み直し専用（全組立・新年度の追加はしない）。
@@ -280,7 +282,11 @@ func runFinancialsIngest(
                         let fieldNames = fields.sorted().map(\.rawValue).joined(separator: ",")
                         try await buffer.add(context: "code=\(code)") { db in
                             guard let existing = try await CompanyFinancials.find(code, on: db) else { return }
-                            try await storePatchedCompanyFinancials(existing: existing, response: response, db: db)
+                            let guarded = guardAgainstBlanking(
+                                stored: existing.response, computed: response, policy: blankGuard)
+                            recordBlankGuard(code: code, result: guarded, logger: logger)
+                            try await storePatchedCompanyFinancials(
+                                existing: existing, response: guarded.response, db: db)
                             tally.addStored()
                         }
                         logger?.debug(
@@ -349,8 +355,11 @@ func runFinancialsIngest(
                         tally.refused(code: code, refusal: refusal, logger: logger)
                         return
                     }
+                    let guarded = guardAgainstBlanking(
+                        stored: existing?.response, computed: response, policy: blankGuard)
+                    recordBlankGuard(code: code, result: guarded, logger: logger)
                     try await storeCompanyFinancials(
-                        existing: existing, code: code, years: years, response: response,
+                        existing: existing, code: code, years: years, response: guarded.response,
                         highWater: highWater, db: db)
                     tally.addStored()
                 }
@@ -364,6 +373,15 @@ func runFinancialsIngest(
                         computedYears: nil, stored: existing?.response, newestAnnual: newestAnnual)
                     {
                         tally.refused(code: code, refusal: refusal, logger: logger)
+                        return
+                    }
+                    // 格納行に years があるのに対象外へ変わるときは、全年度が空白になる。`--allow-blank all` が
+                    // 無ければ書かずに記録する（行と high_water は据え置くので次回も再試行される）。
+                    if !blankGuard.allowAll, existing?.response.newestFiscalYearEnd != nil {
+                        tally.heldPlaceholder(code: code, logger: logger)
+                        recordBlankGuard(
+                            code: code, result: BlankGuardResult(response: .notApplicablePlaceholder(code: code)),
+                            note: "not_applicable_placeholder_over_stored_years", logger: logger)
                         return
                     }
                     // 有価証券報告書未提出等、設計通りの対象外。プレースホルダ行（years 空）を保存し、
@@ -419,6 +437,12 @@ final class FinancialsIngestTally: @unchecked Sendable {
     var notApplicable: Int { lock.withLock { _notApplicable } }
     func addStored() { lock.withLock { _stored += 1 } }
     func addNotApplicable() { lock.withLock { _notApplicable += 1 } }
+    func heldPlaceholder(code: String, logger: Logger?) {
+        lock.withLock { _refused += 1 }
+        logger?.warning(
+            "財務取り込み 対象外への変更が格納済みの全年度を空白にするため保留: code=\(code)",
+            metadata: ["event": "financials_blank_held_placeholder", "code": .string(code)])
+    }
     func refused(code: String, refusal: FinancialsStoreRefusal, logger: Logger?) {
         lock.withLock { _refused += 1 }
         logger?.warning(
