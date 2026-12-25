@@ -342,8 +342,16 @@ extension FinancialsResponse {
     /// EPS を `/shares` の history の値だけにした応答。`/shares` が取れなければ（404・未取り込み・通信失敗）EPS は全年度 nil。
     func withHistoryEps() async -> FinancialsResponse {
         var copy = self
-        if let shares = try? await APIClient.shared.shares(code: code) {
-            copy.years = shares.applyingEps(to: years)
+        if var shares = try? await APIClient.shared.shares(code: code) {
+            // 財務と shares の最新書類が食い違うときは、どちらかの端末キャッシュが古いことがある。
+            // 向きは問わず（shares が新しくても財務が新しくても）、30分に1回だけ取り直して確かめる。
+            if let latest = Format.latestYear(years), latest.docId != shares.docId,
+                let fresh = await APIClient.shared.reconcileFinancialsAndShares(code: code)
+            {
+                copy.years = fresh.financials.years
+                shares = fresh.shares
+            }
+            copy.years = shares.applyingEps(to: copy.years)
         } else {
             copy.years = years.map { year in
                 var blank = year

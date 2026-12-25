@@ -52,6 +52,26 @@ actor APIClient {
         await cache.markStale(containing: "_v1_companies_\(code)_")
     }
 
+    /// 会社ごとの、財務と shares の書類の食い違いを直そうとした時刻。取り込みの途中などサーバー側でも食い違っている間に、
+    /// 画面を開くたびに取り直さないための間隔制限に使う（メモリのみ。アプリを開き直すと1回は試す）。
+    private var lastReconcile: [String: Date] = [:]
+    static let reconcileInterval: TimeInterval = 30 * 60
+
+    /// 財務（waterfall）と shares の書類が食い違っているとき、片方の端末キャッシュが古いかもしれないので、
+    /// その会社のその2つだけ古い扱いにして取り直す。間隔内に試し済みなら nil（何もしない）。
+    /// 戻り値は取り直した組。取り直しに失敗したら nil（古い応答のまま表示を続ける）。
+    func reconcileFinancialsAndShares(code: String) async -> (financials: FinancialsResponse, shares: SharesResponse)? {
+        let now = Date()
+        if let last = lastReconcile[code], now.timeIntervalSince(last) < Self.reconcileInterval { return nil }
+        lastReconcile[code] = now
+        await cache.markStale(containing: "_v1_companies_\(code)_waterfall")
+        await cache.markStale(containing: "_v1_companies_\(code)_shares")
+        guard let freshFinancials = try? await waterfall(code: code), let freshShares = try? await shares(code: code) else {
+            return nil
+        }
+        return (freshFinancials, freshShares)
+    }
+
     func clearHAPISConsumerToken() async {
         await hapis.invalidate()
     }
