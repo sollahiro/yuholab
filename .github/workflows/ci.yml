@@ -28,6 +28,10 @@ on:
   pull_request:
     branches: [main]
 
+# 既定は読み取りのみ。必要なジョブだけが個別に権限を足す。
+permissions:
+  contents: read
+
 jobs:
   changes:
     # どのジョブが必要かを決める（ローカルでも scripts/ci/cichecks.py changes で同じ結果）。

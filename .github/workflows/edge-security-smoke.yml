@@ -11,6 +11,10 @@ on:
     - cron: '*/15 * * * *'
   workflow_dispatch:
 
+# 既定は読み取りのみ。必要なジョブだけが個別に権限を足す。
+permissions:
+  contents: read
+
 jobs:
   origin-unreachable:
     # blt-server.fly.dev への直アクセスは到達不能でなければならない（serviceless 構成）。
