@@ -62,6 +62,7 @@ struct AnalysisView: View {
         let years = Format.chronological(response.years)
         // 銀行は API の `roic` が RORA（当期純利益 ÷ 期末リスク・アセット）。キーは同じでラベルだけ変える。
         let ratioName = response.sector == "銀行業" ? "RORA" : "ROIC"
+        let isBank = response.sector == "銀行業"
         let healthKind = FinancialHealthKind(sector: response.sector)
         let showsCashPower = CashPowerSection.isShown(sector: response.sector)
         let currency = response.currency ?? Format.latestYear(response.years)?.currency
@@ -74,7 +75,7 @@ struct AnalysisView: View {
                 VStack(spacing: Theme.cardContentInset) {
                     if let header { header }
                     PerformanceSection(years: performanceYears, currency: currency)
-                    BusinessProfitSection(years: years, currency: currency)
+                    BusinessProfitSection(years: years, currency: currency, isBank: isBank)
                     BreakdownSections(model: breakdown)
                     EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName)
                     if showsCashPower { CashPowerSection(years: years, currency: currency) }
@@ -90,7 +91,7 @@ struct AnalysisView: View {
                         ProductivitySection(years: years, currency: currency)
                     }
                     VStack(spacing: Theme.cardContentInset) {
-                        BusinessProfitSection(years: years, currency: currency)
+                        BusinessProfitSection(years: years, currency: currency, isBank: isBank)
                         EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName)
                         if showsCashPower { CashPowerSection(years: years, currency: currency) }
                         FinancialHealthSection(years: years, kind: healthKind)
@@ -107,8 +108,8 @@ struct AnalysisView: View {
                         rows: AnalysisTableRows(years: performanceYears, currency: currency).performance,
                         tableYears: performanceYears)
                     b.mergedCard(
-                        BusinessProfitSection(years: years, currency: currency),
-                        rows: rows.businessProfit)
+                        BusinessProfitSection(years: years, currency: currency, isBank: isBank),
+                        rows: rows.businessProfit(isBank: isBank))
                     BreakdownSections(model: breakdown)
                     b.mergedCard(
                         EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName),
@@ -281,7 +282,8 @@ struct AnalysisTableRows {
 
     /// 利益率。粗利率・事業利益率・純利益率（売上高に対する割合）と事業利益の金額。
     /// 事業利益を作れない会社は営業利益・営業利益率・純利益率にする。
-    var businessProfit: [AnalysisTableRow] {
+    /// 銀行の事業利益は業務純益、粗利は業務粗利益、売上高は経常収益なので、その名前で出す。
+    func businessProfit(isBank: Bool) -> [AnalysisTableRow] {
         if showsOperatingProfitOnly {
             let scale = commonScale(\.operatingProfit)
             return [
@@ -290,11 +292,16 @@ struct AnalysisTableRows {
                 percent("純利益率") { Format.netProfitMargin($0) },
             ]
         }
-        var rows = [amount("事業利益") { $0.businessProfit }]
-        if years.contains(where: { $0.grossProfitMargin != nil }) {
-            rows.append(percent("粗利率") { $0.grossProfitMargin })
+        var rows = [amount(isBank ? "業務純益" : "事業利益") { $0.businessProfit }]
+        // 銀行の率は名前が長いので、表では分母を単位の行に分ける。
+        func margin(_ label: String, _ bankLabel: String, _ value: @escaping (FinancialsYear) -> Double?) -> AnalysisTableRow {
+            guard isBank else { return percent(label, value) }
+            return .init(bankLabel, unit: "÷経常収益 %") { Format.percent(value($0), includeUnit: false) }
         }
-        rows.append(percent("事業利益率") { $0.businessProfitMargin })
+        if years.contains(where: { $0.grossProfitMargin != nil }) {
+            rows.append(margin("粗利率", "業務粗利益") { $0.grossProfitMargin })
+        }
+        rows.append(margin("事業利益率", "業務純益") { $0.businessProfitMargin })
         rows.append(percent("純利益率") { Format.netProfitMargin($0) })
         return rows
     }
@@ -1240,6 +1247,8 @@ private struct HalfStackLegend: View {
 struct BusinessProfitSection: View {
     var years: [FinancialsYear]
     var currency: String?
+    /// 銀行は凡例を業務粗利益・業務純益（÷経常収益）にする。
+    var isBank = false
     /// タップで選んだ年（`Format.fy` の表記）。無いときは最新の年。
     @State private var selectedLabel: String?
 
@@ -1257,11 +1266,11 @@ struct BusinessProfitSection: View {
         let hasBusinessProfit = years.contains { $0.businessProfit != nil }
         var result: [MarginSeries] = []
         if years.contains(where: { $0.grossProfitMargin != nil }) && hasBusinessProfit {
-            result.append(MarginSeries(id: "gross", title: "粗利率", color: ChartStyle.line) { $0.grossProfitMargin })
+            result.append(MarginSeries(id: "gross", title: isBank ? "業務粗利益÷経常収益" : "粗利率", color: ChartStyle.line) { $0.grossProfitMargin })
         }
         if hasBusinessProfit {
             result.append(
-                MarginSeries(id: "business", title: "事業利益率", color: Self.businessProfitColor) { $0.businessProfitMargin })
+                MarginSeries(id: "business", title: isBank ? "業務純益÷経常収益" : "事業利益率", color: Self.businessProfitColor) { $0.businessProfitMargin })
         } else if years.contains(where: { Format.operatingProfitMargin($0) != nil }) {
             result.append(
                 MarginSeries(id: "business", title: "営業利益率", color: Self.businessProfitColor) {
@@ -1292,7 +1301,7 @@ struct BusinessProfitSection: View {
         let current = selected(layers)
         AnalysisCard(title: "利益率") {
             if !layers.isEmpty {
-                Text("売上高に対する割合")
+                Text(isBank ? "経常収益に対する割合" : "売上高に対する割合")
                     .font(.footnote)
                     .foregroundStyle(Theme.textMuted)
                 marginChart(layers, selected: current)
