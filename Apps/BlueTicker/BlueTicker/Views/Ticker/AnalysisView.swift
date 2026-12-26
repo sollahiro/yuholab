@@ -79,7 +79,7 @@ struct AnalysisView: View {
                     if let header { header }
                     PerformanceSection(years: performanceYears, currency: currency, salesName: salesName)
                     BusinessProfitSection(years: years, currency: currency, isBank: isBank)
-                    BreakdownSections(model: breakdown, isBank: isBank)
+                    BreakdownSections(model: breakdown, isBank: isBank, onRetry: retryBreakdown)
                     EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName)
                     if showsCashPower { CashPowerSection(years: years, currency: currency) }
                     FinancialHealthSection(years: years, kind: healthKind)
@@ -90,7 +90,7 @@ struct AnalysisView: View {
                 HStack(alignment: .top, spacing: Theme.cardContentInset) {
                     VStack(spacing: Theme.cardContentInset) {
                         PerformanceSection(years: performanceYears, currency: currency, salesName: salesName)
-                        BreakdownSections(model: breakdown, isBank: isBank)
+                        BreakdownSections(model: breakdown, isBank: isBank, onRetry: retryBreakdown)
                         ProductivitySection(years: years, currency: currency, salesName: salesName)
                     }
                     VStack(spacing: Theme.cardContentInset) {
@@ -113,7 +113,7 @@ struct AnalysisView: View {
                     b.mergedCard(
                         BusinessProfitSection(years: years, currency: currency, isBank: isBank),
                         rows: rows.businessProfit(isBank: isBank))
-                    BreakdownSections(model: breakdown, isBank: isBank)
+                    BreakdownSections(model: breakdown, isBank: isBank, onRetry: retryBreakdown)
                     b.mergedCard(
                         EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName),
                         rows: rows.efficiencyEps(ratioName: ratioName))
@@ -131,6 +131,14 @@ struct AnalysisView: View {
         .scrollIndicators(.hidden)
         // 引っ張って、この会社の分析を端末のキャッシュ（最長 6 時間）に頼らず取り直す（失敗したら古い表示のまま）。
         .refreshable { await refresh() }
+    }
+
+    /// 地域別の取得に失敗したときの「再試行」。
+    private func retryBreakdown() {
+        Task {
+            await APIClient.shared.invalidateCompanyCache(code: code)
+            await BreakdownModel.load(code: code) { breakdown = $0 }
+        }
     }
 
     private func refresh() async {
