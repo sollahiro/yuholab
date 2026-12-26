@@ -142,21 +142,30 @@ actor APIClient {
     func geographyWaterfallResult(
         code: String, years: Int = APIClient.breakdownYears
     ) async -> (response: GeographyWaterfallResponse?, missingReason: String?) {
+        let outcome = await geographyWaterfallOutcome(code: code, years: years)
+        return (outcome.response, outcome.missingReason)
+    }
+
+    /// `geographyWaterfallResult` に、通信・読み取りの失敗（404 以外のエラー。タイムアウトを含む）だったかを足したもの。
+    /// 失敗は「開示がない」とは別で、画面に再試行を出すために区別する。
+    func geographyWaterfallOutcome(
+        code: String, years: Int = APIClient.breakdownYears
+    ) async -> (response: GeographyWaterfallResponse?, missingReason: String?, failed: Bool) {
         guard let url = try? geographyWaterfallURL(code: code, years: years)
-        else { return (nil, nil) }
+        else { return (nil, nil, false) }
         do {
             let response: GeographyWaterfallResponse = try await get(url, cacheTTL: ttl(for: code))
             guard let status = response.latestStatus else {
-                return (response, await geographyMissingReason(code: code))
+                return (response, await geographyMissingReason(code: code), false)
             }
-            return (response, Self.geographyMissingReason(forStatus: status))
+            return (response, Self.geographyMissingReason(forStatus: status), false)
         } catch APIClientError.http(let status, _) where status == 404 {
             if let reason = notFoundReasons[url.absoluteString] {
-                return (nil, Self.geographyMissingReason(forStatus: reason))
+                return (nil, Self.geographyMissingReason(forStatus: reason), false)
             }
-            return (nil, await geographyMissingReason(code: code))
+            return (nil, await geographyMissingReason(code: code), false)
         } catch {
-            return (nil, nil)
+            return (nil, nil, true)
         }
     }
 

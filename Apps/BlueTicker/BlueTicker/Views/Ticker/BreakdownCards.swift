@@ -8,10 +8,12 @@ struct BreakdownSections: View {
     /// 読み込み前・取得失敗は nil。読み込みは親が持つ（中身が空の View に付けた `.task` は動かないため）。
     var model: BreakdownModel?
     var isBank = false
+    /// 取得に失敗したときの「再試行」。
+    var onRetry: (() -> Void)?
 
     var body: some View {
         Group {
-            RegionSection(model: model, isBank: isBank)
+            RegionSection(model: model, isBank: isBank, onRetry: onRetry)
         }
     }
 }
@@ -20,12 +22,13 @@ struct BreakdownSections: View {
 struct RegionSection: View {
     var model: BreakdownModel?
     var isBank = false
+    var onRetry: (() -> Void)?
 
     /// 銀行の地域別は経常収益。報告セグメントが地域の会社はセグメントの値（銀行は業務粗利益）なので呼び替えない。
     private var salesName: String { isBank && model?.regionIsSegment != true ? "経常収益" : "売上高" }
 
     static func hasContent(_ model: BreakdownModel?) -> Bool {
-        model?.region != nil || model?.regionOmission != nil
+        model?.region != nil || model?.regionOmission != nil || model?.regionLoadFailed == true
     }
 
     var body: some View {
@@ -33,6 +36,8 @@ struct RegionSection: View {
             RegionCard(model: region, salesName: salesName)
         } else if let reason = model?.regionOmission {
             RegionOmittedCard(reason: reason, salesName: salesName)
+        } else if model?.regionLoadFailed == true {
+            RegionFailedCard(salesName: salesName, onRetry: onRetry)
         }
     }
 }
@@ -53,6 +58,8 @@ struct BreakdownModel {
     var regionOmission: String?
     /// 報告セグメントが地域そのもの。地域の省略カードは出さない。
     var regionIsSegment = false
+    /// 通信の失敗（タイムアウトを含む）で地域のカードが組めなかった。「開示がない」とは別に、再試行を出す。
+    var regionLoadFailed = false
 
     /// 直近 5 年（取れる分だけ）。
     static let years = APIClient.breakdownYears
@@ -61,9 +68,15 @@ struct BreakdownModel {
     /// 取れたところから `update` で順に渡す（地域）。全部そろうのを待たない。
     static func load(code: String, update: @MainActor (BreakdownModel) -> Void) async {
         var latest = BreakdownModel()
-        let missingReason = await loadCards(code: code) { model in
+        let outcome = await loadCards(code: code) { model in
             latest = model
             update(model)
+        }
+        let missingReason = outcome.missingReason
+        if latest.region == nil, !latest.regionIsSegment, missingReason == nil, outcome.failed {
+            latest.regionLoadFailed = true
+            await update(latest)
+            return
         }
         // 地域のカードが組めなかった会社は、省略の理由、または未取得の旨のカードを出す。
         guard latest.region == nil, !latest.regionIsSegment, let reason = missingReason
@@ -75,7 +88,7 @@ struct BreakdownModel {
     /// 戻り値は直近の有報の地域別の省略・未取得の理由（実データがあれば nil）。
     private static func loadCards(
         code: String, update: @MainActor (BreakdownModel) -> Void
-    ) async -> String? {
+    ) async -> (missingReason: String?, failed: Bool) {
         // 遅いときにどの通信で待ったかを後から見られるよう、段ごとの経過時間を残す（Console.app の subsystem で絞る）。
         let started = ContinuousClock.now
         func mark(_ step: String) {
@@ -90,7 +103,7 @@ struct BreakdownModel {
         // 地域の年次推移も同時に始める。年次推移の API は地域名を正規化済み。取れなければ、年ごとの内訳から組む。
         // 応答は直近の有報の地域別が省略・未取得かも伝える（その場合、古い年の地域カードは出さず、
         // `load` が理由のカードを出す）。
-        async let regionResult = APIClient.shared.geographyWaterfallResult(code: code, years: years)
+        async let regionResult = APIClient.shared.geographyWaterfallOutcome(code: code, years: years)
         let detailResponse = await detail
         mark("segment")
         let detailRows = detailResponse?.breakdown?.rows ?? []
@@ -162,7 +175,8 @@ struct BreakdownModel {
         var final = BreakdownModel(region: region)
         final.regionIsSegment = geographic
         await update(final)
-        return (await regionResult).missingReason
+        let outcome = await regionResult
+        return (outcome.missingReason, outcome.failed && region == nil)
     }
 
     /// 年ごとの地域別売上を並列に取る。取れなかった年は nil。結果は `years` と同じ並び（新しい年が先頭）。
@@ -205,6 +219,26 @@ struct BreakdownModel {
 }
 
 // MARK: - カード
+
+/// 通信に失敗して地域別が出せなかったとき。開示がないこととは別に、読み込めなかった旨と再試行を出す。
+private struct RegionFailedCard: View {
+    var salesName: String
+    var onRetry: (() -> Void)?
+
+    var body: some View {
+        AnalysisCard(title: "地域別\(salesName)") {
+            VStack(spacing: 12) {
+                AnalysisNote(text: "読み込めませんでした。")
+                if let onRetry {
+                    Button("再試行", action: onRetry)
+                        .buttonStyle(.bordered)
+                        .tint(Theme.accent)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 120, alignment: .center)
+        }
+    }
+}
 
 /// 地域ごとの情報を有報が省略している会社。理由は有報の記載（内訳 API の reason）に沿う。
 private struct RegionOmittedCard: View {

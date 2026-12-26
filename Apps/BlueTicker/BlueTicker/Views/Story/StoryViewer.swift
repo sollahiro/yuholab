@@ -735,7 +735,7 @@ private struct StoryCardContent: View {
             StoryPlaceholderCard(title: kind.title(salesName: salesName), message: nil)
         case .region:
             if RegionSection.hasContent(data.breakdown) {
-                RegionSection(model: data.breakdown, isBank: isBank)
+                RegionSection(model: data.breakdown, isBank: isBank, onRetry: { data.retryBreakdown() })
             } else {
                 StoryPlaceholderCard(title: kind.title(salesName: salesName), message: nil)
             }

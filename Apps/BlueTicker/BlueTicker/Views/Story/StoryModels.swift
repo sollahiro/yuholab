@@ -232,6 +232,16 @@ final class StoryCompanyData {
         }
     }
 
+    /// 内訳の取得に失敗したときの「再試行」。読み込み中のカードに戻して取り直す。
+    func retryBreakdown() {
+        breakdown = nil
+        breakdownFinished = false
+        Task {
+            await APIClient.shared.invalidateCompanyCache(code: code)
+            await loadBreakdown()
+        }
+    }
+
     private func loadBreakdown() async {
         await BreakdownModel.load(code: code) { [weak self] model in
             self?.breakdown = model
