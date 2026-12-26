@@ -338,6 +338,16 @@ jobs:
           GOLDEN_BULK_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'golden-bulk-approved') }}
         run: scripts/ci/golden-rules.sh
 
+      - name: HAPIS catalog（重複・visibility・description）
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci/catalog.py static
+
+      - name: HAPIS catalog の変更を表示（失敗にしない）
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/ci/catalog.py diff --base "$CI_BASE_SHA"
+
       # ---- リポジトリ不変条件
       # 方式A（Cloudflare Access・エッジ信頼）は「Tunnel 経由限定 + 公開ポート閉鎖 + Access ポリシー」の
       # 3点セットで初めて成立する（.agents/skills/deploy/SKILL.md「Cloudflare Access」）。fly.toml に

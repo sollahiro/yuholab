@@ -261,5 +261,22 @@ gate 1 "static-checks failing fails"      pull_request "$(needs ffff skipped ski
 gate 1 "missing plan output fails"        pull_request '{"changes":{"result":"success","outputs":{}},"static-checks":{"result":"success"},"unit-tests":{"result":"skipped"},"golden-suite":{"result":"skipped"},"build-macos":{"result":"skipped"},"ios":{"result":"skipped"},"ios-packages":{"result":"skipped"}}'
 gate 1 "missing job fails"                pull_request '{"changes":{"result":"success","outputs":{}}}'
 
+# ---- hapis catalog
+git checkout -q -B catalog "$BASE"; mkdir -p hapis
+catalog() { python3 -c 'import json,sys; json.dump({"endpoints": json.loads(sys.argv[1])}, open("hapis/catalog.json","w"))' "$1"; }
+EP='{"method":"GET","path":"/v1/a","operation_id":"a","description":"A"}'
+C="python3 scripts/ci/catalog.py"
+catalog "[$EP]"; expect 0 "catalog: clean passes" $C static
+catalog "[$EP,$EP]"; expect 1 "catalog: duplicate route fails" $C static
+catalog "[$EP,{\"method\":\"GET\",\"path\":\"/v1/b\",\"operation_id\":\"a\",\"description\":\"B\"}]"
+expect 1 "catalog: duplicate operation_id fails" $C static
+catalog "[{\"method\":\"GET\",\"path\":\"/v1/a\",\"visibility\":\"secret\",\"description\":\"A\"}]"
+expect 1 "catalog: unknown visibility fails" $C static
+catalog "[{\"method\":\"GET\",\"path\":\"/v1/a\"}]"; expect 1 "catalog: public without description fails" $C static
+catalog "[$EP]"; git add hapis && git commit -qm "catalog"; CB=$(git rev-parse HEAD)
+catalog "[{\"method\":\"GET\",\"path\":\"/v1/b\",\"operation_id\":\"b\",\"description\":\"B\"}]"
+expect 0 "catalog: breaking change does not fail" $C diff --base "$CB"
+expect_out "::warning.*/v1/a" "catalog: removed route is shown" $C diff --base "$CB"
+
 echo; echo "selftest: $pass passed, $fail failed"
 [[ $fail == 0 ]]
