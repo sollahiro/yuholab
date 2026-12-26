@@ -7,7 +7,9 @@
 - `rate_per_minute` / `rate_per_day`: そのルートだけの上限（共通の上限に上乗せ）
 - `description` は公開コネクタの利用者（Claude 等）に見える文。実装メモを書かない
 
-同期と反映:
+自動同期: main の Deploy ワークフローが成功すると、`.github/workflows/hapis-sync.yml` がカタログを `--apply --prune` で送り、差分があればゲートウェイも再デプロイする（差分なしなら再デプロイしない）。Actions のシークレット `HAPIS_BASE_URL` と `HAPIS_API_TOKEN` が要る。失敗すると run が failure になり GitHub の失敗通知が届く。再デプロイだけやり直すときは Actions から `HAPIS catalog sync` を `force_deploy` つきで実行する。
+
+手動の同期と反映（自動が使えないとき）:
 
 ```bash
 export HAPIS_BASE_URL=https://hapis.sollahiro.workers.dev HAPIS_API_TOKEN=...

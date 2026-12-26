@@ -1,0 +1,77 @@
+name: HAPIS catalog sync
+
+# 有報LAB のデプロイ（Deploy ワークフロー）が成功したあと、hapis/catalog.json を HAPIS へ自動で送る。
+# 手動送信の反映漏れ（廃止したルートが公開コネクタのツール一覧に残る等）を防ぐ。
+# 順序: サーバーを先に出し、そのあとカタログを送る（新ルートが先に公開されて 404 になるのを避ける）。
+# 送信は PUT /v1/apis/yuholab/catalog（冪等）。カタログから消したルートも消す（--prune）。
+# 変更があったときだけ、ゲートウェイを再デプロイして公開する（POST .../environments/production/deploy）。
+# 失敗したら run が failure になり、GitHub の通知（Actions の失敗メール）で気づける。
+# 再デプロイだけやり直したいときは workflow_dispatch の force_deploy を使う。
+#
+# 必要な Actions シークレット: HAPIS_BASE_URL, HAPIS_API_TOKEN（HAPIS の管理 Bearer）。
+
+run-name: HAPIS catalog sync ${{ github.event.workflow_run.head_sha || github.sha }}
+
+on:
+  workflow_run:
+    workflows: [Deploy]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force_deploy:
+        description: カタログに差分がなくてもゲートウェイを再デプロイする
+        type: boolean
+        default: false
+
+concurrency:
+  group: hapis-catalog-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event != 'pull_request')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Deploy が対象にした commit のカタログを送る（workflow_dispatch では選んだ ref）
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: カタログを HAPIS へ送り、変更があればゲートウェイを再デプロイ
+        env:
+          HAPIS_BASE_URL: ${{ secrets.HAPIS_BASE_URL }}
+          HAPIS_API_TOKEN: ${{ secrets.HAPIS_API_TOKEN }}
+          FORCE_DEPLOY: ${{ inputs.force_deploy }}
+        run: |
+          set -euo pipefail
+          if [ -z "${HAPIS_BASE_URL:-}" ] || [ -z "${HAPIS_API_TOKEN:-}" ]; then
+            echo "::error::Actions シークレット HAPIS_BASE_URL / HAPIS_API_TOKEN が未登録です。"
+            exit 1
+          fi
+          result=$(scripts/hapis-sync-catalog.sh --apply --prune)
+          echo "$result"
+          changes=$(printf '%s' "$result" | jq '(.created | length) + (.updated | length) + (.deleted | length) + (if .api_updated then 1 else 0 end)')
+          {
+            echo "### HAPIS カタログ同期"
+            echo
+            printf '%s' "$result" | jq -r '"- 追加: \(.created | length) / 更新: \(.updated | length) / 削除: \(.deleted | length) / 変更なし: \(.unchanged)"'
+            printf '%s' "$result" | jq -r '.created[], .updated[], .deleted[] | "  - \(.method) \(.path)"'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$changes" -eq 0 ] && [ "$FORCE_DEPLOY" != "true" ]; then
+            echo "カタログに差分なし。ゲートウェイの再デプロイは不要です。"
+            exit 0
+          fi
+          slug=$(jq -r '.api.slug' hapis/catalog.json)
+          curl -sS --fail-with-body -X POST \
+            "${HAPIS_BASE_URL%/}/v1/apis/${slug}/environments/production/deploy" \
+            -H "Authorization: Bearer ${HAPIS_API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            --data '{"force": true}'
+          echo
+          echo "ゲートウェイを再デプロイしました（MCP ツール一覧は最大 5 分で追従します）。" | tee -a "$GITHUB_STEP_SUMMARY"
