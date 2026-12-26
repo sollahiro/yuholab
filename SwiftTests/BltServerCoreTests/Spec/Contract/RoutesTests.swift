@@ -380,7 +380,7 @@ private func send(
         }
     }
 
-    @Test func segmentWaterfallRouteIsRemoved() async throws {
+    @Test func segmentWaterfallReturns404WhenNotStored() async throws {
         try await withApp(databases: true) { app in
             let (status, _) = try await send(app, "/v1/companies/7203/waterfall/segment")
             #expect(status == .notFound)
