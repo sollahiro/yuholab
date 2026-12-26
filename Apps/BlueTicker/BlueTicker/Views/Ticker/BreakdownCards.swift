@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 
 /// 銘柄ページの「地域」カード。利益率の次に並べる。事業別カードは出さない（最新年度だけで一貫性に欠けるため、12/25 そらひろ決定）。
@@ -75,6 +76,13 @@ struct BreakdownModel {
     private static func loadCards(
         code: String, update: @MainActor (BreakdownModel) -> Void
     ) async -> String? {
+        // 遅いときにどの通信で待ったかを後から見られるよう、段ごとの経過時間を残す（Console.app の subsystem で絞る）。
+        let started = ContinuousClock.now
+        func mark(_ step: String) {
+            Logger(subsystem: "BlueTicker", category: "region-card")
+                .info("\(code, privacy: .public) \(step, privacy: .public) \(String(describing: started.duration(to: .now)), privacy: .public)")
+        }
+        defer { mark("done") }
         // 事業別カードは出さない。報告セグメントが地域の会社かの判定にだけ、最新年度のセグメント内訳（`breakdown?axis=segment`）を使う。
         async let detail = try? APIClient.shared.breakdown(code: code, axis: "segment")
         // 年度の見出しと、地域の年ごとの取得に使う決算期（最新が先頭）。
@@ -84,6 +92,7 @@ struct BreakdownModel {
         // `load` が理由のカードを出す）。
         async let regionResult = APIClient.shared.geographyWaterfallResult(code: code, years: years)
         let detailResponse = await detail
+        mark("segment")
         let detailRows = detailResponse?.breakdown?.rows ?? []
         let segmentRows = detailRows.filter { $0.rowKind == "segment" }
         // 決算期の新しい順（直近 `years` 年）。
@@ -125,6 +134,13 @@ struct BreakdownModel {
                 let responses = await loadRegionResponses(code: code, years: fyYears)
                 region = regionModel(years: fyYears, responses: responses)
             }
+        }
+        // 地図の材料（展開表・最新年度の地域別）は後から取る。先にグラフだけで表示を更新し、地図の通信が遅くても止まらないようにする。
+        if region != nil {
+            var early = BreakdownModel(region: region)
+            early.regionIsSegment = geographic
+            await update(early)
+            mark("chart-shown")
         }
         // 最新年度の世界地図（地理タグ込み）。取れない・塗れないときは地図なし（グラフだけ）。
         if region != nil {

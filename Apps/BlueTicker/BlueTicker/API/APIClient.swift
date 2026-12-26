@@ -31,6 +31,8 @@ actor APIClient {
             let config = URLSessionConfiguration.ephemeral
             config.httpShouldSetCookies = false
             config.httpCookieAcceptPolicy = .never
+            // 止まった通信を 60 秒（既定）待たない。直列に何本も取るカードが、1 本の停止で 1 分以上ぐるぐるになるのを防ぐ。
+            config.timeoutIntervalForRequest = 20
             self.session = URLSession(configuration: config)
         }
         decoder = JSONDecoder()
