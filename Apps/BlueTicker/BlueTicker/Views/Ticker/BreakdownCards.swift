@@ -96,6 +96,12 @@ struct BreakdownModel {
                 .info("\(code, privacy: .public) \(step, privacy: .public) \(String(describing: started.duration(to: .now)), privacy: .public)")
         }
         defer { mark("done") }
+        // 地図の材料は、グラフの通信を待たずに先頭から並行で取る（取れなければ nil）。
+        let mapInputs = Task { () -> (regions: GeoRegionsResponse?, latest: BreakdownResponse?) in
+            async let regions = try? APIClient.shared.geoRegions()
+            async let latest = try? APIClient.shared.breakdown(code: code, axis: "geography")
+            return (await regions, await latest)
+        }
         // 事業別カードは出さない。報告セグメントが地域の会社かの判定にだけ、最新年度のセグメント内訳（`breakdown?axis=segment`）を使う。
         async let detail = try? APIClient.shared.breakdown(code: code, axis: "segment")
         // 年度の見出しと、地域の年ごとの取得に使う決算期（最新が先頭）。
@@ -148,28 +154,29 @@ struct BreakdownModel {
                 region = regionModel(years: fyYears, responses: responses)
             }
         }
-        // 地図の材料（展開表・最新年度の地域別）は後から取る。先にグラフだけで表示を更新し、地図の通信が遅くても止まらないようにする。
+        // 地図の材料（展開表・最新年度の地域別）は先頭から並行で取っている。グラフが組めたら、地図の材料を少しだけ待つ。
+        // 間に合えば地図つきで、間に合わなければグラフだけで先に表示し、材料が届いたら地図を足す（通信が止まっても出ない状態にしない）。
+        func makeMap(_ inputs: (regions: GeoRegionsResponse?, latest: BreakdownResponse?)) -> RegionMapModel? {
+            guard let regions = inputs.regions else { return nil }
+            // 地域別の開示（geography 軸）があれば、グラフ・表と同じ項目の行で地図を作る。
+            // 報告セグメントが地域の会社でも、地域別の方が細かいことが多い（オークマ: 4 → 6）。
+            // 地域別が無い・塗れないときだけ、最新の報告セグメントの行（segment 軸）を地図の行にする。
+            var map = inputs.latest.flatMap { RegionMapModel.make(response: $0, regions: regions) }
+            if map == nil, geographic, let detailResponse {
+                map = RegionMapModel.make(response: detailResponse, regions: regions)
+            }
+            return map
+        }
         if region != nil {
+            let inputsReady = await Self.waitOrTimeout(seconds: Self.mapGraceSeconds) { _ = await mapInputs.value }
+            if inputsReady { region?.map = makeMap(await mapInputs.value) }
             var early = BreakdownModel(region: region)
             early.regionIsSegment = geographic
             await update(early)
-            mark("chart-shown")
-        }
-        // 最新年度の世界地図（地理タグ込み）。取れない・塗れないときは地図なし（グラフだけ）。
-        if region != nil {
-            async let geoRegions = try? APIClient.shared.geoRegions()
-            if let regions = await geoRegions {
-                // 地域別の開示（geography 軸）があれば、グラフ・表と同じ項目の行で地図を作る。
-                // 報告セグメントが地域の会社でも、地域別の方が細かいことが多い（オークマ: 4 → 6）。
-                // 地域別が無い・塗れないときだけ、最新の報告セグメントの行（segment 軸）を地図の行にする。
-                var map: RegionMapModel?
-                if let latest = try? await APIClient.shared.breakdown(code: code, axis: "geography") {
-                    map = RegionMapModel.make(response: latest, regions: regions)
-                }
-                if map == nil, geographic, let detailResponse {
-                    map = RegionMapModel.make(response: detailResponse, regions: regions)
-                }
-                region?.map = map
+            mark(inputsReady ? "map-and-chart-shown" : "chart-shown")
+            if !inputsReady {
+                region?.map = makeMap(await mapInputs.value)
+                mark("map-added")
             }
         }
         var final = BreakdownModel(region: region)
@@ -177,6 +184,18 @@ struct BreakdownModel {
         await update(final)
         let outcome = await regionResult
         return (outcome.missingReason, outcome.failed && region == nil)
+    }
+
+    /// グラフが組めてから地図の材料を待つ長さ。これを過ぎたらグラフだけで先に出す。
+    private static let mapGraceSeconds = 2.5
+
+    /// `operation` が終わるのを `seconds` 秒まで待つ。終わったら true、時間切れなら false（`operation` は止めない）。
+    private static func waitOrTimeout(seconds: Double, _ operation: @escaping @Sendable () async -> Void) async -> Bool {
+        await withCheckedContinuation { continuation in
+            let once = OneShot(continuation)
+            Task { await operation(); once.resume(true) }
+            Task { try? await Task.sleep(for: .seconds(seconds)); once.resume(false) }
+        }
     }
 
     /// 年ごとの地域別売上を並列に取る。取れなかった年は nil。結果は `years` と同じ並び（新しい年が先頭）。
@@ -219,6 +238,22 @@ struct BreakdownModel {
 }
 
 // MARK: - カード
+
+/// 継続を 1 回だけ再開する（時間切れと完了の早いほう）。
+private final class OneShot: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Bool, Never>?
+
+    init(_ continuation: CheckedContinuation<Bool, Never>) { self.continuation = continuation }
+
+    func resume(_ value: Bool) {
+        lock.lock()
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        pending?.resume(returning: value)
+    }
+}
 
 /// 通信に失敗して地域別が出せなかったとき。開示がないこととは別に、読み込めなかった旨と再試行を出す。
 private struct RegionFailedCard: View {
@@ -381,7 +416,14 @@ private struct RegionCard: View {
     /// 棒をタップして選んだ年（列の番号）。nil は最新期。
     @State private var selected: Int?
     /// 地図があるときは地図から始める（切り替えでグラフ＝年次推移）。
-    @State private var showMap = true
+    @State private var showMap: Bool
+
+    init(model: RegionCardModel, salesName: String) {
+        self.model = model
+        self.salesName = salesName
+        // 最初から地図があるときだけ地図で始める。あとから地図が届いても、見ているグラフを勝手に切り替えない（切り替えボタンは出る）。
+        _showMap = State(initialValue: model.map != nil)
+    }
 
     private var canNormalize: Bool { !model.layout.hasNegative }
     private var layout: BreakdownLayout {
