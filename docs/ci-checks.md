@@ -13,7 +13,7 @@ plan from `changes` (see "Change-based job plan" below).
 | `ci-ok` | `scripts/ci/cichecks.py ci-gate` | a planned job not `success`; a job planned as skip that ended anything but `skipped`/`success`; `changes` or `static-checks` not `success`; any `cancelled` |
 | `changes` | `scripts/ci/cichecks.py changes` | never on its own (an error plans every job) |
 | `golden-suite` | `scripts/ci/golden-suite.sh` | checksum mismatch or any failing golden test |
-| `static-checks` | `scripts/ci/tests/selftest.sh`, then on PRs `scripts/ci/flags.sh`, `scripts/ci/golden-suite.sh --checksums-only` + `scripts/ci/golden-rules.sh`, then the repo invariants (Package products, serviceless `fly.toml`, Worker unit tests) | any check misbehaving on crafted bad/clean diffs; new flagged occurrence or baseline growth; golden change rules below; a broken invariant |
+| `static-checks` | `scripts/ci/tests/selftest.sh`, then on PRs `scripts/ci/flags.sh`, `scripts/ci/golden-suite.sh --checksums-only` + `scripts/ci/golden-rules.sh`, `scripts/ci/catalog.py static` (and on PRs `catalog.py diff`, display only), then the repo invariants (Package products, serviceless `fly.toml`, Worker unit tests) | any check misbehaving on crafted bad/clean diffs; new flagged occurrence or baseline growth; golden change rules below; a broken invariant |
 | `unit-tests` | `swift build --build-tests` (Build step), then `swift test` (golden filter skipped) with a Postgres 16 service | the package or its tests do not compile on Linux; any non-golden test, including `PostgresIntegrationTests` and `ReadOnlyRolePostgresTests` |
 | `build-macos` | `swift build --product blt-ingest` | `blt-ingest` does not compile on macOS, or its build contains Vapor modules |
 
@@ -82,6 +82,15 @@ fixtures, package files, unknown paths) and every `ci-gate` outcome.
 `/v1` routes with a role that only has `SELECT` and `default_transaction_read_only = on`
 (the same grants as production `blt_reader`). A route that writes, runs DDL, or reads a table
 the role cannot see fails it.
+
+## HAPIS catalog (`catalog.py`)
+
+`static` fails on a duplicate `method` + `path`, a duplicate `operation_id`, a `visibility`
+other than `public` / `private` (omitted means public), and a public route without a
+`description`. `diff --base <ref>` never fails: it lists removed routes, removed or renamed
+`operation_id`, removed parameters, parameter type changes or narrowed `enum`, new required
+parameters, public → private, and description changes, as warnings and in the run summary.
+It compares the catalog definition only, not response shapes.
 
 ## Golden set
 
