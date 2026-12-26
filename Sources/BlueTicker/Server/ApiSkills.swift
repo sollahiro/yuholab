@@ -44,6 +44,8 @@ import Foundation
 /// `cf_other_financing` を廃止し、`buyback` を `buyback_ss`（株主資本等変動計算書だけ）、`cf_treasury_stock` を `buyback_cf`（CF 本表）に改名した（breaking）。
 /// 2026-12-26: 報告セグメントの年次推移 `GET /waterfall/segment`（`get-segment-waterfall`）を、年のつなぎ表なしで復活した（追加のみ。
 /// `apiSkillsSchemaVersion` は据え置き）。同じ `segment_key` を年をまたいで `series[]` にまとめる。
+/// v40（2026-12-27）: `GET /waterfall/segment` の形を変えた（breaking）。`series[].points[]` のセルを円の数値（開示なしは null）にし、
+/// points の `doc_id` を外し、`years[].rows` は `detail=full` のときだけ返す。
 /// v39（2026-12-21）: breakdown の axis `employees`（従業員数のセグメント別内訳）を廃止した（breaking。常に 404）。segment 行の `employees_join` は新規には付かない。従業員数の合計は financials の `employees`。
 /// v36（2026-12-20）: 報告セグメント年次 `GET /waterfall/segment`（`get-segment-waterfall`）を廃止した（breaking。404）。
 /// 最新年度の内訳は `get-breakdown?axis=segment`、過去年度は `doc_id` で引く。
@@ -53,7 +55,7 @@ import Foundation
 /// v31（2026-12-15）: financials / waterfall の `years[]` から `eps` / `bps` を廃止した（breaking）。
 /// v33（2026-12-15）: financials の `years[]` に `esr`（保険会社の連結規制ESR、％。手入力。追加のみ）を足した。
 /// v32（2026-12-15）: financials の `years[]` に `equity_ratio` / `cet1_ratio` / `domestic_capital_ratio` を足した（追加のみ）。
-public let apiSkillsSchemaVersion = 39
+public let apiSkillsSchemaVersion = 40
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -446,12 +448,13 @@ public func apiSkillsCatalog() -> [ApiSkill] {
             name: "報告セグメントの年次推移",
             description: """
                 報告セグメント（segment 軸）の複数年を新しい順に返します（既定 5 年）。
-                years[] は各年の書類の segment 行（get-breakdown?axis=segment と同じ形）。
-                series[] は同じ segment_key の行を年をまたいでまとめたもので、points[] に年ごとの
-                external_sales / profit のセル（value は円そのまま）が入ります。
-                年のつなぎ表は持ちません。再編・改名で segment_key が変わった区分は別の系列になり、系列は途切れます
-                （名前や金額が近い区分を結ぶことはしません）。年によって区分の切り方が違う会社は、
-                系列の points の年が揃わないことがあります。
+                series[] が事業ごとの並びで、points[] は年ごとの external_sales（外部売上）・
+                prior_year_external_sales（その年の書類の前期列の値）・profit（利益）を円の数値で持ちます。
+                開示がない値は 0 ではなく null です。年ごとの書類番号（doc_id）は years[] に 1 回だけ載せます。
+                prior_year_external_sales はその書類の区分で読み直した値なので、前年の書類が出した値と違うこと
+                （組み替え）があります。年のつなぎはしないので、再編・改名で segment_key が変わると別の系列になり、
+                null は事業の終了や急成長を意味するとは限りません。
+                detail=full を付けると、years[] に各年の行（get-breakdown?axis=segment と同じ形。出所のタグなどを含む）も返します。
                 """,
             method: "GET",
             path: "/v1/companies/{code}/waterfall/segment",
@@ -477,6 +480,13 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                     location: .query,
                     type: .string,
                     description: "単年（YYYY または fy_end。付けると years より優先。未取り込みなら 404）",
+                    required: false
+                ),
+                ApiSkillParameter(
+                    name: "detail",
+                    location: .query,
+                    type: .string,
+                    description: "full を指定すると各年の行と出所も返す（省略時は返さない）",
                     required: false
                 ),
             ],

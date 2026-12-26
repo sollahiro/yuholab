@@ -175,7 +175,7 @@
       "path": "/v1/companies/{code}/waterfall/segment",
       "operation_id": "get-segment-waterfall",
       "summary": "Segment yearly series",
-      "description": "Multi-year reportable segments, newest first, default 5 years. years[] holds each year's segment rows (same shape as get_breakdown axis=segment); series[] groups rows with the same segment_key across years (external_sales and profit cells in JPY). No year-to-year mapping: a segment whose key changes after a reorganization starts a new series.",
+      "description": "Multi-year reportable segments, newest first, default 5 years. series[] is one entry per segment with points per year: external_sales, prior_year_external_sales and profit in JPY; null means not disclosed, not zero. doc_id is listed once per year in years[]. prior_year_external_sales is the prior-year column of that year's filing, so it may be restated and differ from the previous filing. No year-to-year mapping: a segment whose key changes after a reorganization starts a new series, so nulls do not necessarily mean a business ended or grew. detail=full adds each year's rows with source tags.",
       "parameters": [
         {
           "name": "code",
@@ -197,6 +197,13 @@
           "required": false,
           "description": "Single year (YYYY or fy_end). Overrides years.",
           "schema": { "type": "string" }
+        },
+        {
+          "name": "detail",
+          "in": "query",
+          "required": false,
+          "description": "Set to full to include each year's rows with source tags.",
+          "schema": { "type": "string", "enum": ["full"] }
         }
       ]
     },
