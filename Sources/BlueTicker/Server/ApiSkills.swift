@@ -42,6 +42,8 @@ import Foundation
 /// 有報だけが要るときは `doc_type=120` を付ける。応答の形と `feed` の `schema_version` は変えない）。
 /// v38（2026-12-21）: financials / waterfall の `years[]` から `cfc` / `cf_debt_change` / `cf_dividends_parent` / `cf_buyback` /
 /// `cf_other_financing` を廃止し、`buyback` を `buyback_ss`（株主資本等変動計算書だけ）、`cf_treasury_stock` を `buyback_cf`（CF 本表）に改名した（breaking）。
+/// 2026-12-26: 報告セグメントの年次推移 `GET /waterfall/segment`（`get-segment-waterfall`）を、年のつなぎ表なしで復活した（追加のみ。
+/// `apiSkillsSchemaVersion` は据え置き）。同じ `segment_key` を年をまたいで `series[]` にまとめる。
 /// v39（2026-12-21）: breakdown の axis `employees`（従業員数のセグメント別内訳）を廃止した（breaking。常に 404）。segment 行の `employees_join` は新規には付かない。従業員数の合計は financials の `employees`。
 /// v36（2026-12-20）: 報告セグメント年次 `GET /waterfall/segment`（`get-segment-waterfall`）を廃止した（breaking。404）。
 /// 最新年度の内訳は `get-breakdown?axis=segment`、過去年度は `doc_id` で引く。
@@ -437,6 +439,52 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 格納済みデータのみ。未算出は 404、DB 非接続は 503。
                 例: GET /v1/companies/6758/breakdown?axis=segment
                 例: GET /v1/companies/6758/breakdown?axis=geography
+                """
+        ),
+        ApiSkill(
+            id: "get-segment-waterfall",
+            name: "報告セグメントの年次推移",
+            description: """
+                報告セグメント（segment 軸）の複数年を新しい順に返します（既定 5 年）。
+                years[] は各年の書類の segment 行（get-breakdown?axis=segment と同じ形）。
+                series[] は同じ segment_key の行を年をまたいでまとめたもので、points[] に年ごとの
+                external_sales / profit のセル（value は円そのまま）が入ります。
+                年のつなぎ表は持ちません。再編・改名で segment_key が変わった区分は別の系列になり、系列は途切れます
+                （名前や金額が近い区分を結ぶことはしません）。年によって区分の切り方が違う会社は、
+                系列の points の年が揃わないことがあります。
+                """,
+            method: "GET",
+            path: "/v1/companies/{code}/waterfall/segment",
+            feature: "breakdown",
+            parameters: [
+                ApiSkillParameter(
+                    name: "code",
+                    location: .path,
+                    type: .string,
+                    description: "銘柄コード（例: 6758）",
+                    required: true
+                ),
+                ApiSkillParameter(
+                    name: "years",
+                    location: .query,
+                    type: .integer,
+                    description: "取得年数",
+                    required: false,
+                    defaultValue: .int(Api.financialsYearsDefault)
+                ),
+                ApiSkillParameter(
+                    name: "fiscal_year",
+                    location: .query,
+                    type: .string,
+                    description: "単年（YYYY または fy_end。付けると years より優先。未取り込みなら 404）",
+                    required: false
+                ),
+            ],
+            instructions: """
+                単年の表は get-breakdown?axis=segment。格納済みデータのみ。未算出は 404、DB 非接続は 503。
+                years の範囲は最新の年から数えた会計年度です。needs_review の書類など公開できない年は years[] に入りません。
+                例: GET /v1/companies/6758/waterfall/segment
+                例: GET /v1/companies/6758/waterfall/segment?fiscal_year=2026
                 """
         ),
         ApiSkill(

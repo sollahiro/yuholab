@@ -216,6 +216,36 @@
     },
     {
       "method": "GET",
+      "path": "/v1/companies/{code}/waterfall/segment",
+      "operation_id": "get-segment-waterfall",
+      "summary": "Segment yearly series",
+      "description": "Multi-year reportable segments, newest first, default 5 years. years[] holds each year's segment rows (same shape as get_breakdown axis=segment); series[] groups rows with the same segment_key across years (external_sales and profit cells in JPY). No year-to-year mapping: a segment whose key changes after a reorganization starts a new series.",
+      "parameters": [
+        {
+          "name": "code",
+          "in": "path",
+          "required": true,
+          "description": "Issuer ticker code (e.g. 6758).",
+          "schema": { "type": "string" }
+        },
+        {
+          "name": "years",
+          "in": "query",
+          "required": false,
+          "description": "How many years to return. Default 5.",
+          "schema": { "type": "integer" }
+        },
+        {
+          "name": "fiscal_year",
+          "in": "query",
+          "required": false,
+          "description": "Single year (YYYY or fy_end). Overrides years.",
+          "schema": { "type": "string" }
+        }
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/v1/companies/{code}/waterfall/geography",
       "operation_id": "get-geography-waterfall",
       "visibility": "private",

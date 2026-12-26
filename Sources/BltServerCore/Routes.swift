@@ -194,6 +194,20 @@ func registerRoutes(
             notFoundMessage: "地域別売上の年次推移は未算出です")
     }
 
+    // GET /v1/companies/{code}/waterfall/segment?years=5&fiscal_year=2026
+    // 報告セグメントの年次推移。格納済みの複数年を並べ、同じ segment_key の行を series[] にまとめる。
+    // 年のつなぎ表は持たない（キーが変わった区分は別の系列）。
+    v1.get("companies", ":code", "waterfall", "segment") { req async -> Response in
+        let code = req.parameters.get("code") ?? ""
+        let years = req.query[Int.self, at: "years"] ?? Api.financialsYearsDefault
+        let fiscalYear = req.query[String.self, at: "fiscal_year"]
+        return makeReasonedResponse(
+            await serveStoredSegmentYears(
+                code: code, years: years, fiscalYear: fiscalYear,
+                db: dbAvailable ? req.db : nil, logger: req.logger),
+            notFoundMessage: "報告セグメントの年次推移は未算出です")
+    }
+
     // GET /v1/companies/{code}/overview
     // DB（company_overviews）の格納済み短い会社説明のみを返す。ライブ生成へはフォールバックしない。
     // 未格納・床未満・対象外は 404。
@@ -504,6 +518,15 @@ func serveStoredGeographyWaterfall(
 ) async -> ReasonedServeResult {
     await serveStoredReasoned(db: db, logger: logger) { db in
         try await loadStoredGeographyWaterfall(
+            code: code, years: years, fiscalYear: fiscalYear, db: db)
+    }
+}
+
+func serveStoredSegmentYears(
+    code: String, years: Int, fiscalYear: String?, db: Database?, logger: Logger
+) async -> ReasonedServeResult {
+    await serveStoredReasoned(db: db, logger: logger) { db in
+        try await loadStoredSegmentYears(
             code: code, years: years, fiscalYear: fiscalYear, db: db)
     }
 }
