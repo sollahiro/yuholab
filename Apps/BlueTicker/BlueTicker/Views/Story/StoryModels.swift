@@ -127,9 +127,9 @@ final class StoryReadState {
         readDocIds = Set(stored)
     }
 
-    /// その会社に、まだ開いていない有報がフィードにあるか。フィードに無い会社は `false`。
-    func hasUnread(code: String, in items: [FeedRSS.Item]) -> Bool {
-        items.contains { $0.code == code && !readDocIds.contains($0.docId) }
+    /// その会社の未読の書類の種類（複数あれば新しいほう）。未読が無い・フィードに無い会社は `nil`。
+    func unreadKind(code: String, in items: [FeedRSS.Item]) -> FeedRSS.ReportKind? {
+        FeedRSS.unreadKind(code: code, in: items, readDocIds: readDocIds)
     }
 
     /// その会社のフィード上の有報をすべて既読にする。
@@ -152,8 +152,8 @@ enum StoryRail {
     @MainActor
     static func order(items: [FeedRSS.Item], read: StoryReadState) -> [String] {
         let latest = latestPerCompany(items)
-        let unread = latest.filter { read.hasUnread(code: $0.code, in: items) }
-        let done = latest.filter { !read.hasUnread(code: $0.code, in: items) }
+        let unread = latest.filter { read.unreadKind(code: $0.code, in: items) != nil }
+        let done = latest.filter { read.unreadKind(code: $0.code, in: items) == nil }
         return (unread + done).map(\.code)
     }
 
@@ -363,24 +363,40 @@ struct StoryCompanyIcon: View {
     }
 }
 
-/// 丸いアイコンを縁で囲う。未読は青から水色のグラデーション、既読はグレー。
+/// 丸いアイコンを縁で囲う。未読は有報が青、半期報告書が緑のグラデーション、既読はグレー。
 struct StoryRingIcon: View {
     var company: CompanyRef
-    var unread: Bool
+    /// 未読の書類の種類。既読は `nil`。
+    var unreadKind: FeedRSS.ReportKind?
     /// 縁を含めた外径。
     var size: CGFloat
     /// 中のアイコンを隠す（ストーリーの開閉で、アイコンが縁から抜け出して動いている間）。
     var iconHidden = false
 
-    static let unreadGradient = LinearGradient(
-        colors: [
-            Color(red: 0.12, green: 0.37, blue: 0.88),
-            Color(red: 0.24, green: 0.61, blue: 0.94),
-            Color(red: 0.56, green: 0.88, blue: 1.0),
-        ],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
+    private static let annualGradient = gradient([
+        Color(red: 0.12, green: 0.37, blue: 0.88),
+        Color(red: 0.24, green: 0.61, blue: 0.94),
+        Color(red: 0.56, green: 0.88, blue: 1.0),
+    ])
+
+    /// 明るい側は黄緑に寄せて、青の縁の水色と離す。
+    private static let halfGradient = gradient([
+        Color(red: 0.04, green: 0.52, blue: 0.27),
+        Color(red: 0.25, green: 0.75, blue: 0.34),
+        Color(red: 0.74, green: 0.95, blue: 0.42),
+    ])
+
+    private static func gradient(_ colors: [Color]) -> LinearGradient {
+        LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    private var ringStyle: AnyShapeStyle {
+        switch unreadKind {
+        case .annual: AnyShapeStyle(Self.annualGradient)
+        case .half: AnyShapeStyle(Self.halfGradient)
+        case nil: AnyShapeStyle(Theme.idleTab)
+        }
+    }
 
     var body: some View {
         StoryCompanyIcon(company: company, size: size - 12)
@@ -388,14 +404,14 @@ struct StoryRingIcon: View {
             .padding(3)
             .background(Theme.shell, in: Circle())
             .padding(3)
-            .background(unread ? AnyShapeStyle(Self.unreadGradient) : AnyShapeStyle(Theme.idleTab), in: Circle())
+            .background(ringStyle, in: Circle())
     }
 }
 
 /// ホームのレール・リストの 1 社。縁つきのアイコン、社名、その下の小さな 1 行（提出日や銘柄コード）。
 struct StoryAvatarTile: View {
     var company: CompanyRef
-    var unread: Bool
+    var unreadKind: FeedRSS.ReportKind?
     var caption: String
     var size: CGFloat = 72
     /// 丸いアイコンの画面上の位置を知らせる。ストーリーを開閉するときのアイコンの出入り口に使う。
@@ -405,7 +421,7 @@ struct StoryAvatarTile: View {
 
     var body: some View {
         VStack(spacing: 5) {
-            StoryRingIcon(company: company, unread: unread, size: size, iconHidden: iconHidden)
+            StoryRingIcon(company: company, unreadKind: unreadKind, size: size, iconHidden: iconHidden)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                     onIconFrame?(frame)
                 }
@@ -419,6 +435,7 @@ struct StoryAvatarTile: View {
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(Theme.textMuted)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())

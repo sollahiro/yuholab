@@ -191,3 +191,24 @@ private let sample = """
                 now: now) == .failed)
     }
 }
+
+@Suite struct FeedRSSReportKindTests {
+    private func item(_ docId: String, _ docType: String, code: String = "7203") -> FeedRSS.Item {
+        FeedRSS.Item(
+            docId: docId, code: code, name: "A", docType: docType, docTypeLabel: "", submittedAt: "", iconURL: nil)
+    }
+
+    @Test func halfReportIsDocType160() {
+        #expect(item("a", "160").reportKind == .half)
+        #expect(item("b", "120").reportKind == .annual)
+    }
+
+    /// 両方が未読なら新しいほう（先頭側）の種類。読み終えたら残りの種類、すべて既読なら nil。
+    @Test func unreadKindFollowsNewestUnread() {
+        let items = [item("half", "160"), item("annual", "120"), item("other", "120", code: "6758")]
+        #expect(FeedRSS.unreadKind(code: "7203", in: items, readDocIds: []) == .half)
+        #expect(FeedRSS.unreadKind(code: "7203", in: items, readDocIds: ["half"]) == .annual)
+        #expect(FeedRSS.unreadKind(code: "7203", in: items, readDocIds: ["half", "annual"]) == nil)
+        #expect(FeedRSS.unreadKind(code: "9999", in: items, readDocIds: []) == nil)
+    }
+}
