@@ -79,7 +79,7 @@ struct DualTickerView: View {
     private func picker(side: LargeScreenModel.Side, hasCompany: Bool) -> some View {
         VStack(spacing: 0) {
             HStack {
-                Text("銘柄を選ぶ")
+                Text("会社を選ぶ")
                     .font(.headline)
                     .foregroundStyle(Theme.text)
                 Spacer()

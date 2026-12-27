@@ -106,13 +106,17 @@ struct AnalysisView: View {
                 let rows = AnalysisTableRows(years: years, currency: currency)
                 // 全画面: グラフ（左）と数値の表（右）を 1 枚のカードにまとめ、同じ幅のカードを縦に並べる。
                 VStack(spacing: Theme.cardContentInset) {
-                    b.mergedCard(
-                        PerformanceSection(years: performanceYears, currency: currency, salesName: salesName),
-                        rows: AnalysisTableRows(years: performanceYears, currency: currency).performance(salesName: salesName),
-                        tableYears: performanceYears)
-                    b.mergedCard(
-                        BusinessProfitSection(years: years, currency: currency, isBank: isBank),
-                        rows: rows.businessProfit(isBank: isBank))
+                    let performance = PerformanceSection(years: performanceYears, currency: currency, salesName: salesName)
+                    if performance.hasContent {
+                        b.mergedCard(
+                            performance,
+                            rows: AnalysisTableRows(years: performanceYears, currency: currency).performance(salesName: salesName),
+                            tableYears: performanceYears)
+                    }
+                    let businessProfit = BusinessProfitSection(years: years, currency: currency, isBank: isBank)
+                    if businessProfit.hasContent {
+                        b.mergedCard(businessProfit, rows: rows.businessProfit(isBank: isBank))
+                    }
                     BreakdownSections(model: breakdown, isBank: isBank, onRetry: retryBreakdown)
                     b.mergedCard(
                         EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName),
@@ -123,7 +127,10 @@ struct AnalysisView: View {
                     b.mergedCard(
                         FinancialHealthSection(years: years, kind: healthKind),
                         rows: rows.financialHealth(kind: healthKind))
-                    b.mergedCard(ProductivitySection(years: years, currency: currency, salesName: salesName), rows: rows.productivity(salesName: salesName))
+                    let productivity = ProductivitySection(years: years, currency: currency, salesName: salesName)
+                    if productivity.hasContent {
+                        b.mergedCard(productivity, rows: rows.productivity(salesName: salesName))
+                    }
                 }
                 .padding(Theme.cardContentInset)
             }
@@ -158,7 +165,7 @@ struct AnalysisView: View {
             errorMessage = nil
         } catch APIClientError.http(let status, let message) where status == 404 {
             response = nil
-            errorMessage = message.isEmpty ? "財務データは未集計です" : message
+            errorMessage = message.isEmpty ? "財務データがまだありません" : message
         } catch {
             if response == nil {
                 errorMessage = error.localizedDescription
@@ -313,7 +320,7 @@ struct AnalysisTableRows {
             rows.append(margin("粗利率", "業務粗利益") { $0.grossProfitMargin })
         }
         rows.append(margin("事業利益率", "業務純益") { $0.businessProfitMargin })
-        rows.append(percent("純利益率") { Format.netProfitMargin($0) })
+        rows.append(margin("純利益率", "純利益") { Format.netProfitMargin($0) })
         return rows
     }
 
@@ -903,29 +910,31 @@ struct PerformanceSection: View {
         return shown
     }
 
+    /// 値が 1 つも無い会社はカードごと出さない。
+    var hasContent: Bool { years.contains { $0.sales != nil || $0.netProfit != nil } }
+
     var body: some View {
-        AnalysisCard(title: "\(salesName)・純利益") {
-            if years.contains(where: { $0.sales != nil || $0.netProfit != nil }) {
-                // 2 つのグラフと年度の文字の位置をそろえるため、目盛りの幅は長い方に合わせる。
-                let sales = years.map(\.salesHalves)
-                let profits = years.map(\.netProfitHalves)
-                let axisWidth = max(
-                    AxisText.width(HalfStackChart.tickLabels(sales, currency: currency)),
-                    AxisText.width(HalfStackChart.tickLabels(profits, currency: currency)))
-                VStack(alignment: .leading, spacing: 10) {
-                    HalfStackChart(
-                        name: salesName, years: years, stacks: sales, currency: currency, axisWidth: axisWidth)
-                    VStack(alignment: .leading, spacing: 2) {
+        if hasContent {
+            AnalysisCard(title: "\(salesName)・純利益") {
+                if years.contains(where: { $0.sales != nil || $0.netProfit != nil }) {
+                    // 2 つのグラフと年度の文字の位置をそろえるため、目盛りの幅は長い方に合わせる。
+                    let sales = years.map(\.salesHalves)
+                    let profits = years.map(\.netProfitHalves)
+                    let axisWidth = max(
+                        AxisText.width(HalfStackChart.tickLabels(sales, currency: currency)),
+                        AxisText.width(HalfStackChart.tickLabels(profits, currency: currency)))
+                    VStack(alignment: .leading, spacing: 10) {
                         HalfStackChart(
-                            name: "純利益", years: years, stacks: profits, currency: currency, axisWidth: axisWidth)
-                        HalfStackXLabels(years: years, axisWidth: axisWidth)
+                            name: salesName, years: years, stacks: sales, currency: currency, axisWidth: axisWidth)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HalfStackChart(
+                                name: "純利益", years: years, stacks: profits, currency: currency, axisWidth: axisWidth)
+                            HalfStackXLabels(years: years, axisWidth: axisWidth)
+                        }
                     }
+                    ChartLegend(items: valueLegend)
+                    HalfStackLegend()
                 }
-                ChartLegend(items: valueLegend)
-                HalfStackLegend(
-                    showsNegative: years.contains { year in
-                        (year.salesHalves.values + year.netProfitHalves.values).contains { $0 < 0 }
-                    })
             }
         }
     }
@@ -1227,31 +1236,20 @@ private struct HalfStackXLabels: View {
     }
 }
 
-/// 凡例。上期（塗り）・下期（斜線）の 2 つだけ。赤字の棒があるときは、その下に「赤字の場合は赤く表示します。」の一文を添える
-/// （2026-12-15。赤字と、上期と黒字・赤字が違う年の太枠の下期は、凡例の項目にしない）。
+/// 凡例。上期（塗り）・下期（斜線）の 2 つだけ（赤字と、上期と黒字・赤字が違う年の太枠の下期は、凡例の項目にしない）。
 private struct HalfStackLegend: View {
-    /// 赤字の棒があるか（通期・上期・下期のどれかがマイナス）。無い会社では一文を出さない。
-    var showsNegative: Bool
-
     private enum Swatch {
         case solid(Color)
         case striped(Color)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 14) {
-                item("上期", .solid(ChartStyle.primaryBar))
-                item("下期", .striped(ChartStyle.primaryBar))
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            if showsNegative {
-                Text("赤字の場合は赤く表示します。")
-                    .font(.caption)
-                    .foregroundStyle(Theme.textMuted)
-            }
+        HStack(spacing: 14) {
+            item("上期", .solid(ChartStyle.primaryBar))
+            item("下期", .striped(ChartStyle.primaryBar))
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
     }
 
     private func item(_ title: String, _ swatch: Swatch) -> some View {
@@ -1315,7 +1313,7 @@ struct BusinessProfitSection: View {
         }
         if years.contains(where: { Format.netProfitMargin($0) != nil }) {
             result.append(
-                MarginSeries(id: "net", title: "純利益率", color: Theme.growthTint) { Format.netProfitMargin($0) })
+                MarginSeries(id: "net", title: isBank ? "純利益÷経常収益" : "純利益率", color: Theme.growthTint) { Format.netProfitMargin($0) })
         }
         return result
     }
@@ -1332,26 +1330,34 @@ struct BusinessProfitSection: View {
         return years.last { year in series.contains { $0.value(year) != nil } }.map { Format.fy($0.fyEnd) }
     }
 
+    /// 率が 1 つも無い会社はカードごと出さない。
+    var hasContent: Bool { !series.isEmpty }
+
     var body: some View {
-        let layers = series
-        let current = selected(layers)
-        AnalysisCard(title: "利益率") {
-            if !layers.isEmpty {
-                Text(isBank ? "経常収益に対する割合" : "売上高に対する割合")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.textMuted)
-                marginChart(layers, selected: current)
-                ChartLegend(items: layers.map { layer -> LegendItem in
-                    let shown = current.flatMap { year(of: $0) }
-                    let detail: String? = shown.flatMap { year in
-                        layer.value(year).map { LegendItem.valueText(Format.percent($0), year: year) }
+        if hasContent {
+            let layers = series
+            let current = selected(layers)
+            AnalysisCard(title: "利益率") {
+                if !layers.isEmpty {
+                    // 銀行は凡例が「÷経常収益」で分母を示すので、この行は出さない。
+                    if !isBank {
+                        Text("売上高に対する割合")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.textMuted)
                     }
-                    return LegendItem(
-                        title: layer.title,
-                        color: layer.color,
-                        shape: .bar,
-                        detail: detail)
-                })
+                    marginChart(layers, selected: current)
+                    ChartLegend(items: layers.map { layer -> LegendItem in
+                        let shown = current.flatMap { year(of: $0) }
+                        let detail: String? = shown.flatMap { year in
+                            layer.value(year).map { LegendItem.valueText(Format.percent($0), year: year) }
+                        }
+                        return LegendItem(
+                            title: layer.title,
+                            color: layer.color,
+                            shape: .bar,
+                            detail: detail)
+                    })
+                }
             }
         }
     }
@@ -1497,12 +1503,12 @@ struct EfficiencyEpsSection: View {
             if shownSeries.contains(.roe), years.contains(where: { $0.roe != nil }) {
                 AnalysisExplainerNote(
                     title: "ROE（自己資本利益率）",
-                    text: "純利益を株主の持ち分（自己資本）で割った比率です。株主から預かったお金で、1年にどれだけ利益を生んだかを表します。")
+                    text: "株主のお金で、1年にどれだけ利益を上げたか。")
             }
             if shownSeries.contains(.roic), years.contains(where: { $0.roic != nil }) {
                 AnalysisExplainerNote(
                     title: "ROIC（投下資本利益率）",
-                    text: "本業の利益（税引き後の営業利益）を、事業に投じたお金（自己資本＋有利子負債）で割った比率です。借入を含めた事業全体のお金が、どれだけ効率よく利益を生んでいるかを表します。")
+                    text: "事業に投じたお金（株主のお金と借入）で、本業の利益（税引き後）をどれだけ上げたか。")
             }
             if hasEps {
                 AnalysisExplainerNote(
@@ -1759,11 +1765,16 @@ struct ProductivitySection: View {
     private var hasEmployees: Bool { years.contains { $0.employees != nil } }
     private var hasSalesPerEmployee: Bool { years.contains { Self.salesPerEmployee($0) != nil } }
 
+    /// 従業員数が 1 年度も無い会社はカードごと出さない。
+    var hasContent: Bool { hasEmployees || hasSalesPerEmployee }
+
     var body: some View {
-        AnalysisCard(title: "従業員数") {
-            if hasEmployees || hasSalesPerEmployee {
-                chart
-                ChartLegend(items: legendItems)
+        if hasContent {
+            AnalysisCard(title: "従業員数") {
+                if hasEmployees || hasSalesPerEmployee {
+                    chart
+                    ChartLegend(items: legendItems)
+                }
             }
         }
     }
@@ -1777,7 +1788,7 @@ struct ProductivitySection: View {
         let sales = LegendItem.latestDetail(years, value: Self.salesPerEmployee) { axis.text($0) }
         return [
             LegendItem(title: "1人あたり\(salesName)", color: ChartStyle.line, shape: .line, detail: sales),
-            LegendItem(title: "従業員数", color: ChartStyle.primaryBar, shape: .bar, detail: employees),
+            LegendItem(title: "従業員数（臨時を除く）", color: ChartStyle.primaryBar, shape: .bar, detail: employees),
         ]
     }
 

@@ -213,21 +213,26 @@ enum APIClientError: LocalizedError {
     case transport(Error)
     case hapisUnavailable
 
+    /// 利用者に出す文。原因の詳しい文（サーバーの 5xx・OS のエラー）は出さない。
+    /// 404 だけは、何が無いかを伝えるサーバーの文をそのまま出す。
     var errorDescription: String? {
+        let retry = "読み込めませんでした。少し待ってから、もう一度お試しください"
         switch self {
-        case .badURL:
-            return "API の URL が不正です"
         case .http(let status, let message):
-            if status == 429 {
-                return "アクセスが集中しています。少し待ってから再度お試しください"
+            switch status {
+            case 404: return message
+            case 429: return "アクセスが集中しています。少し待ってから再度お試しください"
+            default: return retry
             }
-            return message
-        case .decoding:
-            return "応答の形式を解釈できません"
         case .transport(let error):
-            return error.localizedDescription
-        case .hapisUnavailable:
-            return "一時的に更新できません"
+            switch (error as? URLError)?.code {
+            case .notConnectedToInternet, .dataNotAllowed:
+                return "通信できません。通信環境を確認してください"
+            default:
+                return retry
+            }
+        case .badURL, .decoding, .hapisUnavailable:
+            return retry
         }
     }
 }

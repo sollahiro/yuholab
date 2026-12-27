@@ -182,7 +182,7 @@ private func send(
         try await withApp(databases: true) { app in
             let (status, json) = try await send(app, "/v1/companies/7203/financials")
             #expect(status == .notFound)
-            #expect(json?["error"] as? String == "財務データは未集計です")
+            #expect(json?["error"] as? String == "財務データがまだありません")
             #expect(json?["status"] as? Int == 404)
             // errorResponse の reason 引数は breakdown 専用の拡張（issue #132）。
             // 他エンドポイントの 404 ボディへ漏れ出さないことを確認する。
@@ -321,7 +321,7 @@ private func send(
         try await withApp(databases: true) { app in
             let (status, json) = try await send(app, "/v1/companies/7203/waterfall")
             #expect(status == .notFound)
-            #expect(json?["error"] as? String == "財務データは未集計です")
+            #expect(json?["error"] as? String == "財務データがまだありません")
         }
     }
 

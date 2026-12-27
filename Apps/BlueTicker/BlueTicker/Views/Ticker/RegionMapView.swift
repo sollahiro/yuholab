@@ -117,7 +117,7 @@ struct RegionMapPanel: View {
                 }
             }
             if fitCountries.isEmpty {
-                AnalysisNote(text: "最新年度の地域別\(salesName)の構成比です。地図は開示された区分の範囲を塗っています（「その他」は塗りません）。ダブルタップかピンチで拡大し、拡大中はドラッグで動かせます（ダブルタップで戻ります）。")
+                AnalysisNote(text: "最新年度の構成比です。「その他」は塗りません。")
             }
         }
     }

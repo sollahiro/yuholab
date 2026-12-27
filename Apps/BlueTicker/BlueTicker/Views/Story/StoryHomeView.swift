@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 /// iPhone（compact 幅）のホーム。タブバーは無く 1 画面。
-/// 上に「最近有報・半期報を提出した企業」のレール（丸いアイコンを横に並べ、未読は青の縁、既読はグレーの縁で後ろへ）、
+/// 上に「最近、有報・半期報が出た会社」のレール（丸いアイコンを横に並べ、未読は青の縁、既読はグレーの縁で後ろへ）、
 /// その下にリスト（4 列。長押しで並べ替え、下のゴミ箱へ離すと外す）、画面下に検索ボタン。
 /// アイコンをタップすると、その会社のストーリーを開く。
 struct StoryHomeView: View {
@@ -252,7 +252,7 @@ struct StoryHomeView: View {
     /// レール。隠すときは高さを 0 へ縮め、上から画面の外へ出ていくように見せる。
     private var tray: some View {
         VStack(alignment: .leading, spacing: 0) {
-            sectionHeader("最近有報・半期報を提出した企業") {
+            sectionHeader("最近、有報・半期報が出た会社") {
                 if feed.isFirstLoading {
                     ProgressView()
                         .controlSize(.small)
@@ -921,8 +921,6 @@ private struct StorySearchView: View {
                                 .foregroundStyle(Theme.textMuted)
                         }
                         ForEach(results) { hit in row(CompanyRef(hit)) }
-                    } header: {
-                        sectionTitle("検索候補")
                     }
                 }
             }

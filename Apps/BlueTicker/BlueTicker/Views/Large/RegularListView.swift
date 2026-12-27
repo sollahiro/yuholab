@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// 大画面のリスト。左に「あなたの追加した企業」、右に銘柄画面。
+/// 大画面のリスト。左に「追加した会社」、右に銘柄画面。
 struct RegularListView: View {
     @Bindable var model: LargeScreenModel
     @Query(sort: \WatchedCompany.sortOrder) private var watched: [WatchedCompany]
@@ -41,7 +41,7 @@ struct RegularListView: View {
                     .id(company.code)
             } else {
                 ContentUnavailableView(
-                    "銘柄を選んでください", systemImage: "list.bullet",
+                    "会社を選んでください", systemImage: "list.bullet",
                     description: Text("左のリストから選ぶと、ここに分析が出ます。"))
             }
         }
@@ -49,14 +49,14 @@ struct RegularListView: View {
 
     private func leftList(selectedCode: String?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("あなたの追加した企業")
+            Text("追加した会社")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.textMuted)
                 .padding(.horizontal, Theme.cardContentInset)
                 .padding(.top, 14)
                 .padding(.bottom, 8)
             if watched.isEmpty {
-                Text("銘柄画面から追加できます。")
+                Text("会社の画面から追加できます。")
                     .font(.footnote)
                     .foregroundStyle(Theme.textMuted)
                     .padding(.horizontal, Theme.cardContentInset)
