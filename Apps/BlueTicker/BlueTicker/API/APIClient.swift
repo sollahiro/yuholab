@@ -3,6 +3,9 @@ import Foundation
 actor APIClient {
     static let shared = APIClient()
 
+    /// 利用者が開く前の読み込みの中だけ true。HAPIS はこの取得を閲覧に数えない（`X-HAPIS-Prefetch`）。
+    @TaskLocal static var isAhead = false
+
     private let session: URLSession
     private let decoder: JSONDecoder
     private let cache: ResponseCache
@@ -445,6 +448,9 @@ actor APIClient {
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         for (field, value) in headers {
             request.setValue(value, forHTTPHeaderField: field)
+        }
+        if (hapisClass == .prefetch || Self.isAhead) && APIConfiguration.usesHAPISConsumer(url) {
+            request.setValue("1", forHTTPHeaderField: "X-HAPIS-Prefetch")
         }
         // HAPIS ゲートウェイだけ、制御面で mint した consumer JWT を Bearer に付ける。
         // Release と Debug の HAPIS 本番は App Attest。loopback / LAN `http` は付けない。

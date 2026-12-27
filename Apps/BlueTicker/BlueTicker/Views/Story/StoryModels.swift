@@ -286,8 +286,10 @@ final class StoryPrefetcher {
 
     func prefetch(code: String) {
         guard !code.isEmpty, requested.insert(code).inserted else { return }
-        Task(priority: .utility) { _ = try? await APIClient.shared.waterfall(code: code) }
-        Task(priority: .utility) { _ = try? await APIClient.shared.overview(code: code) }
+        APIClient.$isAhead.withValue(true) {
+            Task(priority: .utility) { _ = try? await APIClient.shared.waterfall(code: code) }
+            Task(priority: .utility) { _ = try? await APIClient.shared.overview(code: code) }
+        }
     }
 }
 
