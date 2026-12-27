@@ -459,7 +459,9 @@ struct StoryAvatarTile: View {
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(Theme.textMuted)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                // 「有報 12/25」が幅 76pt のレールで切れないよう、文字の拡大は xxxLarge までにして縮める。
+                .minimumScaleFactor(0.7)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
