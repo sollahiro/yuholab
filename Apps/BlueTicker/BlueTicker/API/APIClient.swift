@@ -18,6 +18,15 @@ actor APIClient {
         var waiterCount: Int
     }
 
+    /// 利用状況をアプリのバージョンごとに数えるための `User-Agent`（例 `YuhoLAB/1.2.1 (34)`）。
+    /// HAPIS がこの形を読む。端末や利用者を表す情報は入れない。
+    static let userAgent: String = {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "0"
+        let build = info?["CFBundleVersion"] as? String ?? "0"
+        return "YuhoLAB/\(short) (\(build))"
+    }()
+
     init(
         session: URLSession? = nil,
         cache: ResponseCache = .shared,
@@ -433,6 +442,7 @@ actor APIClient {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         for (field, value) in headers {
             request.setValue(value, forHTTPHeaderField: field)
         }
