@@ -363,7 +363,7 @@ struct StoryCompanyIcon: View {
     }
 }
 
-/// 丸いアイコンを縁で囲う。未読は有報が青、半期報告書が緑のグラデーション、既読はグレー。
+/// 丸いアイコンを縁で囲う。未読は有報が青、半期報告書が緑のグラデーションで下に NEW のバッジ、既読はグレー。
 struct StoryRingIcon: View {
     var company: CompanyRef
     /// 未読の書類の種類。既読は `nil`。
@@ -405,7 +405,30 @@ struct StoryRingIcon: View {
             .background(Theme.shell, in: Circle())
             .padding(3)
             .background(ringStyle, in: Circle())
+            .overlay(alignment: .bottom) { newBadge }
     }
+
+    /// 未読の目印。縁の下端にまたがせて中のロゴに掛けない。読み上げはタイルのラベルが伝える。
+    @ViewBuilder
+    private var newBadge: some View {
+        if let unreadKind {
+            Text("NEW")
+                .font(.system(size: 9, weight: .heavy))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 5)
+                .frame(height: 10)
+                .background(unreadKind == .annual ? Self.annualBadge : Self.halfBadge, in: Capsule())
+                .padding(2)
+                .background(Theme.shell, in: Capsule())
+                .fixedSize()
+                .alignmentGuide(.bottom) { $0[VerticalAlignment.center] }
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// 白い文字が読めるよう、縁のグラデーションの濃い側の色にする。
+    private static let annualBadge = Color(red: 0.12, green: 0.37, blue: 0.88)
+    private static let halfBadge = Color(red: 0.04, green: 0.52, blue: 0.27)
 }
 
 /// ホームのレール・リストの 1 社。縁つきのアイコン、社名、その下の小さな 1 行（提出日や銘柄コード）。
@@ -420,7 +443,8 @@ struct StoryAvatarTile: View {
     var iconHidden = false
 
     var body: some View {
-        VStack(spacing: 5) {
+        // 縁の下に出る NEW のバッジが社名に掛からない間隔。既読でも同じにして行をそろえる。
+        VStack(spacing: 10) {
             StoryRingIcon(company: company, unreadKind: unreadKind, size: size, iconHidden: iconHidden)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                     onIconFrame?(frame)
