@@ -26,12 +26,11 @@ App Store / PrivacyInfo は公開ページと揃える（`PrivacyInfo.xcprivacy`
 
 | 種類 | 申告 | 用途 | リンク / 追跡 |
 |---|---|---|---|
-| Product Interaction | する | 銘柄・財務の表示リクエスト | 非リンク / 非追跡 |
-| Search History | する | 検索語 `q` | 非リンク / 非追跡 |
-| Device ID | する | App Attest の鍵識別子 | 非リンク / 非追跡。機能 + 不正防止 |
+| Product Interaction | する | 銘柄・財務の表示リクエスト。機能 + 分析（利用状況の日次集計） | 非リンク / 非追跡 |
+| Search History | する | 検索語 `q`。機能 + 分析（該当なしの検索語を 90 日保存） | 非リンク / 非追跡 |
+| Device ID | する | App Attest の鍵識別子 | 非リンク / 非追跡。機能 + 不正防止 + 分析（鍵の識別子のハッシュで重複を除く。翌日削除） |
 | IP Address | する | HTTP 通信と Cloudflare Workers Logs | 非リンク / 非追跡。機能 + 不正防止 |
 | Other User Content | する | リストに入れた銘柄（iCloud / CloudKit） | リストは**リンク**（Apple ID）。機能 |
-| Other Financial Info | する | 保有株数・単価・証券会社・口座（iCloud / CloudKit） | **リンク**（Apple ID）/ 非追跡。機能 |
 | Crash / Analytics SDK | **しない** | Crashlytics / Sentry / TelemetryDeck / Firebase なし | — |
 
 実装の根拠（方針文と矛盾させない）:
@@ -42,4 +41,4 @@ App Store / PrivacyInfo は公開ページと揃える（`PrivacyInfo.xcprivacy`
 - App Attest: challenge は 5 分、消費後およそ 1 時間で削除。attestation / assertion 本体は保存しない。`attested_keys`（key_id・公開鍵・sign_count）は期限なし。key_id は広告識別子ではなく、不正防止の証明用識別子（App Store 申告は Device ID）
 - トークン TTL 約 1 時間。JWT は D1 に置かない
 - consumer JWT と App Attest 鍵レコードは端末の Keychain。アプリ削除後も OS / 利用者が消すまで残ることがある
-- リストと保有情報は SwiftData + CloudKit（`iCloud.com.sollahiro.BlueTicker`）。有報LAB API（HAPIS / blt-server）には送らない
+- リストは SwiftData + CloudKit（`iCloud.com.sollahiro.BlueTicker`）。有報LAB API（HAPIS / blt-server）には送らない
