@@ -109,9 +109,9 @@ struct StoryHomeView: View {
             home
                 .accessibilityHidden(story != nil || searchPresented)
             if searchPresented {
-                StorySearchView { company in
+                StorySearchView { companies, index in
                     searchPresented = false
-                    open([company], at: 0)
+                    open(companies, at: index, swipeOnlyBetweenCompanies: true)
                 } onCancel: {
                     searchPresented = false
                 }
@@ -500,7 +500,10 @@ struct StoryHomeView: View {
 
     // MARK: - ストーリー
 
-    private func open(_ companies: [CompanyRef], at index: Int, from source: StorySession.Source = .other) {
+    private func open(
+        _ companies: [CompanyRef], at index: Int, from source: StorySession.Source = .other,
+        swipeOnlyBetweenCompanies: Bool = false
+    ) {
         guard companies.indices.contains(index), story == nil else { return }
         let company = companies[index]
         storyCompany = company
@@ -519,7 +522,9 @@ struct StoryHomeView: View {
             scrimOpacity = 0
             hero = iconImageFrame(source: source, code: company.code).map { StoryHero(company: company, from: $0) }
             heroProgress = 0
-            story = StorySession(companies: companies, index: index, source: source)
+            story = StorySession(
+                companies: companies, index: index, source: source,
+                swipeOnlyBetweenCompanies: swipeOnlyBetweenCompanies)
         }
         DispatchQueue.main.async {
             withAnimation(reduceMotion ? .linear(duration: 0.01) : .snappy(duration: Self.openDuration)) {
@@ -882,9 +887,10 @@ struct StoryHomeView: View {
 // MARK: - 検索
 
 /// 下の検索ボタンから開く検索。入力欄は画面下。未入力なら最近見た会社、入力があれば候補を出す。
-/// 候補を選ぶと、その 1 社だけのストーリーを開く。
+/// 候補を選ぶと候補の並び順のままストーリーを開き、左右のスワイプで前後の候補へ移れる。
+/// 最近見た会社は、選んだ 1 社だけを開く。
 private struct StorySearchView: View {
-    var onSelect: (CompanyRef) -> Void
+    var onSelect: ([CompanyRef], Int) -> Void
     var onCancel: () -> Void
 
     @State private var query = ""
@@ -912,7 +918,7 @@ private struct StorySearchView: View {
                         }
                     } else {
                         Section {
-                            ForEach(history) { company in row(company) }
+                            ForEach(history) { company in row(company) { onSelect([company], 0) } }
                         } header: {
                             sectionTitle("最近見た会社")
                         }
@@ -926,7 +932,12 @@ private struct StorySearchView: View {
                             Text(searchError)
                                 .foregroundStyle(Theme.textMuted)
                         }
-                        ForEach(results) { hit in row(CompanyRef(hit)) }
+                        ForEach(results) { hit in
+                            row(CompanyRef(hit)) {
+                                let index = results.firstIndex { $0.id == hit.id } ?? 0
+                                onSelect(results.map(CompanyRef.init), index)
+                            }
+                        }
                     }
                 }
             }
@@ -952,12 +963,12 @@ private struct StorySearchView: View {
             .textCase(nil)
     }
 
-    private func row(_ company: CompanyRef) -> some View {
+    private func row(_ company: CompanyRef, select: @escaping () -> Void) -> some View {
         Button {
             // キーボードを出したままストーリーを開くと、キーボードの分で下の余白が揺れ、カードの
             // 「収まるか」の判定とレイアウトが繰り返されて固まる（2026-12-17 ニデック）。先に閉じる。
             focused = false
-            onSelect(company)
+            select()
         } label: {
             HStack {
                 // 検索候補・最近見た会社のアイコンも、ホームやストーリーと同じ丸にする。
