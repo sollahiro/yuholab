@@ -523,6 +523,12 @@ import Testing
         ]) == nil)
     }
 
+    /// source: code=335A doc_id=S100ZQPX（25/09期 S100XCAD も同文）
+    @Test func overseasNotReachingTenPercentIsDomesticDominant() {
+        #expect(classify(["本邦以外の外部顧客への売上高が損益計算書の売上高の10％に満たないため、記載を省略しております。"])
+            == breakdownNotApplicableDomesticDominant90pct)
+    }
+
     @Test func regionRelatedInformationHeadingIsGeographyKeyword() {
         #expect(Xbrl.geographyHeadingKeywords.contains("地域に関する情報"))
         #expect(Xbrl.geographyRevenueDecompositionTextBlockTags.contains(
