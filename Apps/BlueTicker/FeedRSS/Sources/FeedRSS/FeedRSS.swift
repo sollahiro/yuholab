@@ -54,6 +54,25 @@ enum FeedRSS {
         var iconURL: String?
 
         var id: String { docId }
+
+        /// 半期報告書（160）以外は有報として扱う（Top feed に出るのは 120 と 160 だけ）。
+        var reportKind: ReportKind { docType == "160" ? .half : .annual }
+    }
+
+    /// 画面で呼び分ける書類の種類。
+    enum ReportKind: Equatable, Sendable {
+        case annual
+        case half
+
+        /// レールの日付の前に付ける短い呼び名。
+        var shortName: String { self == .annual ? "有報" : "半期" }
+        /// 読み上げに使う呼び名。
+        var fullName: String { self == .annual ? "有価証券報告書" : "半期報告書" }
+    }
+
+    /// その会社の未読のうち、いちばん新しい書類の種類。`items` は新しい順。未読が無ければ `nil`。
+    static func unreadKind(code: String, in items: [Item], readDocIds: Set<String>) -> ReportKind? {
+        items.first { $0.code == code && !readDocIds.contains($0.docId) }?.reportKind
     }
 
     /// 端末に保存する生の XML と検証子（`ETag` / `Last-Modified`）と取得時刻。

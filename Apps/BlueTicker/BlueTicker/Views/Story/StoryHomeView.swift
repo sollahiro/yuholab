@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 /// iPhone（compact 幅）のホーム。タブバーは無く 1 画面。
-/// 上に「最近、有報・半期報が出た会社」のレール（丸いアイコンを横に並べ、未読は青の縁、既読はグレーの縁で後ろへ）、
+/// 上に「最近、有報・半期報が出た会社」のレール（丸いアイコンを横に並べ、未読は有報が青・半期報告書が緑の縁、既読はグレーの縁で後ろへ）、
 /// その下にリスト（4 列。長押しで並べ替え、下のゴミ箱へ離すと外す）、画面下に検索ボタン。
 /// アイコンをタップすると、その会社のストーリーを開く。
 struct StoryHomeView: View {
@@ -38,7 +38,7 @@ struct StoryHomeView: View {
     @State private var dragGrab: CGSize?
     /// 指に付いてくるアイコン。外した（削除した）あとも描けるよう、持ち上げた時点で控える。
     @State private var floatingCompany: CompanyRef?
-    @State private var floatingUnread = false
+    @State private var floatingUnreadKind: FeedRSS.ReportKind?
     @State private var floatSize: CGSize = .zero
     @State private var floatScale: CGFloat = 1
     @State private var floatOpacity: Double = 1
@@ -349,14 +349,14 @@ struct StoryHomeView: View {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(Array(items.enumerated()), id: \.element.code) { index, item in
                         let company = CompanyRef(item)
-                        let unread = read.hasUnread(code: item.code, in: feed.items)
+                        let unreadKind = read.unreadKind(code: item.code, in: feed.items)
                         Button {
                             open(items.map(CompanyRef.init), at: index, from: .rail)
                         } label: {
                             StoryAvatarTile(
                                 company: company,
-                                unread: unread,
-                                caption: StoryRail.shortDate(item.submittedAt),
+                                unreadKind: unreadKind,
+                                caption: "\(item.reportKind.shortName) \(StoryRail.shortDate(item.submittedAt))",
                                 size: Self.railIconSize,
                                 onIconFrame: iconFrameRecorder(.rail, code: item.code),
                                 iconHidden: iconIsAway(.rail, code: item.code)
@@ -367,8 +367,8 @@ struct StoryHomeView: View {
                         // 画面に出た会社は、開く前に最初のカードの分を読み込んでおく。
                         .onAppear { StoryPrefetcher.shared.prefetch(code: item.code) }
                         .accessibilityLabel(
-                            "\(Format.displayName(company.name, fallback: company.code))、"
-                                + "\(StoryRail.shortDate(item.submittedAt))提出\(unread ? "" : "、既読")")
+                            "\(Format.displayName(company.name, fallback: company.code))、\(item.reportKind.fullName)、"
+                                + "\(StoryRail.shortDate(item.submittedAt))提出\(unreadKind == nil ? "、既読" : "")")
                     }
                 }
                 .padding(.horizontal, 16)
@@ -408,9 +408,9 @@ struct StoryHomeView: View {
             LazyVGrid(columns: columns, spacing: 14) {
                 ForEach(Array(watched.enumerated()), id: \.element.persistentModelID) { index, item in
                     let company = CompanyRef(item)
-                    let unread = read.hasUnread(code: item.code, in: feed.items)
+                    let unreadKind = read.unreadKind(code: item.code, in: feed.items)
                     StoryAvatarTile(
-                        company: company, unread: unread, caption: item.code, size: Self.gridIconSize,
+                        company: company, unreadKind: unreadKind, caption: item.code, size: Self.gridIconSize,
                         onIconFrame: iconFrameRecorder(.list, code: item.code),
                         iconHidden: iconIsAway(.list, code: item.code)
                     )
@@ -422,7 +422,7 @@ struct StoryHomeView: View {
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(
                             "\(Format.displayName(company.name, fallback: company.code))、\(item.code)"
-                                + (unread ? "、新しい提出書類あり" : ""))
+                                + (unreadKind.map { "、新しい\($0.fullName)あり" } ?? ""))
                         .accessibilityAddTraits(.isButton)
                         .accessibilityAction(named: "リストから外す") { remove(item) }
                         // ドラッグ中の元の場所は空白にする（指に付いてくるアイコンは別に描く）。
@@ -706,7 +706,7 @@ struct StoryHomeView: View {
         else { return }
         ListHaptics.lift()
         floatingCompany = CompanyRef(item)
-        floatingUnread = read.hasUnread(code: item.code, in: feed.items)
+        floatingUnreadKind = read.unreadKind(code: item.code, in: feed.items)
         floatSize = frame.size
         floatScale = 1
         floatOpacity = 1
@@ -798,7 +798,8 @@ struct StoryHomeView: View {
     private var floatingTile: some View {
         if draggingCode != nil, let company = floatingCompany {
             let grab = dragGrab ?? .zero
-            StoryAvatarTile(company: company, unread: floatingUnread, caption: company.code, size: Self.gridIconSize)
+            StoryAvatarTile(
+                company: company, unreadKind: floatingUnreadKind, caption: company.code, size: Self.gridIconSize)
                 .frame(width: floatSize.width, height: floatSize.height)
                 .scaleEffect(floatScale)
                 .opacity(floatOpacity)
