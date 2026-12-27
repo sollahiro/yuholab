@@ -19,16 +19,15 @@ struct CompanySearchPanel: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if trimmed.isEmpty {
-                        sectionTitle("最近あなたが調べた企業")
+                        sectionTitle("最近見た会社")
                         if history.isEmpty {
-                            Text("調べた企業がここに並びます")
+                            Text("見た会社がここに並びます")
                                 .font(.footnote)
                                 .foregroundStyle(Theme.textMuted)
                                 .padding(.horizontal, Theme.cardContentInset)
                         }
                         ForEach(history) { row($0) }
                     } else {
-                        sectionTitle("検索候補")
                         if isSearching && results.isEmpty && errorMessage == nil {
                             ProgressView().padding(16)
                         }
@@ -154,7 +153,7 @@ struct CompanySearchPanel: View {
     }
 }
 
-/// 更新フィード（最近有報・半期報を提出した企業）を縦に並べる。右ペインの既定。
+/// 更新フィード（最近、有報・半期報が出た会社）を縦に並べる。右ペインの既定。
 struct FeedListPane: View {
     @Bindable var feed: FeedSession
     var onSelect: (CompanyRef) -> Void
@@ -163,7 +162,7 @@ struct FeedListPane: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("最近有報・半期報を提出した企業")
+                    Text("最近、有報・半期報が出た会社")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.textMuted)
                     Spacer(minLength: 8)

@@ -18,7 +18,7 @@ struct WatchToast: Equatable {
 
     init(added: Bool) {
         self.init(
-            message: added ? "この銘柄をリストに追加しました" : "この銘柄をリストから削除しました",
+            message: added ? "この会社をリストに追加しました" : "この会社をリストから削除しました",
             symbol: added ? "bookmark.fill" : "bookmark.slash")
     }
 }

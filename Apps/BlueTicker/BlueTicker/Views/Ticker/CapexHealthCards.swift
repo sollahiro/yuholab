@@ -40,11 +40,11 @@ struct CashPowerSection: View {
                 cashFlowLegend
                 AnalysisExplainerNote(
                     title: "フリーCF",
-                    text: "営業CFから設備投資とリース返済（財務CF）を引いた金額です。財務CFにリース返済の行が無い会社は0として引きます。")
+                    text: "営業CFから設備投資とリース返済（財務CF）を引いた金額です。")
                 if years.contains(where: { $0.netCash != nil }) {
                     AnalysisExplainerNote(
                         title: "ネットキャッシュ",
-                        text: "期末の現金から有利子負債を引いた金額です。プラスなら手元の現金で借金を全部返せます。マイナスは借り入れが上回る状態で、投資が先行している場合もあります。")
+                        text: "期末の現金から有利子負債を引いた金額です。マイナスは借り入れが上回る状態です。")
                 }
             } else {
                 AnalysisNote(text: "営業CFと設備投資の開示がありません。")
@@ -237,16 +237,16 @@ enum FinancialHealthKind {
         switch self {
         case .business: "自己資本比率"
         case .bank:
-            years.contains { $0.cet1Ratio != nil } ? "CET1比率" : "自己資本比率（国内基準）"
-        case .insurance: "ESR"
+            years.contains { $0.cet1Ratio != nil } ? "中核の自己資本比率（CET1）" : "自己資本比率（国内基準）"
+        case .insurance: "保険会社の支払い余力（ESR）"
         }
     }
 
     var emptyMessage: String {
         switch self {
         case .business: "自己資本比率の開示がありません。"
-        case .bank: "自己資本比率（CET1比率または国内基準の比率）は、まだ取り込めていません。"
-        case .insurance: "ESR（経済価値ベースのソルベンシー比率）は、まだ取り込めていません。"
+        case .bank: "中核の自己資本比率（CET1）や国内基準の自己資本比率は、まだ取り込めていません。"
+        case .insurance: "保険会社の支払い余力（ESR）は、まだ取り込めていません。"
         }
     }
 }
@@ -495,6 +495,12 @@ struct FinancialHealthSection: View {
                 RuleMark(y: .value("規制の最低", minimum))
                     .foregroundStyle(Theme.textMuted)
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .annotation(position: .top, alignment: .leading, spacing: 2) {
+                        Text("規制の最低 \(Format.percent(minimum, digits: 1))")
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textMuted)
+                            .accessibilityHidden(true)
+                    }
                     .accessibilityLabel("規制の最低")
                     .accessibilityValue(Format.percent(minimum, digits: 1))
             }

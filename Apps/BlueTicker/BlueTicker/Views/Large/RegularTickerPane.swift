@@ -100,7 +100,7 @@ struct RegularTickerPane: View {
             Spacer(minLength: 8)
             if !usesSystemToolbar {
                 if let onSearch {
-                    iconButton("magnifyingglass", label: "銘柄を入れ替える", action: onSearch)
+                    iconButton("magnifyingglass", label: "会社を入れ替える", action: onSearch)
                 }
                 if let onSetMode {
                     modeSwitch(onSetMode)
@@ -117,7 +117,7 @@ struct RegularTickerPane: View {
     private func modeSwitch(_ onSetMode: @escaping (LargeScreenModel.Mode) -> Void) -> some View {
         HStack(spacing: 2) {
             modeButton(.full, symbol: "arrow.up.left.and.arrow.down.right", label: "全画面で見る", onSetMode)
-            modeButton(.dual, symbol: "rectangle.split.2x1", label: "2 銘柄を並べる", onSetMode)
+            modeButton(.dual, symbol: "rectangle.split.2x1", label: "2 社を並べる", onSetMode)
         }
         .padding(3)
         .background(Color.white.opacity(0.09), in: Capsule())
@@ -237,7 +237,7 @@ private struct SystemToolbar: ViewModifier {
                             onSetMode(pane.mode == .full ? .detail : .full)
                         }
                         .accessibilityAddTraits(pane.mode == .full ? .isSelected : [])
-                        Button("2 銘柄を並べる", systemImage: "rectangle.split.2x1") {
+                        Button("2 社を並べる", systemImage: "rectangle.split.2x1") {
                             onSetMode(.dual)
                         }
                     }

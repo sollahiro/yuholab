@@ -164,7 +164,7 @@ func registerRoutes(
             await serveStoredFinancials(
                 code: code, years: years, fields: fields, db: dbAvailable ? req.db : nil,
                 logger: req.logger),
-            notFoundMessage: "財務データは未集計です")
+            notFoundMessage: "財務データがまだありません")
     }
 
     // GET /v1/companies/{code}/waterfall?years=5
@@ -177,7 +177,7 @@ func registerRoutes(
         return makeStoredDataResponse(
             await serveStoredAnalysis(
                 code: code, years: years, db: dbAvailable ? req.db : nil, logger: req.logger),
-            notFoundMessage: "財務データは未集計です")
+            notFoundMessage: "財務データがまだありません")
     }
 
     // GET /v1/companies/{code}/waterfall/geography?years=5&fiscal_year=2026

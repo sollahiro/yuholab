@@ -188,7 +188,7 @@ final class StoryCompanyData {
 
     var sector: String { response?.sector ?? "" }
 
-    /// この会社で見せるカード。セグメント・地域は、読み終えて中身が無いときだけ外す。
+    /// この会社で見せるカード。セグメント・地域と、売上高・利益率・従業員数は、読み終えて中身が無いときだけ外す。
     /// キャッシュ創出力は銀行・保険・証券では外す。
     var availableCards: [StoryCardKind] {
         StoryCardKind.allCases.filter { kind in
@@ -199,9 +199,29 @@ final class StoryCompanyData {
                 !breakdownFinished || RegionSection.hasContent(breakdown)
             case .cashPower:
                 CashPowerSection.isShown(sector: sector)
+            case .performance, .businessProfit, .productivity:
+                hasFinancialContent(kind)
             default:
                 true
             }
+        }
+    }
+
+    /// 財務を読み終えるまでは出す（読み込み中・失敗の表示を載せるため）。
+    private func hasFinancialContent(_ kind: StoryCardKind) -> Bool {
+        guard let response else { return true }
+        let years = Format.chronological(response.years)
+        let currency = response.currency ?? Format.latestYear(response.years)?.currency
+        switch kind {
+        case .performance:
+            let shown = PerformanceSection.shownYears(response.years, latestH1: response.latestH1, currency: currency)
+            return PerformanceSection(years: shown, currency: currency).hasContent
+        case .businessProfit:
+            return BusinessProfitSection(years: years, currency: currency).hasContent
+        case .productivity:
+            return ProductivitySection(years: years, currency: currency).hasContent
+        default:
+            return true
         }
     }
 
@@ -224,7 +244,7 @@ final class StoryCompanyData {
             errorMessage = nil
         } catch APIClientError.http(let status, let message) where status == 404 {
             response = nil
-            errorMessage = message.isEmpty ? "財務データは未集計です" : message
+            errorMessage = message.isEmpty ? "財務データがまだありません" : message
         } catch {
             if response == nil {
                 errorMessage = error.localizedDescription

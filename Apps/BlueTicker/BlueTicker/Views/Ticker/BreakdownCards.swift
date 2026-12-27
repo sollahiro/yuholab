@@ -286,9 +286,10 @@ private struct RegionOmittedCard: View {
     private var note: String {
         switch reason {
         case "unavailable":
-            return "まだ取り込んでいません。"
+            // 未取り込みと「有報に記載が見つからない」の両方がここに来るので、見出しだけ出す。
+            return ""
         case "same_as_segment":
-            return "セグメント別\(salesName)と同じです。"
+            return "事業の区分と同じためです。"
         case "domestic_dominant_90pct":
             return "国内\(sales)が9割超のため、地域別の内訳は開示されていません。"
         case "region_not_disclosed":
@@ -296,7 +297,7 @@ private struct RegionOmittedCard: View {
         case "no_country_over_10pct":
             return "\(sales)の1割を超える国がないため開示なし。"
         case "domestic_immaterial_overseas":
-            return "海外は重要性が乏しいため、地域別の内訳は開示されていません。"
+            return "海外の割合が小さいため、地域別の内訳は開示されていません。"
         default:
             return "海外\(sales)がないため開示なし。"
         }
@@ -304,8 +305,7 @@ private struct RegionOmittedCard: View {
 
     private var headline: String {
         switch reason {
-        case "unavailable": return "未取得"
-        case "same_as_segment": return "セグメント情報に同じ"
+        case "unavailable": return "地域別の内訳は表示できません"
         default: return "地域別の開示はありません"
         }
     }
@@ -325,7 +325,9 @@ private struct RegionOmittedCard: View {
                 Text(headline)
                     .font(.headline)
                     .foregroundStyle(Theme.text)
-                AnalysisNote(text: note)
+                if !note.isEmpty {
+                    AnalysisNote(text: note)
+                }
             }
         }
     }
@@ -479,7 +481,7 @@ private struct MissingYearLegend: View {
             RoundedRectangle(cornerRadius: 2)
                 .fill(Theme.textMuted.opacity(0.55))
                 .frame(width: 10, height: 10)
-            Text("内訳なし（連結\(salesName)）")
+            Text("内訳なし（全体の\(salesName)）")
                 .font(.caption)
                 .foregroundStyle(Theme.textMuted)
         }
@@ -756,7 +758,7 @@ private struct StackedBarChart: View {
                     let changed = index < layout.columnBasisChanged.count && layout.columnBasisChanged[index]
                     context.draw(
                         context.resolve(
-                            Text(changed ? "切り方変更" : "再編").font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.textMuted.opacity(0.8))),
+                            Text(changed ? "分け方変更" : "再編").font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.textMuted.opacity(0.8))),
                         at: CGPoint(x: x(center), y: plotHeight + baseLabelBand + 6), anchor: .center)
                 }
                 // 棒の上の数字は区分の合計（マイナスの区分を差し引いた値）。折れ線の点と同じ値。
