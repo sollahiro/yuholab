@@ -29,6 +29,8 @@ struct StoryViewer: View {
     /// 操作の説明を出したか。最初の 1 回だけ出す。
 
     @State private var frame: StoryFrame
+    /// 別の会社へは左右のスワイプでだけ移る（`StorySession.swipeOnlyBetweenCompanies`）。
+    private let swipeOnlyBetweenCompanies: Bool
     @State private var cache = StoryDataCache()
     @State private var dragOffset: CGSize = .zero
     @State private var width: CGFloat = 0
@@ -105,6 +107,7 @@ struct StoryViewer: View {
         self.onDismissDrag = onDismissDrag
         self.hideHeaderIcon = hideHeaderIcon
         self.onHeaderIconFrame = onHeaderIconFrame
+        swipeOnlyBetweenCompanies = session.swipeOnlyBetweenCompanies
         let index = min(max(session.index, 0), max(session.companies.count - 1, 0))
         _frame = State(initialValue: StoryFrame(companies: session.companies, index: index, card: .performance))
     }
@@ -305,11 +308,11 @@ struct StoryViewer: View {
         return min(max((cardElapsed + running) / Self.autoAdvanceSeconds, 0), 1)
     }
 
-    /// 時間が来たら次のカードへ。最後の会社の最後のカードでは止まる。
+    /// 時間が来たら次のカードへ。次の会社へ自動で進めないときは、最後のカードで止まる。
     private func autoAdvance() {
         let cards = currentCards
         let isLastCard = effectiveCard(in: cards) == cards.last
-        if isLastCard, frame.index + 1 >= frame.companies.count { return }
+        if isLastCard, !advancesToNextCompany { return }
         next()
     }
 
@@ -469,10 +472,15 @@ struct StoryViewer: View {
         }
     }
 
-    /// カードの下の小さな案内。最後の会社の最後のカードでだけ、閉じ方を出す（次の会社へ進むときは何も出さない）。
+    /// タップと自動送りで、最後のカードから次の会社へ進むか。
+    private var advancesToNextCompany: Bool {
+        !swipeOnlyBetweenCompanies && frame.index + 1 < frame.companies.count
+    }
+
+    /// カードの下の小さな案内。右をタップすると閉じる最後のカードでだけ、閉じ方を出す（次の会社へ進むときは何も出さない）。
     private func hint(card: StoryCardKind, data: StoryCompanyData) -> String {
         guard card == data.availableCards.last else { return "" }
-        if frame.index + 1 < frame.companies.count { return "" }
+        if advancesToNextCompany { return "" }
         return "右をタップで閉じる"
     }
 
@@ -639,7 +647,7 @@ struct StoryViewer: View {
             frame.card = cards[index + 1]
             return
         }
-        if frame.index + 1 < frame.companies.count {
+        if advancesToNextCompany {
             moveCompany(by: 1)
         } else {
             onClose()
@@ -653,7 +661,7 @@ struct StoryViewer: View {
             frame.card = cards[index - 1]
             return
         }
-        if frame.index > 0 {
+        if frame.index > 0, !swipeOnlyBetweenCompanies {
             moveCompany(by: -1)
         }
     }

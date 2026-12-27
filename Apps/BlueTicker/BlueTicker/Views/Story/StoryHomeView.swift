@@ -111,7 +111,7 @@ struct StoryHomeView: View {
             if searchPresented {
                 StorySearchView { companies, index in
                     searchPresented = false
-                    open(companies, at: index)
+                    open(companies, at: index, swipeOnlyBetweenCompanies: true)
                 } onCancel: {
                     searchPresented = false
                 }
@@ -500,7 +500,10 @@ struct StoryHomeView: View {
 
     // MARK: - ストーリー
 
-    private func open(_ companies: [CompanyRef], at index: Int, from source: StorySession.Source = .other) {
+    private func open(
+        _ companies: [CompanyRef], at index: Int, from source: StorySession.Source = .other,
+        swipeOnlyBetweenCompanies: Bool = false
+    ) {
         guard companies.indices.contains(index), story == nil else { return }
         let company = companies[index]
         storyCompany = company
@@ -519,7 +522,9 @@ struct StoryHomeView: View {
             scrimOpacity = 0
             hero = iconImageFrame(source: source, code: company.code).map { StoryHero(company: company, from: $0) }
             heroProgress = 0
-            story = StorySession(companies: companies, index: index, source: source)
+            story = StorySession(
+                companies: companies, index: index, source: source,
+                swipeOnlyBetweenCompanies: swipeOnlyBetweenCompanies)
         }
         DispatchQueue.main.async {
             withAnimation(reduceMotion ? .linear(duration: 0.01) : .snappy(duration: Self.openDuration)) {

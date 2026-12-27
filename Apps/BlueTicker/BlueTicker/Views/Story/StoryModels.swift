@@ -13,6 +13,8 @@ struct StorySession: Identifiable, Equatable {
     var companies: [CompanyRef]
     var index: Int
     var source: Source = .other
+    /// 別の会社へは左右のスワイプでだけ移る（検索候補から開いたとき）。タップと自動送りはその会社の中に留まる。
+    var swipeOnlyBetweenCompanies = false
 }
 
 /// ホームのアイコンの画面上の位置（グローバル座標）。スクロールのたびに書き換わるので、観測しない入れ物に置く。
