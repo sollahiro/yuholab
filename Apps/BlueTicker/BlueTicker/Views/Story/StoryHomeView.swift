@@ -90,6 +90,8 @@ struct StoryHomeView: View {
     @State private var listPosition = ScrollPosition(edge: .top)
     /// リストの先頭より下へ引き下げている量（0 以下）。この分だけ中身を戻して、引き下げても行を動かさない。
     @State private var listPullDown: CGFloat = 0
+    /// リストが先頭より先へ送られているか。並べ替えの端の自動スクロールは、レールが出たままでもリストを送る。
+    @State private var listScrolledDown = false
     /// これだけ引き上げる（引き下げる）とレールを隠し切る（出し切る）。それまでは遊び。
     private static let trayToggleDistance: CGFloat = 36
 
@@ -223,9 +225,11 @@ struct StoryHomeView: View {
                 .offset(y: listPullDown)
             }
             // レールが出ている間はリストを動かさない（引き上げはレールを隠すだけ。リストの先頭の行が見えたまま隠れる）。
+            // ただしリストが途中の位置にあれば止めない（並べ替えやゴミ箱へのドラッグで送られたあと、指で戻せなくなる）。
             // VoiceOver ではリストを読み進められるよう、レールが出ていても動かせる。
             // 引き下げてレールを出した直後は、弾んで先頭へ戻り切るまで止めない（途中で止めると、ずれた位置のまま固まる）。
-            .scrollDisabled(draggingCode != nil || (!trayHidden && !voiceOverEnabled && !homeScrolling))
+            .scrollDisabled(
+                draggingCode != nil || (!trayHidden && !voiceOverEnabled && !homeScrolling && !listScrolledDown))
             .scrollPosition($listPosition)
             .scrollIndicators(.hidden)
             // リストが短くても、隠したあと先頭で引き下げられるように、いつも弾ませる。
@@ -242,6 +246,8 @@ struct StoryHomeView: View {
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
                 let pull = min(y, 0)
                 if pull != listPullDown { listPullDown = pull }
+                let scrolledDown = y > 0.5
+                if scrolledDown != listScrolledDown { listScrolledDown = scrolledDown }
                 trayScrolled(to: y)
             }
         }
