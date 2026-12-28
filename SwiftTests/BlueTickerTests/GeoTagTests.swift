@@ -101,6 +101,20 @@ import Testing
         #expect(resolve("NWE(北欧・西欧)") == .keys(["R:NORTHERN_EUROPE", "R:WESTERN_EUROPE"]))
     }
 
+    @Test func mapOnlyCountriesArePaintedButNotReadFromLabels() {
+        let table = GeoTags.regionExpansion()
+        // 下位の地域に足した国は上位にも入る。
+        #expect(table["R:AFRICA"]?.contains("LY") == true && table["R:AFRICA"]?.contains("ML") == true)
+        #expect(table["R:EUROPE"]?.contains("UA") == true && table["G:EMEA"]?.contains("UA") == true)
+        #expect(table["R:ASIA"]?.contains("AF") == true)
+        #expect(resolve("リビア").kind == .unresolved)
+    }
+
+    /// 国の一覧だけの変更では版が変わらない。ラベルの読み方を変えたら、この期待値を更新する（全行の付け直しが走る）。
+    @Test func versionIsKeptForStoredTags() {
+        #expect(GeoTags.seedFingerprint == "c42a2463")
+    }
+
     @Test func expansionToCountries() {
         #expect(GeoTags.countries(of: "JP") == ["JP"])
         #expect(GeoTags.countries(of: "R:EAST_ASIA").isSuperset(of: ["JP", "CN", "KR", "TW"]))
