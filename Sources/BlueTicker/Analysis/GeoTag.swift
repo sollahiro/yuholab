@@ -73,16 +73,41 @@ public enum GeoTags {
 
     // MARK: - 版
 
-    /// 埋め込み seed（マスタ＋別名辞書）の内容から決まる 8 桁の指紋（FNV-1a）。辞書を更新すると変わり、
-    /// 保存済みの結果（`geo_version`）が古いと判定される。
-    public static let seedFingerprint: String = {
+    /// ラベルの読み方を表す 8 桁の版。変わると保存済みの結果（`geo_version`）が古いと判定され、全行を付け直す。
+    /// 地域に含まれる国の一覧はタグに保存しないので、一覧を変えても版は変わらない（`labelFingerprint`）。
+    public static let seedFingerprint: String =
+        labelFingerprint == initialLabelFingerprint ? initialSeedFingerprint : labelFingerprint
+
+    /// 版の計算を「ラベルの読み方」に切り替えた時点の値と、そのとき保存済みだった版。切り替えだけで付け直さないための対応。
+    private static let initialLabelFingerprint = "5455b8fc"
+    private static let initialSeedFingerprint = "c42a2463"
+
+    /// 解釈結果を左右するものだけの指紋: 別名辞書、読み取りに使う名称、キーどうしの包含（並記の解釈に使う）。
+    static let labelFingerprint: String = {
+        let names = seed.nameToKey.map { "\($0.key)=\($0.value):\(seed.entityTypes[$0.value] ?? "")" }.sorted()
+        let keys = Set(seed.nameToKey.values).sorted()
+        let sets = keys.map { countries(of: $0) }
+        var supersets: [String] = []
+        for (i, outer) in keys.enumerated() {
+            for (j, inner) in keys.enumerated() where i != j && !sets[j].isEmpty && sets[i].isSuperset(of: sets[j]) {
+                supersets.append("\(outer)>\(inner)")
+            }
+        }
+        let lines = names + supersets
+        return fingerprint(Array(lines.joined(separator: "\n").utf8) + Array(GeoTagSeed.aliasesJSON.utf8))
+    }()
+
+    /// `GET /v1/geo/regions` の ETag。地図だけの行も含むマスタ全体の指紋。
+    public static let mapFingerprint: String = fingerprint(Array(GeoTagSeed.masterJSON.utf8))
+
+    private static func fingerprint(_ bytes: [UInt8]) -> String {
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in Array(GeoTagSeed.masterJSON.utf8) + Array(GeoTagSeed.aliasesJSON.utf8) {
+        for byte in bytes {
             hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
         }
         let hex = String(hash, radix: 16)
         return String(repeating: "0", count: max(0, 16 - hex.count)) + hex.prefix(8)
-    }()
+    }
 
     // MARK: - マスタ
 
@@ -283,6 +308,8 @@ public enum GeoTags {
         var names: [String: String] = [:]
         for entity in master.entities {
             types[entity.key] = entity.type
+            // 地図だけの国は、ラベルの解釈には使わない（使うなら `mapOnly` を外す。版が変わり付け直しになる）。
+            if entity.mapOnly == true { continue }
             for name in [entity.name] + entity.names {
                 let normalized = normalize(name)
                 if names[normalized] == nil { names[normalized] = entity.key }
@@ -303,6 +330,7 @@ public enum GeoTags {
             var type: String
             var name: String
             var names: [String]
+            var mapOnly: Bool?
         }
         struct Relation: Decodable {
             var from: String

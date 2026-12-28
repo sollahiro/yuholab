@@ -136,14 +136,15 @@ private func send(
             #expect(countries?.contains("US") == true)
             #expect(countries == countries?.sorted())
 
+            let etag = "\"\(GeoTags.mapFingerprint)\""
             let request = Request(
                 application: app, method: .GET, url: URI(string: "/v1/geo/regions"),
-                headersNoUpdate: ["If-None-Match": "\"\(version ?? "")\""],
+                headersNoUpdate: ["If-None-Match": etag],
                 collectedBody: nil, remoteAddress: nil, logger: app.logger,
                 on: app.eventLoopGroup.next())
             let response = try await app.responder.respond(to: request).get()
             #expect(response.status == .notModified)
-            #expect(response.headers.first(name: .eTag) == "\"\(version ?? "")\"")
+            #expect(response.headers.first(name: .eTag) == etag)
         }
     }
 

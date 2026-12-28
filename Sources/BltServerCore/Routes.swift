@@ -95,10 +95,10 @@ func registerRoutes(
 
     // GET /v1/geo/regions: 地図用の展開表（地域・グループのキー → 含まれる国 ISO alpha-2）。
     // 辞書（assets/geo）だけから作る静的な応答で DB には触れない。`version` は行の `geo_version` の後半
-    // （辞書の指紋）と同じ。ETag と長めのキャッシュを付ける。公開 OpenAPI・skills には出さない（private）。
+    // （辞書の指紋）と同じ。ETag は地図だけの国も含む指紋。ETag と長めのキャッシュを付ける。公開 OpenAPI・skills には出さない（private）。
     v1.get("geo", "regions") { req async -> Response in
         let version = GeoTags.seedFingerprint
-        let etag = "\"\(version)\""
+        let etag = "\"\(GeoTags.mapFingerprint)\""
         let response: Response
         if req.headers.first(name: .ifNoneMatch) == etag {
             response = Response(status: .notModified)
