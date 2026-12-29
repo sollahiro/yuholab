@@ -30,7 +30,7 @@ struct ChatCompletionEndpoint: Sendable {
     var supportsJsonSchema: Bool = true
     var timeoutSeconds: Double = 60
     var provider: LLMProvider = .openrouter
-    /// 省略時はプロバイダ既定。Overview は 1024（Gemini 2.5 の思考と JSON が 200 だと切れる）。
+    /// 省略時はプロバイダ既定。Overview は 4096（思考の分も上限に含まれ、1024 だと Haiku 5.5 の JSON が途中で切れる）。
     var maxTokens: Int? = nil
 }
 
