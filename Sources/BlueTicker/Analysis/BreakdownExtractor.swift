@@ -723,6 +723,29 @@ enum BreakdownExtractor {
     private static let currentPeriodMarkerPattern = try! NSRegularExpression(
         pattern: "^(当連結会計年度|当事業年度|当会計期間|当連結会計期間|当期)")
 
+    /// 省略理由の辞書で決まらないときに意思決定モデルへ渡す当期の文。「省略」を含み、地域の話をしている文だけ。
+    static func geographyOmissionCandidateSentences(xbrlDir: URL) -> [String] {
+        geographyOmissionCandidates(blocks: segmentNoteSentenceBlocks(xbrlDir: xbrlDir))
+    }
+
+    static func geographyOmissionCandidates(
+        blocks: [(sentences: [String], isPriorContext: Bool)]
+    ) -> [String] {
+        let markers = ["本邦", "日本", "国内", "海外", "国外", "地域", "所在地"]
+        var seen = Set<String>()
+        var result: [String] = []
+        for block in blocks where !block.isPriorContext {
+            for sentence in splitCurrentAndPriorPeriodSentences(block.sentences).current {
+                guard sentence.contains("省略"), markers.contains(where: sentence.contains),
+                      !["有形固定資産", "非流動資産", "のれん", "減損"].contains(where: sentence.contains),
+                      seen.insert(sentence).inserted
+                else { continue }
+                result.append(sentence)
+            }
+        }
+        return Array(result.prefix(8))
+    }
+
     /// 1 つの TextBlock の文を、当期の文と前期の文に分ける。「前連結会計年度（自…至…）」「当連結会計年度（自…至…）」のような
     /// 短い見出し行で切り替わる。前期の見出しが無いブロックは全部当期。
     static func splitCurrentAndPriorPeriodSentences(_ sentences: [String]) -> (current: [String], prior: [String]) {

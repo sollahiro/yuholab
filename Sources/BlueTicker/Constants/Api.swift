@@ -8,6 +8,8 @@ public enum Api {
     /// セグメント注記の Decisions API。Chat Completions の `/api/v1` とは別パス。
     static let openrouterDecisionsURL = "https://openrouter.ai/api/alpha/decisions"
     static let openrouterDecisionsModel = "typesafe/jev-1.16"
+    /// 地域別の省略理由の判定（Liquid d1。版は固定する）。
+    static let openrouterGeographyOmissionModel = "liquid/d1.3-ultra"
 
     // 検索キャッシュ TTL（日）
     static let searchEmptyTTLDays = 1
