@@ -67,7 +67,8 @@ public struct GeoRowTag: Codable, Sendable, Equatable {
         var object: [String: Any] = ["kind": kind]
         if !keys.isEmpty { object["keys"] = keys }
         if let parent { object["parent"] = parent }
-        if !base.isEmpty { object["base"] = base }
+        // 1 つなら文字列で返す（公開済みのアプリ 1.3.0 は文字列しか読めず、配列だと応答全体を読めない）。
+        if base.count == 1 { object["base"] = base[0] } else if !base.isEmpty { object["base"] = base }
         if !except.isEmpty { object["except"] = except }
         if let reason { object["reason"] = reason }
         return object
