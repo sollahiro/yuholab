@@ -71,6 +71,11 @@ public enum AmountUnit {
         return yenScale(containedIn: text)?.multiplier
     }
 
+    /// 単位語を含む文字列の外貨の単位（「千米ドル」など）。円建てと未知の語は nil。
+    static func foreignScale(containedIn text: String) -> CaptionScale? {
+        prefixedCaptionScales.first { $0.currency != jpy && text.contains($0.token) }
+    }
+
     /// 文字列に含まれる円建ての接頭辞付き単位語のうち、倍率が最大のもの（十億円を含めば億円とは数えない）。
     static func yenScale(containedIn text: String) -> CaptionScale? {
         prefixedCaptionScales

@@ -337,8 +337,10 @@ enum GeographyBreakdownLLMNormalizer {
         }
 
         let segmentLabels = rows.filter { $0.rowKind == "segment" }.map(\.labelRaw)
+        // 国名だけの表（ブラジル・ガイアナなど）は地域語を含まないので、地理の辞書でも判定する。
         let hasGeographyLikeLabel = segmentLabels.contains { label in
             Xbrl.segmentGeographyLabelKeywordsJa.contains { label.contains($0) }
+                || isDictionaryCountryName(label)
         }
         if !hasGeographyLikeLabel {
             needsReview = true
@@ -909,6 +911,14 @@ enum GeographyBreakdownLLMNormalizer {
             RevenueTableCandidates.isAggregateColumnHeader($0.value)
         }
         return totals.keys.sorted().last ?? selected
+    }
+
+    /// ラベル全体が辞書の国（の並記）と読めるか。1 文字の別名（「米」はコメの意味でも出る）は数えない。
+    static func isDictionaryCountryName(_ label: String) -> Bool {
+        guard GeoTags.normalize(label).count >= 2 else { return false }
+        let resolution = GeoTags.resolve(label)
+        return resolution.kind == .keys && !resolution.keys.isEmpty
+            && resolution.keys.allSatisfy { GeoTags.entityType(of: $0) == "COUNTRY" }
     }
 
     static func looksLikeGeographyLabel(_ label: String) -> Bool {

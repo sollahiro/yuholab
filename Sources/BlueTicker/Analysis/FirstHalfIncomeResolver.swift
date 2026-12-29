@@ -19,6 +19,8 @@ enum FirstHalfIncomeResolver {
         /// 「営業利益」として読めたときだけ（経常利益・事業利益などのフォールバックは入れない）。
         var operatingProfit: Double?
         var netProfit: Double?
+        /// 上期累計の金額の通貨（ISO 4217）。通期と違う通貨の値は付けない。読めなければ nil。
+        var currency: String? = nil
     }
 
     /// 書類種別ごとに当期の上期累計として読むコンテキスト（優先順）。
@@ -29,9 +31,27 @@ enum FirstHalfIncomeResolver {
     }
 
     static func resolve(xbrlDir: URL, docTypeCode: String) -> Values {
-        resolve(
-            tagElements: XBRLUtils.collectAllNumericElements(in: xbrlDir, nilAsZero: false),
-            docTypeCode: docTypeCode)
+        let facts = XBRLUtils.collectAllNumericFacts(in: xbrlDir, nilAsZero: false)
+        var values = resolve(
+            tagElements: XBRLUtils.factIndexToNumericElements(facts), docTypeCode: docTypeCode)
+        values.currency = currency(facts: facts, docTypeCode: docTypeCode)
+        return values
+    }
+
+    /// 上期累計コンテキストの金額 fact で最も多い通貨（1株当たり金額は数えない）。
+    static func currency(facts: XbrlFactIndex, docTypeCode: String) -> String? {
+        let contexts = currentContexts(docTypeCode: docTypeCode)
+        let targets = Set(contexts + contexts.map { $0 + "_NonConsolidatedMember" })
+        var counts: [String: Int] = [:]
+        for ctxMap in facts.values {
+            for (ctx, fact) in ctxMap where targets.contains(ctx) {
+                guard !AmountUnit.isPerShare(unitRef: fact.unitRef),
+                    let currency = AmountUnit.currency(unitRef: fact.unitRef)
+                else { continue }
+                counts[currency, default: 0] += 1
+            }
+        }
+        return counts.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key
     }
 
     static func resolve(tagElements: XbrlTagElements, docTypeCode: String) -> Values {
@@ -143,7 +163,7 @@ public struct StoredFirstHalfState: Sendable, Equatable {
 
 /// 上期の書類 1 件の読み取り結果。金額は円。読めた値が無ければすべて nil（書類は読めた）。
 public enum FirstHalfIncomeReadResult: Sendable, Equatable {
-    case values(sales: Double?, operatingProfit: Double? = nil, netProfit: Double?)
+    case values(sales: Double?, operatingProfit: Double? = nil, netProfit: Double?, currency: String? = nil)
     /// ダウンロードできなかった（次回また読む）。
     case failed
 }
@@ -244,9 +264,22 @@ extension FinancialsResponse {
     /// - 営業利益は、その年度（`latest_h1` は最新の通期）の営業利益が「営業利益」のときだけ採る
     ///   （銀行の業務純益・経常利益・事業利益の会社は通期と定義がそろわない）。
     /// - `latest_h1` は最新の通期より後の年度のときだけ置く。
+    /// - 書類の通貨が通期の年度（`latest_h1` は最新の通期）の通貨と違うときは、金額を付けない
+    ///   （6269 の 2021 年第2四半期は円建て、通期はドル建て）。
     public mutating func applyFirstHalf(
-        _ target: FirstHalfTarget, sales: Double?, operatingProfit: Double? = nil, netProfit: Double?
+        _ target: FirstHalfTarget, sales: Double?, operatingProfit: Double? = nil, netProfit: Double?,
+        currency: String? = nil
     ) {
+        var sales = sales
+        var operatingProfit = operatingProfit
+        var netProfit = netProfit
+        let fullYear =
+            target.isLatest
+            ? years.max { ($0.fyEnd ?? "") < ($1.fyEnd ?? "") }
+            : years.first { ($0.fyEnd ?? "").hasPrefix(target.fyEnd) }
+        if let currency, let fullYear, currency != (fullYear.currency ?? AmountUnit.jpy) {
+            (sales, operatingProfit, netProfit) = (nil, nil, nil)
+        }
         let salesMillions = sales.map { $0 / Financial.millionYen }
         let operatingProfitMillions = operatingProfit.map { $0 / Financial.millionYen }
         let netProfitMillions = netProfit.map { $0 / Financial.millionYen }
