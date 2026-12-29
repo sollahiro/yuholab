@@ -1007,6 +1007,10 @@ enum BreakdownExtractor {
     /// 省略の語を必須にし、事業の説明（「国内売上が大部分を占めている」）だけの文は拾わない。
     private static let geographyDomesticMajorityPattern = try! NSRegularExpression(
         pattern: "(本邦(?!以外)|日本(?!以外)|国内(?!外))[^。]{0,40}(売上|収益|収入)[^。]{0,60}(大部分|大半|ほとんど|ほぼすべて|ほぼ全て)を占め[^。]{0,40}省略")
+    /// 「本邦以外の外部顧客への売上高のうち、…10％以上を占める相手がいない」（431A）。日本が 90％超と読む
+    /// （2026-12-29 そらひろ決定）。「一国で10％を超える国はない」は下の別パターン。
+    private static let geographyOverseasNoCounterpartyPattern = try! NSRegularExpression(
+        pattern: "本邦以外の外部顧客への(売上高|売上収益)のうち[^。]{0,40}(10|１０)\\s*(％|%|パーセント)以上を占める(相手|相手先)が(ない|いない|存在しない)[^。]{0,20}省略")
     /// 顧客の地域別に売上・収益を把握できないため地域ごとの記載をしない（銀行。8304）。
     /// 売上・収益の語と「記載しない」を必須にし、有形固定資産だけの省略文は拾わない。
     private static let geographyNotTrackableByRegionPattern = try! NSRegularExpression(
@@ -1166,6 +1170,7 @@ enum BreakdownExtractor {
         if normalized.contains(where: { s in
             matches(geographyDomesticDominantPattern, s) || matches(geographyDomesticMajorityPattern, s)
                 || matches(geographyDomesticShareNinetyPattern, s)
+                || matches(geographyOverseasNoCounterpartyPattern, s)
                 || geographyOverseasSmallPatterns.contains { matches($0, s) }
         }) {
             return breakdownNotApplicableDomesticDominant90pct

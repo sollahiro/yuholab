@@ -22,6 +22,16 @@ import Testing
         #expect(await classify("none_of_these", 0.99) == nil)
     }
 
+    @Test("10%以上の相手がいないという省略は日本90%超と読む（431A）")
+    func readsNoOverseasCounterpartyAsDomesticDominant() {
+        #expect(BreakdownExtractor.classifyGeographyOmission(sentences: [
+            "本邦以外の外部顧客への売上高のうち、損益計算書の売上高の10％以上を占める相手がいないため、記載を省略しております。"
+        ]) == breakdownNotApplicableDomesticDominant90pct)
+        #expect(BreakdownExtractor.classifyGeographyOmission(sentences: [
+            "本邦以外の外部顧客への売上高のうち、一国に係る金額が連結損益計算書の売上高の10％を超える国はないため、記載を省略しております。"
+        ]) != breakdownNotApplicableDomesticDominant90pct)
+    }
+
     @Test("当期の地域の省略文だけをモデルに渡す")
     func picksCurrentPeriodGeographySentences() {
         let sales = "売上高はその90％超が日本国内の売上高であるため、記載を省略しております。"
