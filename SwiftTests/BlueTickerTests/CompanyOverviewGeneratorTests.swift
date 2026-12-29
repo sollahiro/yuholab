@@ -255,21 +255,50 @@ private actor ScriptedChat: ChatCompleting {
         #expect(await client.callCount() == 1)
     }
 
-    @Test func clipsOverflowAtCommaWithoutRepair() async throws {
+    @Test func repairsOverflowInsteadOfCutting() async throws {
         let overflow =
-            "IoTプラットフォーム「SORACOM」を提供し、IoTデバイス、IoT SIM、通信回線、データ保存・可視化アプリケーション、ネットワークサービスなどを国内および海外向けで手がける。"
+            "ゴルフ場向けにGPS技術を用いたゴルフカート運行管理システム「マーシャルナビ」を手がける。幼稚園・保育園向け管理システム「コミュなび」や、スマートウォッチを使った健康見守りサービスも提供する。"
+        let fixed =
+            "ゴルフカート運行管理システム「マーシャルナビ」を主力に、幼稚園・保育園向け管理システム「コミュなび」や、スマートウォッチを使った健康見守りサービスを手がける。"
         #expect(overflow.count > companyOverviewMaxChars)
-        let client = try ScriptedChat(replies: [reply(overview: overflow)])
+        #expect(fixed.count <= companyOverviewMaxChars)
+        let client = try ScriptedChat(replies: [reply(overview: overflow), reply(overview: fixed)])
         let draft = await CompanyOverviewGenerator.generate(
-            input: input("IoT通信プラットフォームの提供。"), client: client,
+            input: input("ゴルフ関連、コミュなび、健康見守り。"), client: client,
             model: companyOverviewDefaultModel)
         #expect(draft.ok)
-        #expect(draft.clipped)
-        #expect(
-            draft.overview
-                == "IoTプラットフォーム「SORACOM」を提供し、IoTデバイス、IoT SIM、通信回線、データ保存・可視化アプリケーション。")
-        #expect(draft.attempts == 1)
-        #expect(await client.callCount() == 1)
+        #expect(!draft.clipped)
+        #expect(draft.overview == fixed)
+        #expect(draft.attempts == 2)
+        let users = await client.users
+        #expect(users[1].contains("事業は落とさず"))
+        #expect(users[1].contains(overflow))
+    }
+
+    @Test func overflowThatNeverFitsFailsWithoutCutting() async throws {
+        let overflow = "調味料を手がける。" + String(repeating: "販", count: 90) + "を行う。"
+        let client = try ScriptedChat(replies: [
+            reply(overview: overflow), reply(overview: overflow), reply(overview: overflow),
+        ])
+        let draft = await CompanyOverviewGenerator.generate(
+            input: input("調味料の製造販売。"), client: client, model: companyOverviewDefaultModel)
+        #expect(!draft.ok)
+        #expect(!draft.clipped)
+        #expect(draft.overview == overflow)
+        #expect(draft.attempts == companyOverviewMaxAttempts)
+    }
+
+    @Test func overflowDesumasuIsShortenedNotKeptAtSameLength() async throws {
+        let overflow = String(repeating: "販", count: 90) + "を行います。"
+        let client = try ScriptedChat(replies: [
+            reply(overview: overflow), reply(overview: "調味料の製造販売を手がける。"),
+        ])
+        let draft = await CompanyOverviewGenerator.generate(
+            input: input("調味料の製造販売。"), client: client, model: companyOverviewDefaultModel)
+        #expect(draft.ok)
+        let users = await client.users
+        #expect(users[1].contains("字以下に書き直す"))
+        #expect(!users[1].contains("長さは変えず"))
     }
 
     @Test func doesNotSalvageConnectiveStemWithStop() async throws {
@@ -288,7 +317,7 @@ private actor ScriptedChat: ChatCompleting {
         #expect(await client.callCount() == 2)
     }
 
-    @Test func overflowConnectiveShiCommaGoesToRepair() async throws {
+    @Test func overflowGoesToRepair() async throws {
         let overflow = "自動車を製造し、" + String(repeating: "販", count: 80) + "する。"
         let fixed = "自動車の製造販売を手がける。"
         let client = try ScriptedChat(replies: [

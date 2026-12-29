@@ -14,7 +14,7 @@ enum CompanyOverviewGenerator {
     - 会計基準の前置き、子会社数、「詳細は注記○」などの参照、沿革、関係会社一覧、事業系統図の会社名羅列は使わない。本文に既に出ているセグメント名は参照先ではなく材料として使う。
     - 複数事業があるときは主要なものを2〜3個までに絞る。
     - applicable を false にするのは入力が空のときに限る。セグメント名が一つでもあれば読める。
-    - 日本語。1〜2文。長さの目安は50〜80字（句読点・空白を含む）。必要な主力の製品・サービス・セグメントが揃っていれば、情報量が少ないときに無理に足して長くしない。90字を超えたら失敗。
+    - 日本語。1〜2文。長さの目安は50〜80字（句読点・空白を含む）。必要な主力の製品・サービス・セグメントが揃っていれば、情報量が少ないときに無理に足して長くしない。90字を超えたら失敗。収まらないときは、事業を落とさず修飾語を削る。
     - 「何をしている会社か」だけ。金額・件数・比率・成長率・目標・年度を書かない。
     - 買い推奨・投資判断・銘柄コードを書かない。
     - 社名は必要なら一度だけ。株式会社は付けない。
@@ -65,25 +65,18 @@ enum CompanyOverviewGenerator {
         var parsed = parsedFirst
         var verdict = evaluateReply(parsed, raw: raw)
         var clipped = false
-        func salvageOverflowOrStop() {
-            guard parsed.applicable, case .invalid(let why) = verdict else { return }
-            let clippedText: String?
-            if parsed.overview.count > companyOverviewMaxChars {
-                clippedText = CompanyOverviewRules.clip(parsed.overview)
-            } else if why.contains("言い切りの句点") {
-                clippedText = parsed.overview + "。"
-            } else {
-                clippedText = nil
-            }
-            guard let clippedText,
-                case .ok = CompanyOverviewRules.evaluate(applicable: true, overview: clippedText)
+        // 句点の付け忘れだけはここで足す。上限超は文を切らず、書き直しへ回す
+        // （切ると述語が落ちたり、後ろの事業が抜けたりする）。
+        func appendMissingStop() {
+            guard parsed.applicable, case .invalid(let why) = verdict, why.contains("言い切りの句点"),
+                case .ok = CompanyOverviewRules.evaluate(
+                    applicable: true, overview: parsed.overview + "。")
             else { return }
-            parsed.overview = clippedText
+            parsed.overview += "。"
             clipped = true
             verdict = .ok
         }
-        // 句点・読点で切れる長さ超過は書き直し LLM に回さず、ここで確定する。
-        salvageOverflowOrStop()
+        appendMissingStop()
         // 系統図のみ等で applicable=false のときは同じ本文を3回直さず、呼び出し側の
         // 「報告セグメントの概要」フォールバックへ渡す。最後の入力（フォールバック本体、
         // またはフォールバックが空の本文）は retryWhenApplicableFalse で書き直す。
@@ -106,14 +99,14 @@ enum CompanyOverviewGenerator {
                 }
                 parsed = candidate
                 verdict = evaluateReply(parsed, raw: raw)
-                salvageOverflowOrStop()
+                appendMissingStop()
             } catch {
                 printError("CompanyOverviewGenerator: repair LLM呼び出し失敗: \(error)\n")
                 break
             }
         }
 
-        salvageOverflowOrStop()
+        appendMissingStop()
         let overview = parsed.overview
 
         let ok: Bool
@@ -179,6 +172,18 @@ enum CompanyOverviewGenerator {
                 入力に事業・セグメントの記述がある。製品名は無くてよい。報告セグメント名だけで書く。applicable は true。会計基準の前置きと系統図と「詳細は注記」は使わない。\(style)
                 """
         }
+        // 上限超はほかの不適より先に直す（下の分岐は長さを保つ）。
+        if n > companyOverviewMaxChars {
+            var fixes = ""
+            if detail.contains("ですます") { fixes += "です・ます調は使わない。" }
+            if detail.contains("報告セグメント") || detail.contains("セグメントの数え上げ") {
+                fixes += "「報告セグメント」「Nつのセグメントで事業を行う」の枠は書かない。"
+            }
+            return """
+                次の日本語は\(n)字。句読点込みで\(companyOverviewMaxChars)字以下に書き直す。挙げている事業は落とさず、製品の説明や修飾語を削って縮める。文を途中で切らず、述語まで書いて言い切る。\(fixes)\(style) 新しい事業を足さず、数字・年度・目標は残さない。
+                \(current)
+                """
+        }
         if detail.contains("ですます") {
             return """
                 \(style) 長さは変えず、新しい事実は足さない。情報量が少なければ無理に長くしない。
@@ -188,12 +193,6 @@ enum CompanyOverviewGenerator {
         if detail.contains("報告セグメント") || detail.contains("セグメントの数え上げ") {
             return """
                 「報告セグメント」「Nつのセグメントで事業を行う」の枠は書かない。名前を事業の列挙として使う。\(style)
-                \(current)
-                """
-        }
-        if n > companyOverviewMaxChars {
-            return """
-                次の日本語は\(n)字。句読点込みで\(companyOverviewMaxChars)字以下に短縮する。\(style) 新しい事業を足さず、数字・年度・目標は残さない。情報量が少なければ無理に長くしない。
                 \(current)
                 """
         }
