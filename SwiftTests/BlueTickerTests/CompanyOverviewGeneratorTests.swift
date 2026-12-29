@@ -271,7 +271,7 @@ private actor ScriptedChat: ChatCompleting {
         #expect(draft.overview == fixed)
         #expect(draft.attempts == 2)
         let users = await client.users
-        #expect(users[1].contains("事業は落とさず"))
+        #expect(users[1].contains("主要事業は必ず残す"))
         #expect(users[1].contains(overflow))
     }
 
