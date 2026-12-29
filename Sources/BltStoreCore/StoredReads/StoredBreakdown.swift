@@ -181,7 +181,11 @@ private func loadStoredAxisBreakdown(
 /// 結果が無い行・`label_raw` が一致しない行にはキーを出さない。
 private func breakdownJSONObject(_ row: CompanyBreakdown) -> [String: Any] {
     var object = row.payload.jsonObject()
-    guard let tags = row.geoTags, !tags.isEmpty,
+    // 地域の区分の書類は読み出し時に付け直す（保存済みの列は `business` の行が欠けていることがある）。
+    let stored = row.geoTags
+    let tags =
+        GeoRowTagging.isRegionSegmentation(row.payload) ? GeoRowTagging.tags(for: row.payload) : stored
+    guard let tags, !tags.isEmpty,
         var rowObjects = object["rows"] as? [[String: Any]],
         rowObjects.count == row.payload.rows.count
     else { return object }

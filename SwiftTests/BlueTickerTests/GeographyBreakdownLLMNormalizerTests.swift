@@ -809,4 +809,29 @@ struct GeographyBreakdownLLMNormalizerTests {
         #expect(state["table_truncated"] as? Bool == true)
         #expect(state["table_markdown"] as? String == String(repeating: "x", count: 40))
     }
+
+    private func regionRows(_ items: [(String, Double)]) -> [BreakdownRow] {
+        items.map {
+            BreakdownRow(labelRaw: $0.0, amount: $0.1, share: nil, profit: nil, rowKind: "segment")
+        }
+    }
+
+    private func demoted(_ items: [(String, Double)], target: Double) -> [String] {
+        GeographyBreakdownLLMNormalizer.demotingDoubleCountedRows(regionRows(items), targets: [target])
+            .filter { $0.rowKind == "subtotal" }.map(\.labelRaw)
+    }
+
+    /// 5013・7453・7867・5449・7729 の実データ（百万円）。
+    @Test func unmarkedSubsetAndSubtotalColumnsAreDemotedWhenTheSumMatches() {
+        #expect(demoted([("日本", 19643), ("南北アメリカ", 22523), ("アメリカ", 18123), ("中国", 1486), ("東南アジア／インド", 7512)], target: 51165) == ["アメリカ"])
+        #expect(demoted([("日本", 510989), ("欧州", 28018), ("アジア・オセアニア", 360304), ("中国大陸", 190792), ("北米", 24279)], target: 923592) == ["中国大陸"])
+        #expect(demoted([("日本", 179854), ("北米", 45400), ("内アメリカ", 43551), ("その他", 45200)], target: 270455) == ["内アメリカ"])
+        #expect(demoted([("日本", 66812), ("海外", 28284), ("インドネシア", 15841), ("韓国", 6605), ("その他", 5836)], target: 95096) == ["海外"])
+        #expect(demoted([("日本", 39664), ("東アジア/中国", 44853), ("東アジア/台湾", 29641), ("東アジア/韓国", 16746), ("東アジア/その他", 73), ("東アジア/(計)", 91315), ("東南アジア", 13590), ("その他地域", 22268)], target: 166839) == ["東アジア/(計)"])
+    }
+
+    @Test func rowsAreKeptWhenTheSumAlreadyMatchesOrNoRowExplainsTheExcess() {
+        #expect(demoted([("日本", 60), ("北米", 30), ("米国", 10)], target: 100).isEmpty)
+        #expect(demoted([("日本", 60), ("欧州", 30), ("アジア", 30)], target: 100).isEmpty)
+    }
 }
