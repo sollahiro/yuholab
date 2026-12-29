@@ -3664,8 +3664,14 @@ enum BreakdownExtractor {
             })
             let splitByContext = blockPeriods.contains("前期") && blockPeriods.contains("当期")
             for block in blocksByTag[tag] ?? [] {
-                guard !block.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                      block.content.lowercased().contains("<table") else { continue }
+                var content = block.content
+                if !content.lowercased().contains("<table") {
+                    // 地域別の専用ブロックだけは、表を使わず 1 行で書いた開示も表にして読む。
+                    guard dedicatedTags.contains(block.tag), dedicatedHeading == "地域ごとの情報",
+                          let table = inlineRegionSalesTable(fromHtml: content)
+                    else { continue }
+                    content = table
+                }
                 if dedicatedTags.contains(block.tag) {
                     // 収益認識関係だけ脚注段落を候補に含める（セグメント情報の表件数 golden を変えない）
                     let includeFootnotes = dedicatedHeading == revenueRecognitionHeading
@@ -3677,7 +3683,7 @@ enum BreakdownExtractor {
                         || dedicatedHeading == productOrServiceHeading
                         ? periodLabel(fromContextRef: block.contextRef) : nil
                     let blockTables = allTablesFromHtml(
-                        block.content, defaultHeading: dedicatedHeading,
+                        content, defaultHeading: dedicatedHeading,
                         includeFootnotes: includeFootnotes,
                         skipGeographyAssetMetricTables: skipGeographyAssetMetricTables,
                         defaultPeriod: contextPeriod,
@@ -3697,7 +3703,7 @@ enum BreakdownExtractor {
                     // mixed は1つの contextRef 配下に前期・当期 HTML が同居しうるため
                     // contextRef フォールバックは付けず、見出し直前テキストで判定する。
                     tables.append(contentsOf: keywordTablesFromHtml(
-                        block.content,
+                        content,
                         keywords: mixedKeywords,
                         headingExclusionKeywords: mixedHeadingExclusionKeywords
                             + (skipGeographyAssetMetricTables
@@ -3723,6 +3729,44 @@ enum BreakdownExtractor {
             }
         }
         return tables
+    }
+
+    private static let inlineRegionEntryPattern = try! NSRegularExpression(
+        pattern: #"([^0-9\s、,。:：()（）]+)\s*([0-9][0-9,]*)\s*(百万円|千円)"#)
+
+    /// 「日本 1,036,932千円 アジア 136,056千円 合計 1,172,988千円」（2388 S100ZR2Z）を表の HTML にする。
+    /// 見出し以外の文字が残らず、単位が 1 つで、内訳の和が合計と一致するときだけ。それ以外は nil。
+    static func inlineRegionSalesTable(fromHtml html: String) -> String? {
+        let text = html
+            .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "&#160;", with: " ")
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+            .precomposedStringWithCompatibilityMapping
+        let ns = text as NSString
+        let matches = inlineRegionEntryPattern.matches(
+            in: text, range: NSRange(location: 0, length: ns.length))
+        guard matches.count >= 3 else { return nil }
+        let entries = matches.map { match in
+            (label: ns.substring(with: match.range(at: 1)),
+             amount: ns.substring(with: match.range(at: 2)),
+             unit: ns.substring(with: match.range(at: 3)))
+        }
+        var rest = text
+        for match in matches.reversed() {
+            rest = (rest as NSString).replacingCharacters(in: match.range, with: "")
+        }
+        rest = rest.replacingOccurrences(of: #"\(1\)|売上高|\s"#, with: "", options: .regularExpression)
+        let values = entries.compactMap { Double($0.amount.replacingOccurrences(of: ",", with: "")) }
+        guard rest.isEmpty, Set(entries.map(\.unit)).count == 1, values.count == entries.count,
+              let last = entries.last, last.label == "合計" || last.label == "計",
+              let total = values.last,
+              abs(values.dropLast().reduce(0, +) - total) <= Double(entries.count),
+              entries.dropLast().contains(where: { entry in
+                  Xbrl.segmentGeographyLabelKeywordsJa.contains(where: entry.label.contains)
+              })
+        else { return nil }
+        let rows = entries.map { "<tr><td>\($0.label)</td><td>\($0.amount)</td></tr>" }.joined()
+        return "<p>(単位：\(last.unit))</p><table><tr><td></td><td>売上高</td></tr>\(rows)</table>"
     }
 
     /// 『…』で囲まれた部分は他注記・基準書名の引用であり見出しではない
