@@ -12,14 +12,11 @@ public enum GeographicSegmentYears {
         public var tag: GeoRowTag?
     }
 
-    /// 区分の行がすべて `segment_basis=geographic`（2 行以上）で、外部売上のある行が 2 行以上のときの行。
+    /// 区分が全部地域（`GeoRowTagging.isRegionSegmentation`）で、外部売上のある行が 2 行以上のときの行。
     /// それ以外（事業別・単一・外部売上なし）は nil。
     public static func rows(fromGeographicSegments payload: BreakdownSnapshotPayload) -> [Row]? {
-        guard payload.axis == breakdownAxisSegment else { return nil }
+        guard GeoRowTagging.isRegionSegmentation(payload) else { return nil }
         let segments = payload.rows.enumerated().filter { $0.element.rowKind == "segment" }
-        guard segments.count >= 2,
-            segments.allSatisfy({ $0.element.segmentBasis == breakdownSegmentBasisGeographic })
-        else { return nil }
         let tags = GeoRowTagging.tags(for: payload) ?? []
         let tagByIndex = Dictionary(tags.map { ($0.rowIndex, $0) }, uniquingKeysWith: { first, _ in first })
         let rows = segments.compactMap { index, row -> Row? in

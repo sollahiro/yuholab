@@ -311,6 +311,8 @@ enum GeographyBreakdownLLMNormalizer {
         }
         rows = dropDuplicateSegmentLabels(rows)
         rows = dropMismatchedSubtotals(rows)
+        rows = demotingDoubleCountedRows(
+            rows, targets: [tableTotalAmount.map { $0 * unitMultiplier }, consolidatedSales])
 
         if extractedMatchesPriorYearColumn(
             rows: rows, table: selectedTable, selectedColumn: selectedColumn,
@@ -1217,6 +1219,72 @@ enum GeographyBreakdownLLMNormalizer {
             return false
         }
     }
+    /// 見出しに印の無い内数・小計の列が地域の行に混ざり、和が合計を超える表の直し（5013・5449・7453・7729・7867）。
+    /// 超過分がちょうど 1 行の金額で、その行が (a) 別の行の地域に含まれる（南北アメリカとアメリカ）、または
+    /// (b) ほかの 2 行以上の和（海外とインドネシア・韓国・その他）のときだけ、その行を subtotal にする。
+    /// 合計と一致していない表は変えない。
+    static func demotingDoubleCountedRows(_ rows: [BreakdownRow], targets: [Double?]) -> [BreakdownRow] {
+        let segments = rows.indices.filter { rows[$0].rowKind == "segment" }
+        let total = rows.filter { $0.rowKind == "segment" || $0.rowKind == "reconciling" }
+            .reduce(0.0) { $0 + $1.amount }
+        for case let target? in targets where target > 0 {
+            // 表の丸め（百万円単位の端数）だけを許す。
+            let tolerance = target * 0.0005
+            let excess = total - target
+            guard excess > tolerance else { continue }
+            let matching = segments.filter { rows[$0].amount > 0 && abs(rows[$0].amount - excess) <= tolerance }
+
+            let contained = matching.compactMap { child -> (child: Int, parent: Int)? in
+                let inner = regionCountries(rows[child].labelRaw)
+                guard !inner.isEmpty else { return nil }
+                let parents = segments.filter { parent in
+                    guard parent != child, rows[parent].amount >= rows[child].amount else { return false }
+                    let outer = regionCountries(rows[parent].labelRaw)
+                    return inner.isStrictSubset(of: outer)
+                }
+                return parents.min(by: { rows[$0].amount < rows[$1].amount }).map { (child, $0) }
+            }
+            if contained.count == 1, let hit = contained.first {
+                var out = rows
+                out[hit.child].rowKind = "subtotal"
+                out[hit.child].categoryGroup = rows[hit.parent].labelRaw
+                out[hit.child].category = rows[hit.child].labelRaw
+                return out
+            }
+
+            // 小計の列は内訳の隣に並ぶので、直前か直後の連続する行の和だけを見る。
+            let aggregates = matching.filter { index in
+                guard let position = segments.firstIndex(of: index) else { return false }
+                let after = segments[(position + 1)...].map { rows[$0].amount }
+                let before = segments[..<position].reversed().map { rows[$0].amount }
+                return [after, Array(before)].contains { run in
+                    var sum = 0.0
+                    for (count, amount) in run.enumerated() {
+                        sum += amount
+                        if count >= 1, abs(sum - rows[index].amount) <= tolerance { return true }
+                    }
+                    return false
+                }
+            }
+            if aggregates.count == 1, let index = aggregates.first {
+                var out = rows
+                out[index].rowKind = "subtotal"
+                return out
+            }
+        }
+        return rows
+    }
+
+    private static func regionCountries(_ label: String) -> Set<String> {
+        var name = compactGeographyLabel(label)
+        if name.hasPrefix("内") || name.hasPrefix("うち") {
+            name = String(name.drop(while: { "内うち".contains($0) }))
+        }
+        let resolution = GeoTags.resolve(name)
+        guard resolution.kind == .keys else { return [] }
+        return resolution.keys.reduce(into: Set<String>()) { $0.formUnion(GeoTags.countries(of: $1)) }
+    }
+
     static func dropCoarseOverseasWhenFinerRegionsExist(
         _ rows: [BreakdownRow]
     ) -> [BreakdownRow] {
