@@ -1,6 +1,7 @@
 // 内訳の行ごとの地理タグ（docs/decisions/geo-tag-storage.md）。
 // 開示どおりのラベルは変えず、裏側に `GeoTags.resolve` の結果を付ける。決定論だけ（LLM なし）。
 // 対象は geography 軸の行と、segment 軸の `segment_basis=geographic` の行（いずれも `row_kind=segment` のみ）。
+// segment 軸の区分が全部地域の書類（`isRegionSegmentation`）は、`business` の行にも付ける。
 // 結果は `company_breakdowns.geo_tags`（payload には入れない）に、`geo_version` と一緒に保存する。
 
 import Foundation
@@ -87,18 +88,36 @@ public enum GeoRowTagging {
         case breakdownAxisGeography:
             return true
         case breakdownAxisSegment:
-            return payload.rows.contains { $0.segmentBasis == "geographic" }
+            return payload.rows.contains { $0.segmentBasis == breakdownSegmentBasisGeographic }
         default:
             return false
+        }
+    }
+
+    /// 報告セグメントの区分が全部地域の書類か（2 行以上）。`segment_basis` は member 名のキーワードで決まるので、
+    /// 国の member（`UsaReportableSegmentMember` など）は `business` になる。そこで、地域の行が 1 つ以上ある書類は、
+    /// 残りの行が表示名から国・地域・「その他」と解ければ、全体を地域の区分として扱う。
+    public static func isRegionSegmentation(_ payload: BreakdownSnapshotPayload) -> Bool {
+        guard payload.axis == breakdownAxisSegment else { return false }
+        let segments = payload.rows.filter { $0.rowKind == "segment" }
+        guard segments.count >= 2,
+            segments.contains(where: { $0.segmentBasis == breakdownSegmentBasisGeographic })
+        else { return false }
+        return segments.allSatisfy { row in
+            if row.segmentBasis == breakdownSegmentBasisGeographic { return true }
+            switch GeoTags.resolve(row.label).kind {
+            case .keys, .difference, .others, .relative: return true
+            case .nonGeo, .unresolved: return false
+            }
         }
     }
 
     /// 行ごとの結果。対象外の軸・行が無いときは nil（列は NULL のまま）。
     public static func tags(for payload: BreakdownSnapshotPayload) -> [GeoRowTag]? {
         guard isTaggable(payload) else { return nil }
-        let onlyGeographic = payload.axis == breakdownAxisSegment
+        let onlyGeographic = payload.axis == breakdownAxisSegment && !isRegionSegmentation(payload)
         let targets = payload.rows.enumerated().filter { _, row in
-            row.rowKind == "segment" && (!onlyGeographic || row.segmentBasis == "geographic")
+            row.rowKind == "segment" && (!onlyGeographic || row.segmentBasis == breakdownSegmentBasisGeographic)
         }
         // 1 回目は文脈なしで解き、各行のキーを集める。2 回目は他の行のキーを文脈にして解く
         // （「アジア・中国他」は、中国が別の行にあればアジアから中国を除いた範囲）。

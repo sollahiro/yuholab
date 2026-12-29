@@ -52,6 +52,19 @@ import Testing
         #expect(GeoRowTagging.tags(for: payload("employees", [row("日本")])) == nil)
     }
 
+    /// 2813: `UsaReportableSegmentMember` は member 名のキーワードに無く `business` になる。
+    @Test func regionSegmentationTagsRowsWhoseBasisIsBusiness() throws {
+        let rows = [
+            row("日本", basis: "geographic"), row("米国", basis: "business"), row("その他", basis: "business"),
+        ]
+        let tags = try #require(GeoRowTagging.tags(for: payload(breakdownAxisSegment, rows)))
+        #expect(tags.map(\.kind) == ["KEYS", "KEYS", "OTHERS"])
+        #expect(tags[1].keys == ["US"])
+        // 事業名が 1 つでも混ざる書類は、地域の行だけ。
+        let mixed = [row("日本", basis: "geographic"), row("米国", basis: "business"), row("自動車", basis: "business")]
+        #expect(GeoRowTagging.tags(for: payload(breakdownAxisSegment, mixed))?.map(\.rowIndex) == [0])
+    }
+
     @Test func xbrlMemberLabelFallsBackToDisplayLabel() throws {
         var r = row("日本", basis: "geographic")
         r.labelRaw = "JapanReportableSegmentsMember"
