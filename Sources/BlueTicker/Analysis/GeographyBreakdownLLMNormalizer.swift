@@ -102,13 +102,11 @@ enum GeographyBreakdownLLMNormalizer {
 
         var parsed = RevenueTableCandidates.parse(tables: result.tables)
             .map(collapsingSingleYearHeader)
-        var nestedHeaderNeedsReview = false
         var nestedHeaderNotes: [String] = []
         if let headerDecider = decider as? any NestedGeographyHeaderDeciding {
             let resolved = await NestedGeographyHeaderJevPicker.resolve(
                 tables: parsed, decider: headerDecider, docID: docID)
             parsed = resolved.tables
-            nestedHeaderNeedsReview = resolved.needsReview
             nestedHeaderNotes = resolved.notes
         }
         let columns = RevenueTableCandidates.amountColumns(in: parsed)
@@ -182,6 +180,9 @@ enum GeographyBreakdownLLMNormalizer {
               let selectedTable = parsed.first(where: { $0.tableIndex == selectedColumn.tableIndex })
         else { return (nil, audit) }
 
+        // 解けなかった入れ子見出しは、値を取る表にあるときだけ要確認にする
+        // （小松 S100YD25 の延滞債権の表のように、使わない表の見出しで地域別を隠さない）。
+        let nestedHeaderNeedsReview = !selectedTable.unresolvedNestedGeographyHeaders.isEmpty
         let wholeCompanyColumn = preferredWholeCompanyColumn(
             selectedTable, selected: selectedColumn.column)
         let regionCols = regionColumnCount(selectedTable)

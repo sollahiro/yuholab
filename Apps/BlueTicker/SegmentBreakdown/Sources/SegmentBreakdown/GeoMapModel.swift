@@ -11,7 +11,7 @@ struct GeoRowInput: Equatable {
     var kind: String
     var keys: [String] = []
     var parent: String? = nil
-    var base: String? = nil
+    var base: [String] = []
     var except: [String] = []
 }
 
@@ -54,9 +54,9 @@ struct GeoMapModel: Equatable {
                 guard !set.isEmpty else { return .failure(.unpaintableRows) }
                 scopes[index] = set
             case "DIFFERENCE":
-                guard let base = row.base else { return .failure(.unpaintableRows) }
+                let base = row.base.reduce(into: Set<String>()) { $0.formUnion(expansion.expand($1)) }
                 let removed = row.except.reduce(into: Set<String>()) { $0.formUnion(expansion.expand($1)) }
-                let set = expansion.expand(base).subtracting(removed)
+                let set = base.subtracting(removed)
                 guard !set.isEmpty else { return .failure(.unpaintableRows) }
                 scopes[index] = set
             case "OTHERS":
@@ -105,7 +105,7 @@ extension GeoRowInput {
             }
             return GeoRowInput(
                 label: row.label, value: amount, kind: geo.kind, keys: geo.keys ?? [],
-                parent: geo.parent, base: geo.base, except: geo.except ?? [])
+                parent: geo.parent, base: geo.base?.values ?? [], except: geo.except ?? [])
         }
     }
 }

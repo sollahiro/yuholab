@@ -21,7 +21,7 @@
 { "row_index": 0, "label_raw": "米国",
   "kind": "KEYS", "keys": ["US"], "parent": "R:NORTH_AMERICA" }
 ```
-`kind` は `KEYS` / `DIFFERENCE`（`base`・`except`）/ `OTHERS`（`parent`）/ `RELATIVE`（`DOMESTIC`・`OVERSEAS`）/ `NON_GEO` / `UNRESOLVED`（`reason`）。`row_kind=segment` の行だけに付け、subtotal / reconciling / EntityTotal の行は含めない。対象の軸は `geography` と `segment`（`segment_basis=geographic` の行）。`same_as: segment` の geography 軸は NULL。`label_raw` は読み出し時に行と一致するか確かめる（ずれていたら付与しない）。
+`kind` は `KEYS` / `DIFFERENCE`（`base`・`except`。応答の `base` は 1 つなら文字列、複数なら配列。保存は常に配列）/ `OTHERS`（`parent`）/ `RELATIVE`（`DOMESTIC`・`OVERSEAS`）/ `NON_GEO` / `UNRESOLVED`（`reason`）。`row_kind=segment` の行だけに付け、subtotal / reconciling / EntityTotal の行は含めない。対象の軸は `geography` と `segment`（`segment_basis=geographic` の行）。`same_as: segment` の geography 軸は NULL。`label_raw` は読み出し時に行と一致するか確かめる（ずれていたら付与しない）。
 
 内訳を再抽出して保存するとき（`payload` が変わるとき）は、同じ処理の中で `geo_tags` を作り直す（古いタグを残さない）。
 

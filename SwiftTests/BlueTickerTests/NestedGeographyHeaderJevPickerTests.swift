@@ -96,6 +96,33 @@ import Testing
         #expect(object?["model"] as? String == "typesafe/jev-1.16")
     }
 
+    @Test func unresolvedHeaderInAnUnusedTableDoesNotHideTheSelectedOne() async {
+        let used = """
+            <table>
+              <tr><td></td><td>当期</td></tr>
+              <tr><td>日本</td><td>400</td></tr>
+              <tr><td>米州</td><td>600</td></tr>
+              <tr><td>計</td><td>1,000</td></tr>
+            </table>
+            """
+        let unused = """
+            <table>
+              <tr><td rowspan="2">日本</td><td>欧米</td><td rowspan="2">合計</td></tr>
+              <tr><td>米国</td></tr>
+              <tr><td>1</td><td>2</td><td>3</td></tr>
+            </table>
+            """
+        var tables = BreakdownExtractor.allTablesFromHtml(used + unused, defaultHeading: "地域ごとの情報")
+        for index in tables.indices { tables[index].period = "当期" }
+        let (snapshot, _) = await GeographyBreakdownLLMNormalizer.normalize(
+            ExtractedBreakdown(method: "html_table", tables: tables, facts: []),
+            consolidatedSales: 1_000,
+            decider: FakeRevenueTableColumnDecider(selected: "t0_c1", nestedHeaderFail: true),
+            fiscalYearEnd: "2026-03-31", docID: "S-unused")
+        #expect(snapshot != nil)
+        #expect(snapshot?.warnings.contains(NestedGeographyHeaderJevPicker.warningUnresolved) == false)
+    }
+
     @Test func emptyUnresolvedDoesNotCallDecider() async {
         let table = isolatedTable()
         var clean = table
