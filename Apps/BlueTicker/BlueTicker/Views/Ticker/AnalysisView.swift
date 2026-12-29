@@ -1633,7 +1633,18 @@ private struct TwoPanelChart: View {
     private static let barWidth: CGFloat = 18
     private static let tickLength: CGFloat = 5
 
-    private static var height: CGFloat { inset + lineHeight + gap + barHeight + labelHeight }
+    private static let markFontSize: CGFloat = 9
+
+    /// 「補正」の印がある年度があれば、年の下にもう 1 行分の高さを取る。
+    private var height: CGFloat {
+        var labels = Self.labelHeight
+        if marksSplitAdjustment && years.contains(where: { $0.epsSplitFactor != nil }) {
+            let yearLine = UIFont.preferredFont(forTextStyle: .caption2).lineHeight
+            let markLine = UIFont.systemFont(ofSize: Self.markFontSize, weight: .bold).lineHeight
+            labels = max(labels, (6 + yearLine + markLine).rounded(.up))
+        }
+        return Self.inset + Self.lineHeight + Self.gap + Self.barHeight + labels
+    }
 
     var body: some View {
         // 値がすべて 0 でも幅を持たせる。
@@ -1741,15 +1752,19 @@ private struct TwoPanelChart: View {
             // 年の軸は 2 段で共通。
             let labelTop = barTop + Self.barHeight + 6
             for (index, year) in years.enumerated() {
-                label(Format.fy(year.fyEnd), at: CGPoint(x: centerX(index), y: labelTop), anchor: .top)
+                let yearText = context.resolve(
+                    Text(Format.fy(year.fyEnd)).font(.caption2).foregroundStyle(Theme.textMuted))
+                context.draw(yearText, at: CGPoint(x: centerX(index), y: labelTop), anchor: .top)
                 if marksSplitAdjustment && year.epsSplitFactor != nil {
+                    // 年の文字の大きさは端末の設定で変わるので、実際の高さの下に置く。
                     context.draw(
-                        Text("補正").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.textMuted),
-                        at: CGPoint(x: centerX(index), y: labelTop + 14), anchor: .top)
+                        Text("補正").font(.system(size: Self.markFontSize, weight: .bold))
+                            .foregroundStyle(Theme.textMuted),
+                        at: CGPoint(x: centerX(index), y: labelTop + yearText.measure(in: size).height), anchor: .top)
                 }
             }
         }
-        .frame(height: Self.height)
+        .frame(height: height)
     }
 }
 
