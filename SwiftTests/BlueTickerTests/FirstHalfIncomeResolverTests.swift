@@ -248,6 +248,23 @@ import Testing
         #expect(resp.latestFirstHalf?.docID == "H26")
     }
 
+    /// 通期と違う通貨の書類（6269 の円建て第2四半期 × ドル建て通期）は金額を付けず、書類だけ記録する。
+    @Test func applyFirstHalfDropsAmountsInAnotherCurrency() throws {
+        var resp = try response([
+            ["fy_end": "2021-12-31", "sales": 3_899.0, "net_profit": -363.0, "currency": "USD"]
+        ])
+        let h21 = FirstHalfTarget(
+            fyEnd: "2021-12-31", isLatest: false,
+            filing: filing("H21", start: "2021-01-01", end: "2021-12-31"))
+        resp.applyFirstHalf(h21, sales: 228_100_000_000, netProfit: 1_322_000_000, currency: "JPY")
+        #expect(resp.years[0].h1Sales == nil)
+        #expect(resp.years[0].h1NetProfit == nil)
+        #expect(resp.years[0].h1DocId == "H21")
+        resp.applyFirstHalf(h21, sales: 2_000_000_000, netProfit: 55_000_000, currency: "USD")
+        #expect(resp.years[0].h1Sales == 2_000)
+        #expect(resp.years[0].h1NetProfit == 55)
+    }
+
     /// 上期の営業利益は、通期の営業利益が「営業利益」の年度（ラベル未記録を含む）だけに付ける。
     /// 銀行の業務純益・経常利益・事業利益の年度は、通期と定義がそろわないので null。
     @Test func applyFirstHalfKeepsOperatingProfitOnlyWhenFullYearIsOperatingProfit() throws {

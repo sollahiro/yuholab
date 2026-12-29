@@ -204,6 +204,35 @@ struct GeographyBreakdownLLMNormalizerTests {
         #expect(GeographyBreakdownLLMNormalizer.hasHardGuardWarnings(snap.warnings))
     }
 
+    @Test("ドル建ての千米ドル表は換算し、国名だけでも地域の表と読む（6269）")
+    func scalesUsdCaptionAndAcceptsCountryNames() async throws {
+        let html = """
+            <p>当連結会計年度</p>
+            <p>（単位：千米ドル）</p>
+            <table>
+              <tr><td></td><td>売上高</td></tr>
+              <tr><td>ブラジル</td><td>2,537,789</td></tr>
+              <tr><td>ガイアナ</td><td>1,187,953</td></tr>
+              <tr><td>コートジボワール</td><td>355,722</td></tr>
+              <tr><td>セネガル</td><td>186,708</td></tr>
+              <tr><td>その他</td><td>313,058</td></tr>
+              <tr><td>合計</td><td>4,581,232</td></tr>
+            </table>
+            """
+        let snap = try #require(await Self.normalizeHTML(html, sales: 4_581_232_000))
+        #expect(snap.needsReview == false)
+        #expect(!snap.warnings.contains("llm_unit_unresolved"))
+        #expect(!snap.warnings.contains("geography_label_mismatch"))
+        #expect(snap.rows.first { $0.labelRaw == "ブラジル" }?.amount == 2_537_789_000)
+    }
+
+    @Test("辞書の国名だけを地域の表の手がかりにする")
+    func dictionaryCountryNames() {
+        #expect(GeographyBreakdownLLMNormalizer.isDictionaryCountryName("ガイアナ"))
+        #expect(!GeographyBreakdownLLMNormalizer.isDictionaryCountryName("米"))
+        #expect(!GeographyBreakdownLLMNormalizer.isDictionaryCountryName("その他"))
+    }
+
     @Test("表内小計が無く IS 売上とも合わないときは needs_review のまま")
     func keepsNeedsReviewWhenNoMatchingSubtotal() async throws {
         let html = """

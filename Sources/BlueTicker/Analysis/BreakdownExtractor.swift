@@ -723,6 +723,29 @@ enum BreakdownExtractor {
     private static let currentPeriodMarkerPattern = try! NSRegularExpression(
         pattern: "^(当連結会計年度|当事業年度|当会計期間|当連結会計期間|当期)")
 
+    /// 省略理由の辞書で決まらないときに意思決定モデルへ渡す当期の文。「省略」を含み、地域の話をしている文だけ。
+    static func geographyOmissionCandidateSentences(xbrlDir: URL) -> [String] {
+        geographyOmissionCandidates(blocks: segmentNoteSentenceBlocks(xbrlDir: xbrlDir))
+    }
+
+    static func geographyOmissionCandidates(
+        blocks: [(sentences: [String], isPriorContext: Bool)]
+    ) -> [String] {
+        let markers = ["本邦", "日本", "国内", "海外", "国外", "地域", "所在地"]
+        var seen = Set<String>()
+        var result: [String] = []
+        for block in blocks where !block.isPriorContext {
+            for sentence in splitCurrentAndPriorPeriodSentences(block.sentences).current {
+                guard sentence.contains("省略"), markers.contains(where: sentence.contains),
+                      !["有形固定資産", "非流動資産", "のれん", "減損"].contains(where: sentence.contains),
+                      seen.insert(sentence).inserted
+                else { continue }
+                result.append(sentence)
+            }
+        }
+        return Array(result.prefix(8))
+    }
+
     /// 1 つの TextBlock の文を、当期の文と前期の文に分ける。「前連結会計年度（自…至…）」「当連結会計年度（自…至…）」のような
     /// 短い見出し行で切り替わる。前期の見出しが無いブロックは全部当期。
     static func splitCurrentAndPriorPeriodSentences(_ sentences: [String]) -> (current: [String], prior: [String]) {
@@ -984,6 +1007,10 @@ enum BreakdownExtractor {
     /// 省略の語を必須にし、事業の説明（「国内売上が大部分を占めている」）だけの文は拾わない。
     private static let geographyDomesticMajorityPattern = try! NSRegularExpression(
         pattern: "(本邦(?!以外)|日本(?!以外)|国内(?!外))[^。]{0,40}(売上|収益|収入)[^。]{0,60}(大部分|大半|ほとんど|ほぼすべて|ほぼ全て)を占め[^。]{0,40}省略")
+    /// 「本邦以外の外部顧客への売上高のうち、…10％以上を占める相手がいない」（431A）。日本が 90％超と読む
+    /// （2026-12-29 そらひろ決定）。「一国で10％を超える国はない」は下の別パターン。
+    private static let geographyOverseasNoCounterpartyPattern = try! NSRegularExpression(
+        pattern: "本邦以外の外部顧客への(売上高|売上収益)のうち[^。]{0,40}(10|１０)\\s*(％|%|パーセント)以上を占める(相手|相手先)が(ない|いない|存在しない)[^。]{0,20}省略")
     /// 顧客の地域別に売上・収益を把握できないため地域ごとの記載をしない（銀行。8304）。
     /// 売上・収益の語と「記載しない」を必須にし、有形固定資産だけの省略文は拾わない。
     private static let geographyNotTrackableByRegionPattern = try! NSRegularExpression(
@@ -1143,6 +1170,7 @@ enum BreakdownExtractor {
         if normalized.contains(where: { s in
             matches(geographyDomesticDominantPattern, s) || matches(geographyDomesticMajorityPattern, s)
                 || matches(geographyDomesticShareNinetyPattern, s)
+                || matches(geographyOverseasNoCounterpartyPattern, s)
                 || geographyOverseasSmallPatterns.contains { matches($0, s) }
         }) {
             return breakdownNotApplicableDomesticDominant90pct
@@ -3664,8 +3692,14 @@ enum BreakdownExtractor {
             })
             let splitByContext = blockPeriods.contains("前期") && blockPeriods.contains("当期")
             for block in blocksByTag[tag] ?? [] {
-                guard !block.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                      block.content.lowercased().contains("<table") else { continue }
+                var content = block.content
+                if !content.lowercased().contains("<table") {
+                    // 地域別の専用ブロックだけは、表を使わず 1 行で書いた開示も表にして読む。
+                    guard dedicatedTags.contains(block.tag), dedicatedHeading == "地域ごとの情報",
+                          let table = inlineRegionSalesTable(fromHtml: content)
+                    else { continue }
+                    content = table
+                }
                 if dedicatedTags.contains(block.tag) {
                     // 収益認識関係だけ脚注段落を候補に含める（セグメント情報の表件数 golden を変えない）
                     let includeFootnotes = dedicatedHeading == revenueRecognitionHeading
@@ -3677,7 +3711,7 @@ enum BreakdownExtractor {
                         || dedicatedHeading == productOrServiceHeading
                         ? periodLabel(fromContextRef: block.contextRef) : nil
                     let blockTables = allTablesFromHtml(
-                        block.content, defaultHeading: dedicatedHeading,
+                        content, defaultHeading: dedicatedHeading,
                         includeFootnotes: includeFootnotes,
                         skipGeographyAssetMetricTables: skipGeographyAssetMetricTables,
                         defaultPeriod: contextPeriod,
@@ -3697,7 +3731,7 @@ enum BreakdownExtractor {
                     // mixed は1つの contextRef 配下に前期・当期 HTML が同居しうるため
                     // contextRef フォールバックは付けず、見出し直前テキストで判定する。
                     tables.append(contentsOf: keywordTablesFromHtml(
-                        block.content,
+                        content,
                         keywords: mixedKeywords,
                         headingExclusionKeywords: mixedHeadingExclusionKeywords
                             + (skipGeographyAssetMetricTables
@@ -3723,6 +3757,44 @@ enum BreakdownExtractor {
             }
         }
         return tables
+    }
+
+    private static let inlineRegionEntryPattern = try! NSRegularExpression(
+        pattern: #"([^0-9\s、,。:：()（）]+)\s*([0-9][0-9,]*)\s*(百万円|千円)"#)
+
+    /// 「日本 1,036,932千円 アジア 136,056千円 合計 1,172,988千円」（2388 S100ZR2Z）を表の HTML にする。
+    /// 見出し以外の文字が残らず、単位が 1 つで、内訳の和が合計と一致するときだけ。それ以外は nil。
+    static func inlineRegionSalesTable(fromHtml html: String) -> String? {
+        let text = html
+            .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "&#160;", with: " ")
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+            .precomposedStringWithCompatibilityMapping
+        let ns = text as NSString
+        let matches = inlineRegionEntryPattern.matches(
+            in: text, range: NSRange(location: 0, length: ns.length))
+        guard matches.count >= 3 else { return nil }
+        let entries = matches.map { match in
+            (label: ns.substring(with: match.range(at: 1)),
+             amount: ns.substring(with: match.range(at: 2)),
+             unit: ns.substring(with: match.range(at: 3)))
+        }
+        var rest = text
+        for match in matches.reversed() {
+            rest = (rest as NSString).replacingCharacters(in: match.range, with: "")
+        }
+        rest = rest.replacingOccurrences(of: #"\(1\)|売上高|\s"#, with: "", options: .regularExpression)
+        let values = entries.compactMap { Double($0.amount.replacingOccurrences(of: ",", with: "")) }
+        guard rest.isEmpty, Set(entries.map(\.unit)).count == 1, values.count == entries.count,
+              let last = entries.last, last.label == "合計" || last.label == "計",
+              let total = values.last,
+              abs(values.dropLast().reduce(0, +) - total) <= Double(entries.count),
+              entries.dropLast().contains(where: { entry in
+                  Xbrl.segmentGeographyLabelKeywordsJa.contains(where: entry.label.contains)
+              })
+        else { return nil }
+        let rows = entries.map { "<tr><td>\($0.label)</td><td>\($0.amount)</td></tr>" }.joined()
+        return "<p>(単位：\(last.unit))</p><table><tr><td></td><td>売上高</td></tr>\(rows)</table>"
     }
 
     /// 『…』で囲まれた部分は他注記・基準書名の引用であり見出しではない

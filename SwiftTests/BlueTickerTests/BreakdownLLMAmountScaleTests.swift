@@ -9,6 +9,19 @@ import Testing
 
 @Suite struct BreakdownLLMAmountScaleTests {
 
+    @Test func foreignCaptionScalesOnlyWhenItFitsSales() {
+        let usd = BreakdownLLMAmountScale.resolve(
+            headerToken: "千米ドル", declaredUnit: "other", rawAmounts: [2_537_789, 4_581_232],
+            consolidatedSales: 4_581_232_000)
+        #expect(usd.multiplier == 1_000)
+        #expect(usd.unresolved == false)
+        // 円建ての会社の米ドル表は桁が合わないので採らない。
+        let jpyFiler = BreakdownLLMAmountScale.resolve(
+            headerToken: "千米ドル", declaredUnit: "other", rawAmounts: [2_537_789, 4_581_232],
+            consolidatedSales: 687_000_000_000)
+        #expect(jpyFiler.unresolved == true)
+    }
+
     @Test func millionYenDisplayAmountsScaleToYen() {
         let sales = 493_677 * Financial.millionYen
         let scale = BreakdownLLMAmountScale.yenMultiplier(

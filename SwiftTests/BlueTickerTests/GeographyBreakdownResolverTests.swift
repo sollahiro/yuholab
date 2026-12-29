@@ -8,6 +8,20 @@ import Testing
 @testable import BlueTickerCore
 
 @Suite struct GeographyBreakdownResolverTests {
+    @Test("地域別を表にせず1行で書いた開示を表にする（2388）")
+    func readsInlineRegionSales() throws {
+        let html = """
+            <p>(1) 売上高</p><p>日本 1,036,932千円 アジア 136,056千円 合計 1,172,988千円</p><p>&#160;</p>
+            """
+        let table = try #require(BreakdownExtractor.inlineRegionSalesTable(fromHtml: html))
+        #expect(table.contains("<td>アジア</td><td>136,056</td>"))
+        // 文章や、合計の合わない並びは表にしない。
+        #expect(BreakdownExtractor.inlineRegionSalesTable(
+            fromHtml: "<p>本邦の外部顧客への売上高が90%を超えるため、記載を省略しております。</p>") == nil)
+        #expect(BreakdownExtractor.inlineRegionSalesTable(
+            fromHtml: "<p>日本 10千円 アジア 20千円 合計 99千円</p>") == nil)
+    }
+
 
     private static func loadGolden() throws -> [String: [String: Any]] {
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)

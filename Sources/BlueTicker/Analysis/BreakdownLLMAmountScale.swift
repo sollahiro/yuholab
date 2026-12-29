@@ -64,6 +64,10 @@ enum BreakdownLLMAmountScale {
     /// 分母が無い・許容内に入らない・同距離ならヘッダー倍率。mismatch フラグは立てる。
     /// どちらからも円倍率が決まらなければ、分母帯に一意に入るのが千円のときだけ ×1000、
     /// それ以外は fail closed（unresolved、倍率 1。百万円は推測しない）。
+    /// 外貨の表で、最大の行 ÷ 連結売上高がこの範囲なら単位を採る。下限は円建て会社の外貨表
+    /// （為替の分だけ 1/100 前後になる）を除く。
+    private static let foreignRatioRange: ClosedRange<Double> = 0.1...1.1
+
     static func resolve(
         headerToken: String?,
         declaredUnit: String,
@@ -99,6 +103,21 @@ enum BreakdownLLMAmountScale {
                     multiplier: applied,
                     unresolved: false,
                     headerLlmMismatch: mismatch,
+                    headerToken: headerToken,
+                    headerBorrowed: headerBorrowed
+                )
+            }
+            // ドル建て開示の会社（6269 は千米ドル）。連結売上高はその通貨の基本単位なので、
+            // 掛けた額が売上高の規模に収まるときだけ採る。円建ての会社のドル表は桁が合わず採らない。
+            if let foreign = AmountUnit.foreignScale(containedIn: headerToken), foreign.currency == "USD",
+                let sales = consolidatedSales, sales != 0,
+                let largest = rawAmounts.map({ abs($0) }).max(),
+                foreignRatioRange.contains(largest * foreign.multiplier / abs(sales))
+            {
+                return Resolution(
+                    multiplier: foreign.multiplier,
+                    unresolved: false,
+                    headerLlmMismatch: false,
                     headerToken: headerToken,
                     headerBorrowed: headerBorrowed
                 )

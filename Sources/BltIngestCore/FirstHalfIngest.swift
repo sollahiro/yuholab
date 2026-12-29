@@ -226,11 +226,14 @@ func runFirstHalfIngest(
             if let limit, attempted >= limit { break }
             attempted += 1
             var readings:
-                [(target: FirstHalfTarget, sales: Double?, operatingProfit: Double?, netProfit: Double?)] = []
+                [(
+                    target: FirstHalfTarget, sales: Double?, operatingProfit: Double?, netProfit: Double?,
+                    currency: String?
+                )] = []
             for target in candidate.targets {
                 switch await read(target.filing) {
-                case .values(let sales, let operatingProfit, let netProfit):
-                    readings.append((target, sales, operatingProfit, netProfit))
+                case .values(let sales, let operatingProfit, let netProfit, let currency):
+                    readings.append((target, sales, operatingProfit, netProfit, currency))
                 case .failed:
                     logger?.warning(
                         "上期取り込み 書類を読めません: code=\(candidate.code) doc_id=\(target.filing.docID)")
@@ -249,7 +252,8 @@ func runFirstHalfIngest(
                 for reading in applied {
                     response.applyFirstHalf(
                         reading.target, sales: reading.sales,
-                        operatingProfit: reading.operatingProfit, netProfit: reading.netProfit)
+                        operatingProfit: reading.operatingProfit, netProfit: reading.netProfit,
+                        currency: reading.currency)
                 }
                 row.response = response
                 try await row.update(on: db)

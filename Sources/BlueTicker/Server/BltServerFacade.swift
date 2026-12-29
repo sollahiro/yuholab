@@ -41,6 +41,8 @@ public struct BltServerContext: Sendable {
     let revenueTableColumnDecider: (any RevenueTableColumnDeciding)?
     /// geography html_table の当期列選択。同じキーが無いときは nil。
     let geographyColumnDecider: (any RevenueTableColumnDeciding)?
+    /// 地域別の省略理由が辞書で決まらない文の判定。同じキーが無いときは nil（`not_found` のまま）。
+    let geographyOmissionDecider: (any GeographyOmissionDeciding)?
     /// セグメント情報 html_table の列・行選択。同じキーが無いときは列デサイダへ落とす。
     let segmentInfoDecider: (any SegmentInfoDeciding)?
     /// 有利子負債の行分類と近似重複判定。同じキーが無いときは nil（未分類行は needs_review）。
@@ -66,7 +68,8 @@ public struct BltServerContext: Sendable {
         interestBearingDebtDecider: (any InterestBearingDebtDeciding)? = nil,
         sgaLineDecider: (any SgaLineDeciding)? = nil,
         segmentMemberRoleDecider: (any SegmentMemberRoleDeciding)? = nil,
-        segmentProfitDecider: (any SegmentProfitDeciding)? = nil
+        segmentProfitDecider: (any SegmentProfitDeciding)? = nil,
+        geographyOmissionDecider: (any GeographyOmissionDeciding)? = nil
     ) {
         self.cacheDir = cacheDir
         let store = EdinetCacheStore(cacheDir: edinetCacheDir(cacheDir))
@@ -80,6 +83,7 @@ public struct BltServerContext: Sendable {
         self.segmentNoteDecider = segmentNoteDecider
         self.revenueTableColumnDecider = revenueTableColumnDecider
         self.geographyColumnDecider = geographyColumnDecider
+        self.geographyOmissionDecider = geographyOmissionDecider
         self.segmentInfoDecider = segmentInfoDecider
         self.interestBearingDebtDecider = interestBearingDebtDecider
         self.sgaLineDecider = sgaLineDecider
@@ -203,6 +207,9 @@ public func makeBltServerContext() async -> BltServerContext? {
     let segmentProfitDecider: (any SegmentProfitDeciding)? = decisionsClient.map {
         OpenRouterSegmentProfitDecider(client: $0)
     }
+    let geographyOmissionDecider: (any GeographyOmissionDeciding)? = decisionsClient.map {
+        OpenRouterGeographyOmissionDecider(client: $0)
+    }
     return BltServerContext(
         apiKey: key, cacheDir: cacheDir, overviewChatClient: overviewChatClient,
         overviewModel: overviewEndpoint?.model ?? companyOverviewDefaultModel,
@@ -213,7 +220,18 @@ public func makeBltServerContext() async -> BltServerContext? {
         interestBearingDebtDecider: interestBearingDebtDecider,
         sgaLineDecider: sgaLineDecider,
         segmentMemberRoleDecider: segmentMemberRoleDecider,
-        segmentProfitDecider: segmentProfitDecider)
+        segmentProfitDecider: segmentProfitDecider,
+        geographyOmissionDecider: geographyOmissionDecider)
+}
+
+private extension BltServerContext {
+    /// 地域別の表が無い理由。辞書で決まらなければ、当期の省略文を意思決定モデルに選ばせる。
+    func geographyNotFoundReason(xbrlDir: URL, docID: String) async -> String {
+        let reason = BreakdownExtractor.geographyNotFoundReason(xbrlDir: xbrlDir)
+        guard reason == breakdownNotApplicableNotFound, let geographyOmissionDecider else { return reason }
+        let sentences = BreakdownExtractor.geographyOmissionCandidateSentences(xbrlDir: xbrlDir)
+        return await geographyOmissionDecider.classify(sentences: sentences, docID: docID) ?? reason
+    }
 }
 
 // MARK: - REST Facade
@@ -269,7 +287,8 @@ public extension BltServerContext {
         guard let xbrlDir = await edinetClient.downloadDocument(docID) else { return .failed }
         let values = FirstHalfIncomeResolver.resolve(xbrlDir: xbrlDir, docTypeCode: docTypeCode)
         return .values(
-            sales: values.sales, operatingProfit: values.operatingProfit, netProfit: values.netProfit)
+            sales: values.sales, operatingProfit: values.operatingProfit, netProfit: values.netProfit,
+            currency: values.currency)
     }
 
     /// 上場ユニバース（東証上場）の 4 桁コード集合。有報セクション取り込みの対象選定に使う
@@ -696,7 +715,7 @@ public extension BltServerContext {
         if geography.method == "not_found" {
             // 本邦90%超・海外売上なしは related-info の地域ごとの情報の省略。のれん注記の
             // 「セグメント情報に同様」より先に採用する（6577 S100Z940）。
-            let omission = BreakdownExtractor.geographyNotFoundReason(xbrlDir: xbrlDir)
+            let omission = await geographyNotFoundReason(xbrlDir: xbrlDir, docID: docID)
             if BreakdownExtractor.geographyOmissionTakesPriority(overSameAs: omission) {
                 return .notApplicable(reason: omission)
             }
@@ -716,7 +735,7 @@ public extension BltServerContext {
             consolidatedSales: coverageSales, labelsByTag: labelsByTag)
         guard let resolvedGeography = gate.extracted else {
             return .notApplicable(
-                reason: BreakdownExtractor.geographyNotFoundReason(xbrlDir: xbrlDir),
+                reason: await geographyNotFoundReason(xbrlDir: xbrlDir, docID: docID),
                 audit: gate.outcome.audit.map(LLMBreakdownAuditPayload.segmentNoteJev))
         }
 
@@ -739,7 +758,7 @@ public extension BltServerContext {
             if result.source == .notFound {
                 if result.audit != nil || geography.tables.isEmpty {
                     // 前期の表だけ残る本邦90％省略（6706）もここ。省略文があれば国内中心の reason にする。
-                    reason = BreakdownExtractor.geographyNotFoundReason(xbrlDir: xbrlDir)
+                    reason = await geographyNotFoundReason(xbrlDir: xbrlDir, docID: docID)
                     if result.audit?.notes == GeographyBreakdownLLMNormalizer.priorPeriodTablesOnlyNote {
                         audit = result.audit.map(llmBreakdownAuditPayload(from:))
                     }
