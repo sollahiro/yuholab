@@ -157,7 +157,7 @@ func resolveOverviewLLMEndpoint(
     let baseURL = nonEmpty(companyOverviewBaseURLEnv) ?? Api.openrouterBaseURL
     return ChatCompletionEndpoint(
         baseURL: baseURL, apiKey: apiKey, model: model, timeoutSeconds: 90,
-        provider: .openrouter, maxTokens: 1024)
+        provider: .openrouter, maxTokens: 4096)
 }
 
 /// EDINET API キー（env 優先）と設定から BltServerContext を構築する。

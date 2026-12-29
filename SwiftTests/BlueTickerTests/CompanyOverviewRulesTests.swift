@@ -1,4 +1,4 @@
-// Overview 検証規則の字数・空枠・クリップ。
+// Overview 検証規則の字数・空枠。
 
 import Foundation
 import Testing
@@ -95,37 +95,11 @@ import Testing
         #expect(CompanyOverviewRules.evaluate(applicable: false, overview: "残文。") != .ok)
     }
 
-    @Test func clipAllowsShortLastSentence() {
-        let head = String(repeating: "あ", count: 20) + "。"
-        let overflow = String(repeating: "い", count: 80) + "。"
-        #expect(head.count < companyOverviewMinChars)
-        #expect((head + overflow).count > companyOverviewMaxChars)
-        let clipped = CompanyOverviewRules.clip(head + overflow)
-        #expect(clipped == head)
-        #expect(ok(clipped ?? ""))
-    }
-
-    @Test func clipDoesNotCutMidWordWithoutSentenceEnd() {
-        #expect(CompanyOverviewRules.clip(String(repeating: "あ", count: companyOverviewMaxChars + 1)) == nil)
-    }
-
     @Test func acceptsEightyEightCharTwoBusinessOverview() {
         let text =
             "メディア事業として「ライブドアブログ」「ライブドアニュース」などを、ソリューション事業として「Kabutan（株探）」の運営や金融機関向け情報ソリューションサービスを手がける。"
         #expect(text.count == 88)
         #expect(ok(text))
-    }
-
-    @Test func clipFallsBackToLastCommaInWindow() {
-        let overflow =
-            "IoTプラットフォーム「SORACOM」を提供し、IoTデバイス、IoT SIM、通信回線、データ保存・可視化アプリケーション、ネットワークサービスなどを国内および海外向けで手がける。"
-        #expect(overflow.count > companyOverviewMaxChars)
-        let clipped = CompanyOverviewRules.clip(overflow)
-        #expect(
-            clipped
-                == "IoTプラットフォーム「SORACOM」を提供し、IoTデバイス、IoT SIM、通信回線、データ保存・可視化アプリケーション。")
-        #expect(ok(clipped ?? ""))
-        #expect((clipped ?? "").count <= companyOverviewMaxChars)
     }
 
     @Test func rejectsConnectiveStemBeforeStop() {
@@ -134,81 +108,9 @@ import Testing
         #expect(ok("自動車の製造販売を手がける。"))
     }
 
-    @Test func clipSkipsConnectiveCommaWithoutEarlierStop() {
-        let overflow = "自動車を製造し、" + String(repeating: "販", count: 80) + "する。"
-        #expect(overflow.count > companyOverviewMaxChars)
-        #expect(CompanyOverviewRules.clip(overflow) == nil)
-    }
-
-    @Test func clipDoesNotStripNounEndingKatsu() {
-        let overflow = "とんかつ、" + String(repeating: "あ", count: 80) + "を提供する。"
-        #expect(overflow.count > companyOverviewMaxChars)
-        let clipped = CompanyOverviewRules.clip(overflow)
-        #expect(clipped != "とん。")
-        #expect(clipped == nil)
-    }
-
-    @Test func clipDoesNotStripNagaraContinuative() {
-        let overflow = "宿泊施設を営みながら、" + String(repeating: "あ", count: 80) + "を提供する。"
-        #expect(overflow.count > companyOverviewMaxChars)
-        let clipped = CompanyOverviewRules.clip(overflow)
-        #expect(clipped != "宿泊施設を営み。")
-        #expect(clipped == nil)
-    }
-
     @Test func acceptsProductNameExclamationBeforeComma() {
         #expect(
             ok("ドメイン・レンタルサーバー、EC支援、ハンドメイドの3事業を展開。ロリポップ！、カラーミーショップ、minneなどのサービスを提供する。")
         )
-    }
-
-    @Test func clipDoesNotStopAtProductNameBangComma() {
-        let overflow =
-            "ロリポップ！、カラーミーショップ、minneなどのサービスを提供し、" + String(repeating: "あ", count: 80)
-            + "を行う。"
-        #expect(overflow.count > companyOverviewMaxChars)
-        let clipped = CompanyOverviewRules.clip(overflow)
-        #expect(clipped != "ロリポップ！")
-        #expect(!(clipped ?? "").hasSuffix("ロリポップ！"))
-        #expect(!(clipped ?? "").hasSuffix("！。"))
-        #expect(!(clipped ?? "").hasSuffix("？。"))
-    }
-
-    @Test func clipStripsTrailingToBeforeComma() {
-        let overflow =
-            "海外カスタマー向け購入支援サービス「WorldShopping」と、国内ECサイト向け越境EC支援サービス「WorldShoppingBIZ」からなる越境ECプラットフォームを提供する。"
-        #expect(overflow.count == 93)
-        let clipped = CompanyOverviewRules.clip(overflow)
-        #expect(clipped == "海外カスタマー向け購入支援サービス「WorldShopping」。")
-        #expect(ok(clipped ?? ""))
-    }
-
-    @Test func clipKeepsLastSentenceWithinMax() {
-        let head = String(repeating: "あ", count: 55) + "。"
-        let tail = String(repeating: "い", count: 40) + "。"
-        let clipped = CompanyOverviewRules.clip(head + tail)
-        #expect(clipped == head)
-        #expect(ok(clipped ?? ""))
-    }
-
-    @Test func clipPrefersLaterExclamationOverEarlierStop() {
-        let first = String(repeating: "あ", count: 50) + "。"
-        let second = String(repeating: "い", count: 20) + "！"
-        let overflow = String(repeating: "う", count: 20) + "。"
-        #expect(first.count == 51)
-        #expect((first + second).count == 72)
-        #expect((first + second + overflow).count > companyOverviewMaxChars)
-        let clipped = CompanyOverviewRules.clip(first + second + overflow)
-        #expect(clipped == first + second)
-        #expect(ok(clipped ?? ""))
-    }
-
-    @Test func clipPrefersLaterQuestionOverEarlierStop() {
-        let first = String(repeating: "あ", count: 50) + "。"
-        let second = String(repeating: "い", count: 20) + "？"
-        let overflow = String(repeating: "う", count: 20) + "。"
-        let clipped = CompanyOverviewRules.clip(first + second + overflow)
-        #expect(clipped == first + second)
-        #expect(ok(clipped ?? ""))
     }
 }

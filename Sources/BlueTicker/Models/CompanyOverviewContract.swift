@@ -47,7 +47,7 @@ public let companyOverviewSegmentOverviewInputKey = "reportable_segments_overvie
 public let companyOverviewSegmentOverviewSectionTitle = "報告セグメントの概要"
 /// ヘッダ用の目安下限。情報量が少なければこれより短くてよい（不合格にしない）。
 public let companyOverviewMinChars = 50
-/// 合格上限。目安は 50〜80 字。超えたら句点、なければ読点の直前で切る。切れなければ不合格。
+/// 合格上限。目安は 50〜80 字。超えたら切らずにモデルへ書き直させ、直らなければ不合格。
 public let companyOverviewMaxChars = 90
 public let companyOverviewMaxInputChars = 6000
 public let companyOverviewInputThinChars = 80
@@ -252,42 +252,6 @@ enum CompanyOverviewRules {
         return .ok
     }
 
-    /// 上限超を窓内の最も右の句点で切る。無ければ読点の直前で切って句点を付ける。
-    /// 途中切れは捨てる。短い完成文は残してよい。
-    static func clip(_ text: String) -> String? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.count <= companyOverviewMaxChars { return trimmed }
-        let window = String(trimmed.prefix(companyOverviewMaxChars))
-        var idx = window.endIndex
-        while idx > window.startIndex {
-            idx = window.index(before: idx)
-            guard isBoundarySentenceStop(window, at: idx) else { continue }
-            let clipped = String(window[...idx])
-            if case .ok = evaluate(applicable: true, overview: clipped) {
-                return clipped
-            }
-        }
-        idx = window.endIndex
-        while idx > window.startIndex {
-            idx = window.index(before: idx)
-            guard window[idx] == "、" else { continue }
-            if idx > window.startIndex {
-                let prev = window.index(before: idx)
-                if window[prev] == "！" || window[prev] == "？" { continue }
-            }
-            var prefix = String(window[..<idx])
-            while let stripped = strippingTrailingConnective(prefix), !stripped.isEmpty {
-                prefix = stripped
-            }
-            let candidate = prefix + "。"
-            if candidate.count > companyOverviewMaxChars { continue }
-            if case .ok = evaluate(applicable: true, overview: candidate) {
-                return candidate
-            }
-        }
-        return nil
-    }
-
     static func endsWithSentenceStop(_ text: String) -> Bool {
         guard let last = text.last else { return false }
         return isSentenceStop(last)
@@ -340,15 +304,6 @@ enum CompanyOverviewRules {
 
     private static func matches(_ regex: NSRegularExpression, in text: String) -> Bool {
         regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
-    }
-
-    /// 読点クリップ後の「と。」「し。」を言い切りにしない。
-    private static func strippingTrailingConnective(_ text: String) -> String? {
-        let suffixes = ["と", "や"]
-        for suffix in suffixes where text.hasSuffix(suffix) {
-            return String(text.dropLast(suffix.count))
-        }
-        return nil
     }
 
     private static let amountRegex = try! NSRegularExpression(
