@@ -258,9 +258,28 @@ struct BreakdownResponse: Codable {
         var kind: String
         var keys: [String]?
         var parent: String?
-        var base: String?
+        var base: StringList?
         var except: [String]?
         var reason: String?
+    }
+
+    /// 文字列 1 つでも文字列の配列でも読む（`base` はサーバーが両方の形で返す）。
+    struct StringList: Codable, Equatable {
+        var values: [String]
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let one = try? container.decode(String.self) {
+                values = [one]
+            } else {
+                values = try container.decode([String].self)
+            }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            try container.encode(values)
+        }
     }
 }
 
