@@ -14,7 +14,7 @@ import Testing
         ])
 
     private func row(_ label: String, _ value: Double, _ kind: String = "KEYS", keys: [String] = [],
-        parent: String? = nil, base: String? = nil, except: [String] = []) -> GeoRowInput
+        parent: String? = nil, base: [String] = [], except: [String] = []) -> GeoRowInput
     {
         GeoRowInput(label: label, value: value, kind: kind, keys: keys, parent: parent, base: base, except: except)
     }
@@ -53,7 +53,7 @@ import Testing
     }
 
     @Test func differenceRemovesTheExcludedCountries() throws {
-        let m = try model([row("アジア(中国除く)", 30, "DIFFERENCE", base: "R:ASIA", except: ["CN"])])
+        let m = try model([row("アジア(中国除く)", 30, "DIFFERENCE", base: ["R:ASIA"], except: ["CN"])])
         #expect(m.fills["JP"] == 0 && m.fills["KR"] == 0)
         #expect(m.fills["CN"] == nil)
     }
@@ -77,6 +77,18 @@ import Testing
         #expect(GeoMapModel.build(rows: [], expansion: expansion) == .failure(.nothingToPaint))
     }
 
+    @Test func differenceBaseDecodesFromStringOrArray() throws {
+        for base in [#""R:ASIA""#, #"["R:ASIA"]"#] {
+            let json = """
+                {"doc_id":"X","breakdown":{"rows":[
+                  {"label":"アジア(日本除く)","row_kind":"segment","amount":10,"geo":{"kind":"DIFFERENCE","base":\(base),"except":["JP"]}}
+                ]}}
+                """
+            let response = try JSONDecoder().decode(BreakdownResponse.self, from: Data(json.utf8))
+            #expect(GeoRowInput.rows(from: response).first?.base == ["R:ASIA"])
+        }
+    }
+
     @Test func rowsFromGeographyResponseUseGeoTagsAndIgnoreOtherRows() throws {
         let json = """
             {"doc_id":"X","breakdown":{"rows":[
@@ -93,7 +105,7 @@ import Testing
         let rows = GeoRowInput.rows(from: response)
         #expect(rows.map(\.label) == ["日本", "北米", "アジア（中国除く）", "その他", "タグなし"])
         #expect(rows[0].kind == "KEYS" && rows[0].keys == ["JP"])
-        #expect(rows[2].base == "R:ASIA" && rows[2].except == ["CN"])
+        #expect(rows[2].base == ["R:ASIA"] && rows[2].except == ["CN"])
         #expect(rows[4].kind == "UNRESOLVED")
         // タグなしの行があると地図は出さない。
         #expect(GeoMapModel.build(rows: rows, expansion: expansion) == .failure(.unpaintableRows))

@@ -80,6 +80,15 @@ import Testing
         #expect(geo[0]?["row_index"] == nil)
     }
 
+    @Test func responseReturnsASingleBaseAsStringAndSeveralAsArray() {
+        let one = GeoRowTag(rowIndex: 0, labelRaw: "x", kind: "DIFFERENCE", base: ["R:ASIA"], except: ["JP"])
+        #expect(one.geoJSONObject()["base"] as? String == "R:ASIA")
+        let two = GeoRowTag(
+            rowIndex: 0, labelRaw: "x", kind: "DIFFERENCE",
+            base: ["R:NORTH_AMERICA", "R:SOUTH_AMERICA"], except: ["BR"])
+        #expect(two.geoJSONObject()["base"] as? [String] == ["R:NORTH_AMERICA", "R:SOUTH_AMERICA"])
+    }
+
     @Test func codableRoundTripOmitsEmptyFieldsAndVersionTracksTheSeed() throws {
         let tag = GeoRowTag(rowIndex: 2, labelRaw: "米国", kind: "KEYS", keys: ["US"], parent: "R:NORTH_AMERICA")
         let data = try JSONEncoder().encode(tag)
