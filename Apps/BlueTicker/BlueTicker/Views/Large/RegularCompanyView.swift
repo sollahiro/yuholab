@@ -2,7 +2,8 @@ import SwiftData
 import SwiftUI
 
 /// 大画面（iPhone Duo を開いた内側）の会社画面。一覧とタブバーを隠して全面に出す。
-/// 1 社のときは 2 つのテーマを左右に並べて 2 ページ。「比べる」にすると左右に 1 社ずつ同じテーマを出す。
+/// 1 社のときは 1 テーマを左右に分けて 4 ページ。「比べる」にすると左右に 1 社ずつ同じ半分を出して 8 ページ。
+/// ページは左右のボタンか、テーマの切り替えで送る。
 struct RegularCompanyView: View {
     @Bindable var model: LargeScreenModel
     var tab: Int
@@ -47,12 +48,7 @@ struct RegularCompanyView: View {
             HStack(spacing: 10) {
                 title(company, data: data)
                 Spacer(minLength: 8)
-                Picker("ページ", selection: pageBinding) {
-                    Text("稼ぐ力・地域").tag(0)
-                    Text("効率・お金と安全性").tag(1)
-                }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 300)
+                pager(dual: false)
                 iconButton(
                     isWatched(company) ? "bookmark.fill" : "bookmark",
                     label: isWatched(company) ? "リストから削除" : "リストに追加"
@@ -75,29 +71,51 @@ struct RegularCompanyView: View {
             .padding(.horizontal, Theme.cardContentInset)
             .padding(.vertical, 8)
             EvenSplit {
-                RegularThemePanel(theme: pane.page == 0 ? .earning : .efficiency, data: data, showsTitle: true)
-                    .id("\(company.code)-\(pane.page)-left")
+                RegularThemePanel(theme: pane.theme, part: 0, data: data)
+                    .id("\(company.code)-\(pane.theme.rawValue)-0")
             } secondary: {
-                RegularThemePanel(theme: pane.page == 0 ? .region : .safety, data: data, showsTitle: true)
-                    .id("\(company.code)-\(pane.page)-right")
+                RegularThemePanel(theme: pane.theme, part: 1, data: data)
+                    .id("\(company.code)-\(pane.theme.rawValue)-1")
             }
         }
     }
 
-    private var pageBinding: Binding<Int> {
-        Binding(get: { pane.page }, set: { page in model.update(tab) { $0.page = page } })
+    // MARK: ページ送り
+
+    /// ‹ テーマの切り替え ›。2 社比較はテーマの半分ずつ送る。
+    private func pager(dual: Bool) -> some View {
+        let themes = RegularTheme.allCases
+        let themeIndex = themes.firstIndex(of: pane.theme) ?? 0
+        let index = dual ? themeIndex * 2 + pane.part : themeIndex
+        let count = dual ? themes.count * 2 : themes.count
+        func move(_ step: Int) {
+            let next = min(max(index + step, 0), count - 1)
+            model.update(tab) {
+                $0.theme = themes[dual ? next / 2 : next]
+                $0.part = dual ? next % 2 : 0
+            }
+        }
+        return HStack(spacing: 8) {
+            iconButton("chevron.left", label: "前のページ") { move(-1) }
+                .disabled(index == 0)
+                .opacity(index == 0 ? 0.35 : 1)
+            Picker("項目", selection: themeBinding) {
+                ForEach(themes) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 360)
+            iconButton("chevron.right", label: "次のページ") { move(1) }
+                .disabled(index == count - 1)
+                .opacity(index == count - 1 ? 0.35 : 1)
+        }
     }
 
     // MARK: 2 社
 
     private func compare(_ company: CompanyRef) -> some View {
         VStack(spacing: 0) {
-            Picker("項目", selection: themeBinding) {
-                ForEach(RegularTheme.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 420)
-            .padding(.vertical, 8)
+            pager(dual: true)
+                .padding(.vertical, 8)
             EvenSplit {
                 side(.left, company: company, other: pane.second)
             } secondary: {
@@ -107,7 +125,14 @@ struct RegularCompanyView: View {
     }
 
     private var themeBinding: Binding<RegularTheme> {
-        Binding(get: { pane.theme }, set: { theme in model.update(tab) { $0.theme = theme } })
+        Binding(
+            get: { pane.theme },
+            set: { theme in
+                model.update(tab) {
+                    $0.theme = theme
+                    $0.part = 0
+                }
+            })
     }
 
     @ViewBuilder
@@ -124,9 +149,9 @@ struct RegularCompanyView: View {
                 .padding(.horizontal, Theme.cardContentInset)
                 .padding(.bottom, 4)
                 RegularThemePanel(
-                    theme: pane.theme, data: data,
+                    theme: pane.theme, part: pane.part, data: data,
                     peer: other.map { cache.data(for: $0.code) })
-                    .id("\(company.code)-\(pane.theme.rawValue)")
+                    .id("\(company.code)-\(pane.theme.rawValue)-\(pane.part)")
             }
             .simultaneousGesture(TapGesture().onEnded { model.update(tab) { $0.focus = side } })
         } else {

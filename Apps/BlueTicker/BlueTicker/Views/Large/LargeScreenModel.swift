@@ -10,9 +10,9 @@ final class LargeScreenModel {
 
     /// 銘柄を開いているときの見せ方。
     enum Mode {
-        /// 1 社を全面に（2 テーマを左右に並べる）。
+        /// 1 社を全面に（1 テーマを左右に分けて並べる）。
         case detail
-        /// 左右に 1 社ずつ、同じテーマを並べる。
+        /// 左右に 1 社ずつ、同じテーマの同じ半分を並べる。
         case dual
     }
 
@@ -23,10 +23,10 @@ final class LargeScreenModel {
         /// `.dual` の右ペイン。
         var second: CompanyRef?
         var focus: Side = .left
-        /// 1 社の表示のページ（0: 稼ぐ力・地域、1: 効率・お金と安全性）。
-        var page = 0
-        /// 2 社比較で出しているテーマ。
+        /// 出しているテーマ。
         var theme: RegularTheme = .earning
+        /// 2 社比較で出している、テーマの前半（0）か後半（1）。1 社の表示は両方を左右に並べる。
+        var part = 0
 
         /// 閉じて外側（compact）へ戻すときに残す銘柄。2 つ表示ならフォーカス側。
         var focusedCompany: CompanyRef? {

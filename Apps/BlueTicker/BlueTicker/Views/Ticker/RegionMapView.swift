@@ -92,7 +92,7 @@ struct RegionMapPanel: View {
                                 }
                             })
             }
-            .frame(height: columnLeading == nil ? ChartStyle.height : 150)
+            .frame(height: columnLeading == nil ? ChartStyle.height : 300)
             .clipped()
             // 拡大中は、地図のドラッグでストーリーのカードが動かないようにする（親に伝える）。
             .preference(key: StoryMapZoomedKey.self, value: zoom > 1 && fitCountries.isEmpty)

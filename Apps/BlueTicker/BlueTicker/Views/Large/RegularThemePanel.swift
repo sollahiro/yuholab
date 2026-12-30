@@ -19,14 +19,15 @@ enum RegularTheme: String, CaseIterable, Identifiable {
     }
 }
 
-/// 1 テーマ分の列。iPhone と同じグラフを出し、その下に同じ年度を列にした数値の表を置く。
+/// 画面の半分（1 テーマの前半か後半）。iPhone と同じグラフを出し、その下に同じ年度を列にした数値の表を置く。
+/// 1 画面に収まる量に分けてあり、左右のボタンで送る。収まらない小さい画面だけ縦に動く。
 struct RegularThemePanel: View {
     var theme: RegularTheme
+    /// テーマの前半（0）か後半（1）。
+    var part: Int
     var data: StoryCompanyData
     /// 2 社比較の相手。グラフの目盛りをそろえる。
     var peer: StoryCompanyData? = nil
-    /// 1 社の表示では、左右の列の上にテーマ名を出す（2 社比較は上の切り替えが示す）。
-    var showsTitle = false
 
     /// 表の項目名の列の幅。グラフの左端もここにそろえる。
     private static let leading: CGFloat = 96
@@ -34,12 +35,6 @@ struct RegularThemePanel: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if showsTitle {
-                    Text(theme.title)
-                        .font(.title2.bold())
-                        .foregroundStyle(Theme.text)
-                        .accessibilityAddTraits(.isHeader)
-                }
                 if let response = data.response {
                     content(Context(response))
                 } else if let message = data.errorMessage {
@@ -53,6 +48,7 @@ struct RegularThemePanel: View {
             .environment(\.chartColumnLeading, Self.leading)
         }
         .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
         .refreshable { await data.refresh() }
     }
 
@@ -104,26 +100,29 @@ struct RegularThemePanel: View {
         let years = c.performanceYears
         let other = peerContext(c)?.performanceYears ?? []
         let rows = AnalysisTableRows(years: years, currency: c.currency)
-        PerformanceSection(years: years, currency: c.currency, salesName: c.salesName)
-            .environment(\.chartPeerYears, other)
-        BusinessProfitSection(years: years, currency: c.currency, isBank: c.isBank)
-            .environment(\.chartPeerYears, other)
-        let scale = rows.commonScale(\.sales, \.netProfit, \.businessProfit)
-        let profit: AnalysisTableRow = rows.showsOperatingProfitOnly
-            ? rows.amount("営業利益", scale: rows.commonScale(\.operatingProfit)) { $0.operatingProfit }
-            : rows.amount(c.isBank ? "業務純益" : "事業利益", scale: scale) { $0.businessProfit }
-        AlignedYearTable(
-            years: years, leading: Self.leading,
-            rows: [
-                .init(rows.amount(c.salesName, scale: scale) { $0.sales }, color: ChartStyle.primaryBar),
-                .init(profit),
-                .init(rows.amount("純利益", scale: scale) { $0.netProfit }, color: ChartStyle.primaryBar),
-            ])
-        AlignedYearTable(
-            years: years, leading: Self.leading, showsHeader: false,
-            rows: rows.businessProfit(isBank: c.isBank).dropFirst().map { row in
-                AlignedYearTable.Row(row, color: Self.marginColor(row.label))
-            })
+        if part == 0 {
+            PerformanceSection(years: years, currency: c.currency, salesName: c.salesName)
+                .environment(\.chartPeerYears, other)
+            let scale = rows.commonScale(\.sales, \.netProfit, \.businessProfit)
+            let profit: AnalysisTableRow = rows.showsOperatingProfitOnly
+                ? rows.amount("営業利益", scale: rows.commonScale(\.operatingProfit)) { $0.operatingProfit }
+                : rows.amount(c.isBank ? "業務純益" : "事業利益", scale: scale) { $0.businessProfit }
+            AlignedYearTable(
+                years: years, leading: Self.leading,
+                rows: [
+                    .init(rows.amount(c.salesName, scale: scale) { $0.sales }, color: ChartStyle.primaryBar),
+                    .init(profit),
+                    .init(rows.amount("純利益", scale: scale) { $0.netProfit }, color: ChartStyle.primaryBar),
+                ])
+        } else {
+            BusinessProfitSection(years: years, currency: c.currency, isBank: c.isBank)
+                .environment(\.chartPeerYears, other)
+            AlignedYearTable(
+                years: years, leading: Self.leading,
+                rows: rows.businessProfit(isBank: c.isBank).dropFirst().map { row in
+                    AlignedYearTable.Row(row, color: Self.marginColor(row.label))
+                })
+        }
     }
 
     /// 利益率のグラフの線の色。
@@ -139,15 +138,23 @@ struct RegularThemePanel: View {
         let breakdown = data.breakdown
         let salesName = c.isBank && breakdown?.regionIsSegment != true ? "経常収益" : "売上高"
         if let region = breakdown?.region {
-            AnalysisCard(title: "地域別\(salesName)") {
-                if let map = region.map {
+            // 地図があれば前半は地図、後半は年度の推移と表。無ければ前半に推移と表を出す。
+            if part == 0, let map = region.map {
+                AnalysisCard(title: "地域別\(salesName)") {
                     RegionMapPanel(model: map, salesName: salesName)
                 }
-                StackedBarChart(
-                    layout: scaledLayout(region, context: c), accessibilityText: "地域別\(salesName)の年次推移",
-                    axisRange: axisRange(region, context: c))
+            } else if part == (region.map == nil ? 0 : 1) {
+                AnalysisCard(title: "年度の推移") {
+                    StackedBarChart(
+                        layout: scaledLayout(region, context: c), accessibilityText: "地域別\(salesName)の年次推移",
+                        axisRange: axisRange(region, context: c))
+                }
+                RegionAmountTable(region: region, currency: c.currency, leading: Self.leading)
+            } else {
+                AnalysisNote(text: "地図で示せる開示がありません。")
             }
-            RegionAmountTable(region: region, currency: c.currency, leading: Self.leading)
+        } else if part == 1 {
+            EmptyView()
         } else if RegionSection.hasContent(breakdown) {
             RegionSection(model: breakdown, isBank: c.isBank, onRetry: { data.retryBreakdown() })
         } else if data.breakdownFinished {
@@ -176,29 +183,32 @@ struct RegularThemePanel: View {
     @ViewBuilder private func efficiency(_ c: Context) -> some View {
         let other = peerContext(c)?.years ?? []
         let rows = AnalysisTableRows(years: c.years, currency: c.currency)
-        let capital = EfficiencyEpsSection(years: c.years, currency: c.currency, ratioName: c.ratioName)
-        capital.environment(\.chartPeerYears, other)
-        let series = EfficiencyEpsSection.shownSeries(c.years, ratioName: c.ratioName)
-        // ROIC を出す会社も、表には ROE を並べる。
-        let extraROE: [AlignedYearTable.Row] =
-            !series.contains(where: { $0.title(c.ratioName) == "ROE" }) && c.years.contains(where: { $0.roe != nil })
-            ? [AlignedYearTable.Row(rows.percent("ROE") { $0.roe })] : []
-        let ratios = series.map { item in
-            AlignedYearTable.Row(rows.percent(item.title(c.ratioName)) { item.value($0) }, color: item.color)
-        } + extraROE
-        let eps = rows.efficiencyEps(ratioName: c.ratioName).filter { $0.label == "EPS" }
-        AlignedYearTable(
-            years: c.years, leading: Self.leading,
-            rows: ratios + eps.map { AlignedYearTable.Row($0, color: ChartStyle.secondaryBar) })
-        let productivity = rows.productivity(salesName: c.salesName)
-        AlignedYearTable(
-            years: c.years, leading: Self.leading,
-            rows: productivity.enumerated().map { index, row in
-                AlignedYearTable.Row(row, color: index == 0 ? ChartStyle.primaryBar : ChartStyle.line)
-            })
-        ProductivitySection(years: c.years, currency: c.currency, salesName: c.salesName)
-            .environment(\.chartPeerYears, other)
-        capital.notes
+        if part == 0 {
+            let capital = EfficiencyEpsSection(years: c.years, currency: c.currency, ratioName: c.ratioName)
+            capital.environment(\.chartPeerYears, other)
+            let series = EfficiencyEpsSection.shownSeries(c.years, ratioName: c.ratioName)
+            // ROIC を出す会社も、表には ROE を並べる。
+            let extraROE: [AlignedYearTable.Row] =
+                !series.contains(where: { $0.title(c.ratioName) == "ROE" }) && c.years.contains(where: { $0.roe != nil })
+                ? [AlignedYearTable.Row(rows.percent("ROE") { $0.roe })] : []
+            let ratios = series.map { item in
+                AlignedYearTable.Row(rows.percent(item.title(c.ratioName)) { item.value($0) }, color: item.color)
+            } + extraROE
+            let eps = rows.efficiencyEps(ratioName: c.ratioName).filter { $0.label == "EPS" }
+            AlignedYearTable(
+                years: c.years, leading: Self.leading,
+                rows: ratios + eps.map { AlignedYearTable.Row($0, color: ChartStyle.secondaryBar) })
+            capital.notes
+        } else {
+            ProductivitySection(years: c.years, currency: c.currency, salesName: c.salesName)
+                .environment(\.chartPeerYears, other)
+            let productivity = rows.productivity(salesName: c.salesName)
+            AlignedYearTable(
+                years: c.years, leading: Self.leading,
+                rows: productivity.enumerated().map { index, row in
+                    AlignedYearTable.Row(row, color: index == 0 ? ChartStyle.primaryBar : ChartStyle.line)
+                })
+        }
     }
 
     // MARK: お金と安全性
@@ -207,42 +217,47 @@ struct RegularThemePanel: View {
         let other = peerContext(c)?.years ?? []
         let rows = AnalysisTableRows(years: c.years, currency: c.currency)
         let health = FinancialHealthSection(years: c.years, kind: c.health, currency: c.currency)
-        health.environment(\.chartPeerYears, other)
         let ratio = rows.percent(c.health.ratioName(c.years)) { c.health.ratio($0) }
-        switch c.health {
-        case .business:
-            let flow = rows.commonScale(\.cfo, \.capex, \.leaseRepayment, \.freeCashFlow)
-            AlignedYearTable(
-                years: c.years, leading: Self.leading,
-                rows: [
-                    .init(rows.amount("営業CF", scale: flow) { $0.cfo }),
-                    .init(rows.amount("設備投資", scale: flow) { $0.capex }),
-                    .init(rows.amount("リース返済", scale: flow) { $0.leaseRepayment }),
-                    .init(rows.amount("フリーCF", scale: flow) { $0.freeCashFlow }, color: ChartStyle.line),
-                ])
-            let stock = rows.commonScale(\.cashEquivalents, \.interestBearingDebt, \.netCash)
-            AlignedYearTable(
-                years: c.years, leading: Self.leading,
-                rows: [
-                    .init(rows.amount("現金・\n同等物", scale: stock) { $0.cashEquivalents }),
-                    .init(rows.amount("有利子負債", scale: stock) { $0.interestBearingDebt }),
-                    .init(rows.amount("ネット\nキャッシュ", scale: stock) { $0.netCash }, color: Theme.growthTint),
-                    .init(ratio),
-                ])
-        case .bank:
-            let scale = rows.commonScale(\.deposits, \.loans)
-            AlignedYearTable(
-                years: c.years, leading: Self.leading,
-                rows: [
-                    .init(rows.amount("預金", scale: scale) { $0.deposits }, color: ChartStyle.secondaryBar),
-                    .init(rows.amount("貸出金", scale: scale) { $0.loans }, color: ChartStyle.line),
-                    .init(rows.percent("預貸率") { $0.loanToDepositRatio }),
-                    .init(ratio),
-                ])
-        case .insurance, .securities:
-            AlignedYearTable(years: c.years, leading: Self.leading, rows: [.init(ratio)])
+        if part == 0 {
+            health.environment(\.chartPeerYears, other)
+            if c.health == .business {
+                let flow = rows.commonScale(\.cfo, \.capex, \.leaseRepayment, \.freeCashFlow)
+                AlignedYearTable(
+                    years: c.years, leading: Self.leading,
+                    rows: [
+                        .init(rows.amount("営業CF", scale: flow) { $0.cfo }),
+                        .init(rows.amount("設備投資", scale: flow) { $0.capex }),
+                        .init(rows.amount("リース返済", scale: flow) { $0.leaseRepayment }),
+                        .init(rows.amount("フリーCF", scale: flow) { $0.freeCashFlow }, color: ChartStyle.line),
+                    ])
+            }
+        } else {
+            switch c.health {
+            case .business:
+                let stock = rows.commonScale(\.cashEquivalents, \.interestBearingDebt, \.netCash)
+                AlignedYearTable(
+                    years: c.years, leading: Self.leading,
+                    rows: [
+                        .init(rows.amount("現金・\n同等物", scale: stock) { $0.cashEquivalents }),
+                        .init(rows.amount("有利子負債", scale: stock) { $0.interestBearingDebt }),
+                        .init(rows.amount("ネット\nキャッシュ", scale: stock) { $0.netCash }, color: Theme.growthTint),
+                        .init(ratio),
+                    ])
+            case .bank:
+                let scale = rows.commonScale(\.deposits, \.loans)
+                AlignedYearTable(
+                    years: c.years, leading: Self.leading,
+                    rows: [
+                        .init(rows.amount("預金", scale: scale) { $0.deposits }, color: ChartStyle.secondaryBar),
+                        .init(rows.amount("貸出金", scale: scale) { $0.loans }, color: ChartStyle.line),
+                        .init(rows.percent("預貸率") { $0.loanToDepositRatio }),
+                        .init(ratio),
+                    ])
+            case .insurance, .securities:
+                AlignedYearTable(years: c.years, leading: Self.leading, rows: [.init(ratio)])
+            }
+            health.notes
         }
-        health.notes
     }
 }
 
