@@ -359,6 +359,7 @@ struct AlignedYearTable: View {
                 cell(index)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                    .padding(.horizontal, 2)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(index == headers.count - 1 ? Color.white.opacity(0.07) : .clear)
             }

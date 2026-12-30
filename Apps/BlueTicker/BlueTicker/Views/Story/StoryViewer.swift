@@ -389,7 +389,7 @@ struct StoryViewer: View {
                     cardArea(company: company, data: data, card: card)
                         .bltCardSurface()
                     sidePanel(data: data, card: card)
-                        .frame(width: max(width * 0.42, 0))
+                        .frame(width: max(width * 0.45, 0))
                         .bltCardSurface()
                 }
                 .padding(.horizontal, 10)
@@ -435,11 +435,25 @@ struct StoryViewer: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if card == .region, let region = data.breakdown?.region {
-                    RegionAmountTable(region: region, currency: data.response?.currency, leading: 64)
+                    RegionAmountTable(region: region, currency: data.response?.currency, leading: 56)
                         .padding(.horizontal, 8)
                         .padding(.top, 10)
                 } else if Self.hasNumberTable(card: card, data: data) {
                     StoryNumberTableCard(kind: card, data: data, compact: true)
+                }
+                // グラフの下の説明は、左を低く保つためにこちらへ置く。
+                if let response = data.response {
+                    let context = StoryFinancialContext(response)
+                    if card == .efficiency {
+                        EfficiencyEpsSection(
+                            years: context.years, currency: context.currency, ratioName: context.ratioName
+                        ).notes
+                        .padding(.horizontal, 10)
+                    } else if card == .health {
+                        FinancialHealthSection(years: context.years, kind: context.healthKind, currency: context.currency)
+                            .notes
+                            .padding(.horizontal, 10)
+                    }
                 }
                 overviewHeader(data: data, card: card)
             }
@@ -462,8 +476,8 @@ struct StoryViewer: View {
                         .environment(\.analysisCardChrome, false)
                         .environment(\.shortCharts, isWide)
                         .padding(.horizontal, 12)
-                        .padding(.top, 10)
-                        .padding(.bottom, 8)
+                        .padding(.top, isWide ? 4 : 10)
+                        .padding(.bottom, isWide ? 4 : 8)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardContentHeight = $0 }
                         // 下端の案内（最後の会社の最後のカードだけ）を重ねて出すときだけ、その分を空ける。
                         .padding(.bottom, (hint(card: card, data: data).isEmpty ? 0 : 26) + bottomInset)
@@ -504,7 +518,7 @@ struct StoryViewer: View {
                         // うっすら暗いグラデーション（内容の色は透けて残す。真っ黒にはしない）。
                         LinearGradient(colors: [.black.opacity(0), .black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
                     }
-                    .frame(height: 96 + bottomInset)
+                    .frame(height: (isWide ? 28 : 96) + bottomInset)
                     .opacity(scrollAtBottom ? 0 : 1)
                     // 出るときは一気に（カードを開いた瞬間からぼけている）、消えるときだけゆっくり。
                     .animation(scrollAtBottom ? .easeOut(duration: 0.2) : nil, value: scrollAtBottom)
@@ -874,6 +888,7 @@ private struct StoryNumberTableCard: View {
         if let response = data.response {
             table(StoryFinancialContext(response))
                 .environment(\.yearValueTableLarge, !compact)
+                .environment(\.yearValueTableCompact, compact)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // 上は OS の取っ手の分を空ける。
                 .padding(.top, compact ? 10 : 28)

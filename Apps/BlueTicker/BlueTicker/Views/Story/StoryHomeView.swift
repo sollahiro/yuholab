@@ -105,6 +105,9 @@ struct StoryHomeView: View {
 
     private static let railIconSize: CGFloat = 72
     private static let gridIconSize: CGFloat = 64
+    /// 横長の画面は、下の検索に 3 段目が隠れないようアイコンを小さくする。
+    private var railSize: CGFloat { isWide ? 56 : Self.railIconSize }
+    private var gridSize: CGFloat { isWide ? 56 : Self.gridIconSize }
 
     var body: some View {
         ZStack {
@@ -240,7 +243,7 @@ struct StoryHomeView: View {
                 } else {
                     LazyVGrid(
                         columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: 3),
-                        spacing: 14
+                        spacing: 8
                     ) {
                         ForEach(Array(items.enumerated()), id: \.element.code) { index, item in
                             railButton(item, at: index, in: items)
@@ -426,11 +429,11 @@ struct StoryHomeView: View {
                 company: company,
                 unreadKind: unreadKind,
                 caption: "\(item.reportKind.shortName) \(StoryRail.shortDate(item.submittedAt))",
-                size: Self.railIconSize,
+                size: railSize,
                 onIconFrame: iconFrameRecorder(.rail, code: item.code),
                 iconHidden: iconIsAway(.rail, code: item.code)
             )
-            .frame(width: Self.railIconSize + 4)
+            .frame(width: railSize + 4)
         }
         .buttonStyle(.plain)
         // 画面に出た会社は、開く前に最初のカードの分を読み込んでおく。
@@ -464,12 +467,12 @@ struct StoryHomeView: View {
                 .bltCardSurface()
                 .padding(.horizontal, 12)
         } else {
-            LazyVGrid(columns: columns, spacing: 14) {
+            LazyVGrid(columns: columns, spacing: isWide ? 8 : 14) {
                 ForEach(Array(watched.enumerated()), id: \.element.persistentModelID) { index, item in
                     let company = CompanyRef(item)
                     let unreadKind = read.unreadKind(code: item.code, in: feed.items)
                     StoryAvatarTile(
-                        company: company, unreadKind: unreadKind, caption: item.code, size: Self.gridIconSize,
+                        company: company, unreadKind: unreadKind, caption: item.code, size: gridSize,
                         onIconFrame: iconFrameRecorder(.list, code: item.code),
                         iconHidden: iconIsAway(.list, code: item.code)
                     )
@@ -863,7 +866,7 @@ struct StoryHomeView: View {
         if draggingCode != nil, let company = floatingCompany {
             let grab = dragGrab ?? .zero
             StoryAvatarTile(
-                company: company, unreadKind: floatingUnreadKind, caption: company.code, size: Self.gridIconSize)
+                company: company, unreadKind: floatingUnreadKind, caption: company.code, size: gridSize)
                 .frame(width: floatSize.width, height: floatSize.height)
                 .scaleEffect(floatScale)
                 .opacity(floatOpacity)

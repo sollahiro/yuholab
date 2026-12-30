@@ -103,6 +103,7 @@ struct FinancialHealthSection: View {
     var kind: FinancialHealthKind
     var currency: String?
     @Environment(\.chartColumnLeading) private var columnLeading
+    @Environment(\.shortCharts) private var short
 
     var body: some View {
         AnalysisCard(title: "財務の健全性") {
@@ -136,7 +137,7 @@ struct FinancialHealthSection: View {
             let chart = cashChart
             chart
             chart.legend
-            if columnLeading == nil { notes }
+            if columnLeading == nil && !short { notes }
         } else {
             AnalysisNote(text: "営業CFと設備投資の開示がありません。")
         }
@@ -179,7 +180,7 @@ struct FinancialHealthSection: View {
             let chart = bankChart
             chart
             chart.legend
-            if columnLeading == nil { notes }
+            if columnLeading == nil && !short { notes }
         }
     }
 
@@ -255,7 +256,7 @@ private struct BarLineChart: View {
     private static let barGap: CGFloat = 3
 
     private var barWidth: CGFloat { bars.count > 1 ? 16 : 22 }
-    private var plotHeight: CGFloat { columnLeading == nil && !short ? 170 : 120 }
+    private var plotHeight: CGFloat { short ? 84 : (columnLeading == nil ? 170 : 120) }
 
     private var series: [Series] { bars + (line.map { [$0] } ?? []) }
 
