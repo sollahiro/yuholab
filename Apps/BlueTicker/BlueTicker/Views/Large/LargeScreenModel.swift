@@ -38,8 +38,8 @@ final class LargeScreenModel {
     var home = Pane()
     var list = Pane()
 
-    /// compact で最後に開いていた銘柄（タブ番号 → 銘柄）。開く（compact → regular）ときに右ペインへ引き継ぐ。
-    var compactCompany: [Int: CompanyRef] = [:]
+    /// 閉じたときに開いていたタブと見せ方。開き直したときに、同じ会社のままなら 2 社比較まで戻す。
+    private var folded: (tab: Int, pane: Pane)?
 
     func pane(_ tab: Int) -> Pane { tab == 0 ? home : list }
 
@@ -58,25 +58,29 @@ final class LargeScreenModel {
         }
     }
 
-    /// 閉じる（regular → compact）。内側の画面に対応する外側の画面へ。
-    func prepareForCompact() {
-        compactCompany[0] = home.focusedCompany
-        compactCompany[1] = list.focusedCompany
-        home.mode = .detail
-        list.mode = .detail
+    /// 閉じる（regular → compact）。見ていたタブの会社を返し、外側はその会社のストーリーを出す。
+    func fold(tab: Int) -> CompanyRef? {
+        folded = (tab, pane(tab))
+        return pane(tab).company == nil ? nil : pane(tab).focusedCompany
     }
 
-    /// 開く（compact → regular）。外側で開いていた銘柄を右ペインへ。
-    func adoptCompact() {
-        for tab in [0, 1] {
-            let company = compactCompany[tab]
-            update(tab) {
-                $0.company = company
-                $0.mode = .detail
-                $0.second = nil
-                $0.focus = .left
+    /// 開く（compact → regular）。`company` は外側で開いていた会社（何も開いていなければ nil）。出すタブを返す。
+    /// 閉じる前と同じ会社なら、2 社比較・テーマ・ページをそのまま戻す。
+    func unfold(showing company: CompanyRef?) -> Int {
+        let tab = folded?.tab ?? 0
+        let saved = folded?.pane
+        folded = nil
+        update(tab) { pane in
+            if let company, let saved, saved.focusedCompany?.code == company.code {
+                pane = saved
+            } else {
+                pane.company = company
+                pane.second = nil
+                pane.mode = .detail
+                pane.focus = .left
             }
         }
+        return tab
     }
 }
 

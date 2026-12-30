@@ -38,18 +38,13 @@ struct RootView: View {
         }
         .onChange(of: isRegular) { _, regular in
             if regular {
-                // 開く: ストーリーで見ていた会社をホームの右ペインへ。
-                large.compactCompany = [:]
-                if story != nil, let storyCompany {
-                    large.compactCompany[0] = storyCompany
-                }
+                // 開く: ストーリーで見ていた会社を、閉じる前と同じタブに出す。
+                tab = large.unfold(showing: story == nil ? nil : storyCompany)
                 story = nil
                 storyCompany = nil
-                large.adoptCompact()
             } else {
                 // 閉じる: 内側で開いていた会社のストーリーを開く。
-                large.prepareForCompact()
-                if let company = large.compactCompany[0] ?? large.compactCompany[1] {
+                if let company = large.fold(tab: tab) {
                     storyCompany = company
                     story = StorySession(companies: [company], index: 0)
                 }

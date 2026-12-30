@@ -54,7 +54,12 @@ struct RegularCompanyView: View {
                     label: isWatched(company) ? "リストから削除" : "リストに追加"
                 ) { toggleWatch(company, data: data) }
                 Button {
-                    model.update(tab) { $0.mode = .dual; $0.second = nil }
+                    model.update(tab) {
+                        $0.mode = .dual
+                        $0.second = nil
+                        $0.focus = .left
+                        $0.part = 0
+                    }
                 } label: {
                     Label("比べる", systemImage: "plus")
                         .font(.subheadline.weight(.semibold))
