@@ -137,7 +137,10 @@ struct RegularThemePanel: View {
     @ViewBuilder private func region(_ c: Context) -> some View {
         let breakdown = data.breakdown
         let salesName = c.isBank && breakdown?.regionIsSegment != true ? "経常収益" : "売上高"
-        if let region = breakdown?.region {
+        if let own = breakdown?.region {
+            // 2 社比較では、同じ名前の地域を左右で同じ色にする。
+            let colors = sharedColors(own)
+            let region = colors.map { own.recolored($0) } ?? own
             // 地図があれば前半は地図、後半は年度の推移と表。無ければ前半に推移と表を出す。
             if part == 0, let map = region.map {
                 AnalysisCard(title: "地域別\(salesName)") {
@@ -146,7 +149,7 @@ struct RegularThemePanel: View {
             } else if part == (region.map == nil ? 0 : 1) {
                 AnalysisCard(title: "年度の推移") {
                     StackedBarChart(
-                        layout: scaledLayout(region, context: c), accessibilityText: "地域別\(salesName)の年次推移",
+                        layout: scaledLayout(own, context: c, colors: colors), accessibilityText: "地域別\(salesName)の年次推移",
                         axisRange: axisRange(region, context: c))
                 }
                 RegionAmountTable(region: region, currency: c.currency, leading: Self.leading)
@@ -173,9 +176,22 @@ struct RegularThemePanel: View {
             max(region.layout.axisMax, other?.axisMax ?? 0))
     }
 
-    private func scaledLayout(_ region: RegionCardModel, context: Context) -> BreakdownLayout {
+    private func scaledLayout(_ region: RegionCardModel, context: Context, colors: [String: Int]?) -> BreakdownLayout {
         guard peer != nil else { return region.layout }
-        return StackedLayout.make(columns: region.columns, range: axisRange(region, context: context))
+        var scaled = region
+        scaled.layout = StackedLayout.make(columns: region.columns, range: axisRange(region, context: context))
+        return colors.map { scaled.recolored($0).layout } ?? scaled.layout
+    }
+
+    /// 2 社の地域名をまとめて色番号を振る。左右のどちらから呼んでも同じになる（日本を先頭に、残りは名前順）。
+    private func sharedColors(_ region: RegionCardModel) -> [String: Int]? {
+        guard let other = peer?.breakdown?.region else { return nil }
+        let labels = Set((region.layout.series + other.layout.series).filter { $0.colorIndex >= 0 }.map(\.label))
+        let ordered = labels.sorted { a, b in
+            let (homeA, homeB) = (a == "日本" || a == "国内", b == "日本" || b == "国内")
+            return homeA == homeB ? a < b : homeA
+        }
+        return Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($1, $0 % StackedLayout.paletteSize) })
     }
 
     // MARK: 効率
@@ -414,5 +430,37 @@ private struct RegionAmountTable: View {
         }
         return AlignedYearTable(
             headers: region.layout.columnLabels.map { ($0, nil) }, leading: leading, rows: rows)
+    }
+}
+
+extension RegionCardModel {
+    /// 地域名ごとの色番号に付け替える。棒・帯・地図・一覧で同じ番号を使う。
+    fileprivate func recolored(_ colors: [String: Int]) -> RegionCardModel {
+        var next: [Int: Int] = [:]
+        for series in layout.series where series.colorIndex >= 0 && next[series.colorIndex] == nil {
+            next[series.colorIndex] = colors[series.label]
+        }
+        func color(_ old: Int) -> Int { next[old] ?? old }
+        var result = self
+        for index in result.layout.series.indices {
+            result.layout.series[index].colorIndex = color(result.layout.series[index].colorIndex)
+        }
+        for column in result.layout.bars.indices {
+            for index in result.layout.bars[column].indices {
+                result.layout.bars[column][index].colorIndex = color(result.layout.bars[column][index].colorIndex)
+            }
+        }
+        for index in result.layout.ribbons.indices {
+            result.layout.ribbons[index].colorIndex = color(result.layout.ribbons[index].colorIndex)
+        }
+        result.map?.fills = map?.fills.mapValues(color) ?? [:]
+        if let items = map?.items {
+            result.map?.items = items.map { item in
+                var item = item
+                item.id = color(item.id)
+                return item
+            }
+        }
+        return result
     }
 }

@@ -4,6 +4,8 @@ import SwiftUI
 struct CompanySearchPanel: View {
     @Binding var query: String
     var selectedCode: String?
+    /// 候補に出さない会社（2 社比較の、もう片側の会社）。
+    var excludedCode: String? = nil
     var onSelect: (CompanyRef) -> Void
 
     @State private var history: [CompanyRef] = []
@@ -26,7 +28,7 @@ struct CompanySearchPanel: View {
                                 .foregroundStyle(Theme.textMuted)
                                 .padding(.horizontal, Theme.cardContentInset)
                         }
-                        ForEach(history) { row($0) }
+                        ForEach(history.filter { $0.code != excludedCode }) { row($0) }
                     } else {
                         if isSearching && results.isEmpty && errorMessage == nil {
                             ProgressView().padding(16)
@@ -37,7 +39,7 @@ struct CompanySearchPanel: View {
                                 .foregroundStyle(Theme.textMuted)
                                 .padding(.horizontal, Theme.cardContentInset)
                         }
-                        ForEach(results) { row(CompanyRef($0)) }
+                        ForEach(results.map { CompanyRef($0) }.filter { $0.code != excludedCode }) { row($0) }
                     }
                 }
                 .padding(.bottom, 12)

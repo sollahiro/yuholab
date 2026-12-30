@@ -199,7 +199,10 @@ struct RegularCompanyView: View {
             }
             .padding(.horizontal, Theme.cardContentInset)
             .padding(.bottom, 8)
-            CompanySearchPanel(query: $query, selectedCode: nil) { company in
+            CompanySearchPanel(
+                query: $query, selectedCode: nil,
+                excludedCode: side == .left ? pane.second?.code : pane.company?.code
+            ) { company in
                 model.update { pane in
                     if side == .left { pane.company = company } else { pane.second = company }
                     pane.focus = side
