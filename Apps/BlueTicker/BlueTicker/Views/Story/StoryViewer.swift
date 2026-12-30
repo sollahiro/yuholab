@@ -130,7 +130,8 @@ struct StoryViewer: View {
         let card = effectiveCard(in: data.availableCards)
         // 式が長すぎて型検査が終わらなくなるので、見た目の部分と、タップ・自動送りなどの部分に分ける。
         frameContent(company: company, data: data, card: card)
-        .contentShape(Rectangle())
+        // 閉じた Duo の縦向きは右端に状態表示の帯がある。帯は safe area の外なので、当たり判定を左右に広げる。
+        .contentShape(SideExtendedRectangle())
         .onTapGesture(coordinateSpace: .local) { location in
             tap(at: location)
         }
@@ -240,10 +241,7 @@ struct StoryViewer: View {
         // 元の会社へ戻る横スライドは中身だけを動かす。背景ごと動かすと、後ろのホームが見えてしまう。
         .offset(x: dragOffset.width)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // 閉じた Duo の縦向きは右端に状態表示の帯がある。帯は safe area の外なので、背景でもタップを受ける。
-        .background(
-            Theme.shell.ignoresSafeArea()
-                .onTapGesture(coordinateSpace: .local) { location in tap(at: location) })
+        .background(Theme.shell.ignoresSafeArea())
     }
 
     // MARK: - 表示
@@ -1048,5 +1046,12 @@ private struct SheetDismissObserver: UIViewControllerRepresentable {
                 }
             }
         }
+    }
+}
+
+/// 左右の safe area の外まで広げた矩形（当たり判定用）。
+private struct SideExtendedRectangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: -200, dy: 0))
     }
 }
