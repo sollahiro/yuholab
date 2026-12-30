@@ -205,6 +205,10 @@ struct StoryViewer: View {
                 .id(company.code)
                 .transition(reduceMotion ? .opacity : .push(from: direction))
         }
+        // 横長の小さい画面は角の丸みが大きいので、上の棒と閉じるボタンが掛からないように内側へ寄せる。
+        // カメラは左右どちらにも来るので、両側を同じだけ空ける。
+        .padding(.horizontal, isWide ? 16 : 0)
+        .padding(.top, isWide ? 8 : 0)
         // 数値の表を出している間は、後ろの画面を少し奥へ小さくする。
         // clipShape は View の枠（safe area の内側）で切ってしまい、下へ伸ばしたカードが下端で切れて黒い帯になる（2026-12-16）。
         // 画面の端まで広げた形で切り抜く。
