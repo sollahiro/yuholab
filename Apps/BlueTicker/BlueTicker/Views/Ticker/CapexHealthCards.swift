@@ -117,7 +117,14 @@ struct FinancialHealthSection: View {
         if let summary = RatioSummary(years, value: kind.ratio) {
             RatioTiles(title: kind.ratioName(years), summary: summary)
             if let minimum = regulatoryMinimum {
-                AnalysisNote(text: "規制の最低 \(Format.percent(minimum, digits: 1))")
+                let text = "規制の最低 \(Format.percent(minimum, digits: 1))"
+                if short {
+                    // 右の欄の比率の下に出す。
+                    Color.clear.frame(height: 0)
+                        .preference(key: StorySideItemsKey.self, value: [StorySideItem(title: text)])
+                } else {
+                    AnalysisNote(text: text)
+                }
             }
         } else {
             AnalysisNote(text: kind.emptyMessage)

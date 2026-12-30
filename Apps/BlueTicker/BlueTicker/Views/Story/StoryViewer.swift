@@ -491,7 +491,10 @@ struct StoryViewer: View {
             .lineLimit(1)
             .minimumScaleFactor(0.6)
         Group {
-            if compact {
+            if item.value == nil {
+                // 値の無い項目は注記（規制の最低など）。
+                name
+            } else if compact {
                 HStack {
                     name
                     Spacer(minLength: 4)
