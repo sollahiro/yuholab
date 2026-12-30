@@ -30,11 +30,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           set -euo pipefail
-          jobs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100")"
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          # 落ちた回（attempt）のジョブを指定して読む。指定しないと、先に手動で再実行されたときに
+          # 新しい回の実行待ちジョブが返り、判定がずれる。
+          jobs="$(gh api "$run/attempts/$ATTEMPT/jobs?per_page=100")"
           result="$(printf '%s' "$jobs" | python3 scripts/ci/cichecks.py runner-missed)"
           echo "$result"
           if [ "$result" = "rerun=true" ]; then
-            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
+            if [ "$(gh api "$run" --jq .run_attempt)" != "$ATTEMPT" ]; then
+              echo "すでに再実行されているので何もしない"
+            else
+              gh api -X POST "$run/rerun-failed-jobs"
+            fi
           fi
