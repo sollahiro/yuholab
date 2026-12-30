@@ -177,7 +177,13 @@ let missingRegionKey = "missing|total"
 /// 系列の色も積み順も持たない棒。
 private let neutralKeys: Set<String> = [singleSegmentKey, missingRegionKey]
 
+/// どこか特定できない「その他」の名前。地図で塗らないのと同じく、グラフと表でも灰色にする。
+/// 「その他（アジア）」のように範囲が分かる区分は色を付ける。
+private let othersLabels: Set<String> = ["その他", "その他の地域", "その他地域", "その他の国", "その他の国・地域"]
+
 enum StackedLayout {
+    /// 「その他」の色番号。
+    static let othersColorIndex = -2
     static let barWidthRatio = 0.6
     static let headroom = 0.12
     /// 系列の色の数（`BreakdownPalette` の色数と同じ）。1 列に最大 9 区分の会社がある。
@@ -365,7 +371,10 @@ enum StackedLayout {
         }
         var colorIndex: [String: Int] = [:]
         for seen in ordered {
-            colorIndex[seen.id] = neutralKeys.contains(seen.id) ? -1 : (rootColor[colorRoot(seen.id)] ?? 0)
+            colorIndex[seen.id] =
+                neutralKeys.contains(seen.id)
+                ? -1
+                : othersLabels.contains(seen.label) ? othersColorIndex : (rootColor[colorRoot(seen.id)] ?? 0)
         }
         let series = ordered.map {
             BreakdownSeries(id: $0.id, label: $0.label, colorIndex: colorIndex[$0.id] ?? 0)
