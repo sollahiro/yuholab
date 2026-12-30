@@ -163,7 +163,20 @@ struct RegularCompanyView: View {
 
     private func compare(_ company: CompanyRef) -> some View {
         VStack(spacing: 0) {
-            if !pagerInStatusBar {
+            if !isPortrait {
+                // 横向きは、社名をページ送りの左右に置く（各社の見出しの行を省いて高さを空ける）。
+                HStack(spacing: 8) {
+                    barTitle(.left, company: company)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    pager(byHalf: true)
+                        .frame(width: 440)
+                    barTitle(.right, company: pane.second)
+                        .modifier(entrance(.horizontal))
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .padding(.horizontal, Theme.cardContentInset)
+                .padding(.vertical, 8)
+            } else if !pagerInStatusBar {
                 pager(byHalf: true)
                     .padding(.vertical, 8)
             }
@@ -234,23 +247,46 @@ struct RegularCompanyView: View {
         if let company, pickingSide != side {
             let data = cache.data(for: company.code)
             VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    title(company, data: data)
-                    Spacer(minLength: 8)
-                    iconButton("arrow.left.arrow.right", label: "会社を入れ替える") { pickingSide = side }
-                    iconButton("xmark", label: "比較から外す") { remove(side) }
+                if isPortrait {
+                    HStack(spacing: 8) {
+                        title(company, data: data)
+                        Spacer(minLength: 8)
+                        sideButtons(side)
+                    }
+                    .padding(.horizontal, Theme.cardContentInset)
+                    .padding(.bottom, 4)
                 }
-                .padding(.horizontal, Theme.cardContentInset)
-                .padding(.bottom, 4)
                 RegularThemePanel(
                     theme: pane.theme, part: pane.part, data: data,
                     peer: other.map { cache.data(for: $0.code) }, sideBySide: isPortrait,
                     regionMode: regionMode)
                     .id("\(company.code)-\(pane.theme.rawValue)-\(pane.part)")
+                    // 横向きは社名が上の行なので、入れ替えと外すボタンはグラフの見出しの右端に置く。
+                    .overlay(alignment: .topTrailing) {
+                        if !isPortrait {
+                            HStack(spacing: 8) { sideButtons(side) }
+                                .padding(.trailing, Theme.cardContentInset)
+                                .padding(.top, max(Theme.cardContentInset - 7, 0))
+                        }
+                    }
             }
             .simultaneousGesture(TapGesture().onEnded { model.update { $0.focus = side } })
         } else {
             picker(side, hasCompany: company != nil)
+        }
+    }
+
+    @ViewBuilder private func sideButtons(_ side: LargeScreenModel.Side) -> some View {
+        iconButton("arrow.left.arrow.right", label: "会社を入れ替える") { pickingSide = side }
+        iconButton("xmark", label: "比較から外す") { remove(side) }
+    }
+
+    /// 横向きの 2 社比較で、ページ送りの脇に出す社名。会社を選んでいる側は空ける。
+    @ViewBuilder private func barTitle(_ side: LargeScreenModel.Side, company: CompanyRef?) -> some View {
+        if let company, pickingSide != side {
+            title(company, data: cache.data(for: company.code))
+        } else {
+            Color.clear.frame(height: 1)
         }
     }
 
