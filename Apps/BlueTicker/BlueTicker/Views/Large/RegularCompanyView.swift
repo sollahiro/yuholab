@@ -338,11 +338,13 @@ struct RegularCompanyView: View {
             CompanyIconView(
                 CompanyRef(code: company.code, name: company.name, sector: sector, iconURL: company.iconURL), size: 36)
             VStack(alignment: .leading, spacing: 1) {
-                Text(Format.displayName(company.name, fallback: company.code))
-                    .font(.headline)
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
+                // 1 行に収まらない社名は、文字を一段小さくして 2 行まで出す。
+                let name = Text(Format.displayName(company.name, fallback: company.code))
+                ViewThatFits(in: .horizontal) {
+                    name.font(.headline).lineLimit(1)
+                    name.font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.85)
+                }
+                .foregroundStyle(Theme.text)
                 Text(sector.isEmpty ? company.code : "\(company.code) · \(sector)")
                     .font(.caption)
                     .foregroundStyle(Theme.textMuted)
