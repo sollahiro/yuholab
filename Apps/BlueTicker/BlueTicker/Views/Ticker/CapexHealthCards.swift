@@ -200,8 +200,31 @@ struct FinancialHealthSection: View {
 private struct RatioTiles: View {
     var title: String
     var summary: RatioSummary
+    @Environment(\.shortCharts) private var short
 
     var body: some View {
+        if short {
+            // 右の欄に出すので、ここには描かない。
+            Color.clear.frame(height: 0).preference(key: StorySideItemsKey.self, value: sideItems)
+        } else {
+            tiles
+        }
+    }
+
+    private var sideItems: [StorySideItem] {
+        var items = [
+            StorySideItem(
+                title: title, color: nil,
+                value: "\(Format.percent(summary.latest))（\(Format.fy(summary.latestYear.fyEnd))）")
+        ]
+        if summary.count > 1 {
+            items.append(
+                StorySideItem(title: "\(summary.count)年平均", color: nil, value: Format.percent(summary.average)))
+        }
+        return items
+    }
+
+    private var tiles: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
@@ -256,7 +279,7 @@ private struct BarLineChart: View {
     private static let barGap: CGFloat = 3
 
     private var barWidth: CGFloat { bars.count > 1 ? 16 : 22 }
-    private var plotHeight: CGFloat { short ? 84 : (columnLeading == nil ? 170 : 120) }
+    private var plotHeight: CGFloat { short ? 250 : (columnLeading == nil ? 170 : 120) }
 
     private var series: [Series] { bars + (line.map { [$0] } ?? []) }
 

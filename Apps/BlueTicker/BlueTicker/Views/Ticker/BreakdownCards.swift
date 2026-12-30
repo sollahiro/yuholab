@@ -419,6 +419,14 @@ private struct RegionCard: View {
     @State private var selected: Int?
     /// 地図があるときは地図から始める（切り替えでグラフ＝年次推移）。
     @State private var showMap: Bool
+    @Environment(\.shortCharts) private var short
+
+    /// 右の欄に出す、選んでいる年の構成比。
+    private var sideItems: [StorySideItem] {
+        BreakdownSummary.columnRows(columns: model.columns, layout: model.layout, index: selectedIndex).map {
+            StorySideItem(title: $0.label, color: BreakdownPalette.color($0.colorIndex), value: shareText($0.share))
+        }
+    }
 
     init(model: RegionCardModel, salesName: String) {
         self.model = model
@@ -457,10 +465,14 @@ private struct RegionCard: View {
                     layout: layout, accessibilityText: "地域別\(salesName)の年次推移",
                     axisRange: (model.layout.axisMin, model.layout.axisMax),
                     selected: selectedIndex, onSelect: { selected = $0 })
-                YearTables(count: model.columns.count, selected: selectedIndex) { index in
-                    RegionYearTable(model: model, salesName: salesName, index: index)
+                if short {
+                    Color.clear.frame(height: 0).preference(key: StorySideItemsKey.self, value: sideItems)
+                } else {
+                    YearTables(count: model.columns.count, selected: selectedIndex) { index in
+                        RegionYearTable(model: model, salesName: salesName, index: index)
+                    }
                 }
-                if model.columns.contains(where: \.isMissingYear) {
+                if !short, model.columns.contains(where: \.isMissingYear) {
                     MissingYearLegend(salesName: salesName)
                 }
             }
@@ -662,7 +674,7 @@ struct StackedBarChart: View {
     @Environment(\.chartColumnLeading) private var columnLeading
     @Environment(\.shortCharts) private var short
 
-    private var chartHeight: CGFloat { columnLeading == nil && !short ? 220 : 150 }
+    private var chartHeight: CGFloat { short ? 250 : (columnLeading == nil ? 220 : 150) }
     private let baseLabelBand: CGFloat = 22
     /// 年ラベルの下に「再編」を出す年があるときだけ、下の余白を広げる。
     private var labelBand: CGFloat { layout.columnReorged.contains(true) ? baseLabelBand + 12 : baseLabelBand }

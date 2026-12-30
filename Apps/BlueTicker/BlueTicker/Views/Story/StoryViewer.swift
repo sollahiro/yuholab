@@ -23,7 +23,7 @@ struct StoryViewer: View {
     /// 見出しのアイコンの位置を測る座標の名前。
     static let coordinateSpaceName = "StoryViewer"
 
-    /// 横長の小さい画面（高さが compact）は、左にグラフ、右に会社の概要か指標の説明を並べる。数値の表は出さない。
+    /// 横長の小さい画面（高さが compact）は、左にグラフ、右に最新の値と会社の概要を並べる。数値の表は出さない。
     private var isWide: Bool { verticalSizeClass == .compact }
 
     @Environment(\.modelContext) private var modelContext
@@ -36,6 +36,8 @@ struct StoryViewer: View {
     /// 別の会社へは左右のスワイプでだけ移る（`StorySession.swipeOnlyBetweenCompanies`）。
     private let swipeOnlyBetweenCompanies: Bool
     @State private var cache = StoryDataCache()
+    /// 横長の画面で右の欄に出す値（カードのグラフが凡例の代わりに知らせる）。
+    @State private var sideItems: [StorySideItem] = []
     @State private var dragOffset: CGSize = .zero
     @State private var width: CGFloat = 0
     /// カードのスクロールが先頭か。先頭のときだけ、下へのスワイプで閉じる。
@@ -385,15 +387,16 @@ struct StoryViewer: View {
     private func page(company: CompanyRef, data: StoryCompanyData, card: StoryCardKind) -> some View {
         Group {
             if isWide {
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .top, spacing: 8) {
                     cardArea(company: company, data: data, card: card)
-                        .bltCardSurface()
-                    if hasSidePanel(data: data, card: card) {
-                        sidePanel(data: data, card: card)
-                            .frame(width: max(width * 0.32, 0))
-                            .bltCardSurface()
-                    }
+                        .backgroundPreferenceValue(StorySideItemsKey.self) { items in
+                            Color.clear
+                                .onChange(of: items, initial: true) { _, value in sideItems = value }
+                        }
+                    sidePanel(data: data, card: card)
+                        .frame(width: 150)
                 }
+                .bltCardSurface()
                 .padding(.horizontal, 10)
                 .padding(.bottom, 4)
             } else {
@@ -432,37 +435,77 @@ struct StoryViewer: View {
         }
     }
 
-    /// 横長の画面の右側に置くものがあるか（会社の概要か、指標の説明）。無いカードはグラフを横いっぱいに出す。
-    private func hasSidePanel(data: StoryCompanyData, card: StoryCardKind) -> Bool {
-        if card.showsOverview { return data.overview != nil }
-        return data.response != nil && (card == .efficiency || card == .health)
-    }
-
-    /// 横長の画面の右側。会社の概要と、グラフの下に置くと低い画面からはみ出る指標の説明。数値の表は出さない。
+    /// 横長の画面の右の欄。最新の値と、指標の説明か会社の概要。数値の表は出さない。
     private func sidePanel(data: StoryCompanyData, card: StoryCardKind) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if let response = data.response {
-                    let context = StoryFinancialContext(response)
-                    if card == .efficiency {
-                        EfficiencyEpsSection(
-                            years: context.years, currency: context.currency, ratioName: context.ratioName
-                        ).notes
-                        .padding(.horizontal, 10)
-                    } else if card == .health {
-                        FinancialHealthSection(years: context.years, kind: context.healthKind, currency: context.currency)
-                            .notes
-                            .padding(.horizontal, 10)
-                    }
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(sideItems.enumerated()), id: \.offset) { _, item in
+                    sideRow(item, compact: card == .region)
                 }
-                overviewHeader(data: data, card: card)
+                if card == .performance { HalfStackLegend() }
+                if card == .efficiency, let response = data.response {
+                    let context = StoryFinancialContext(response)
+                    let roic = EfficiencyEpsSection.shownSeries(context.years, ratioName: context.ratioName) == [.roic]
+                    Text(
+                        roic
+                            ? "ROIC: 事業に投じたお金で、本業の利益をどれだけ上げたか。"
+                            : "ROE: 株主のお金で、1年にどれだけ利益を上げたか。"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(Theme.textMuted)
+                }
+                if card.showsOverview, let overview = data.overview {
+                    Text(overview)
+                        .font(.caption)
+                        .foregroundStyle(Theme.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 12)
+            .padding(.trailing, 12)
         }
         .id(card)
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: .infinity)
+    }
+
+    /// 項目名と値。地域の構成比は行が多いので 1 行にする。
+    @ViewBuilder
+    private func sideRow(_ item: StorySideItem, compact: Bool) -> some View {
+        // 「810億円（26/03）」は、値を大きく、年度を小さく出す。
+        let parts = (item.value ?? "").split(separator: "（", maxSplits: 1).map(String.init)
+        let value = parts.first ?? ""
+        let note = parts.count > 1 ? "（" + parts[1] : ""
+        let name = HStack(spacing: 5) {
+            if let color = item.color {
+                RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8, height: 8)
+            }
+            Text(item.title + note)
+                .font(.caption2)
+                .foregroundStyle(Theme.textMuted)
+        }
+        let number = Text(value)
+            .font((compact ? Font.footnote : .title3).monospacedDigit().weight(.bold))
+            .foregroundStyle(value.hasPrefix("-") || value.hasPrefix("赤字") ? Theme.negative : Theme.text)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+        Group {
+            if compact {
+                HStack {
+                    name
+                    Spacer(minLength: 4)
+                    number
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 1) {
+                    name
+                    number
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     /// グラフのカードと、下端のぼかし・案内。

@@ -102,7 +102,18 @@ struct RegionMapPanel: View {
                 "地域別\(salesName)の世界地図。"
                     + model.items.map { "\($0.label) \(Format.percent($0.share * 100))" }.joined(separator: "、"))
             // 大画面は下の年度の表が構成を示すので、一覧と注記は出さない。
-            if columnLeading == nil { itemList }
+            if short {
+                Color.clear.frame(height: 0).preference(
+                    key: StorySideItemsKey.self,
+                    value: model.items.map { item in
+                        StorySideItem(
+                            title: item.label,
+                            color: item.isOthers ? Theme.textMuted.opacity(0.35) : BreakdownPalette.color(item.id),
+                            value: item.shareText ?? Format.percent(item.share * 100))
+                    })
+            } else if columnLeading == nil {
+                itemList
+            }
         }
     }
 

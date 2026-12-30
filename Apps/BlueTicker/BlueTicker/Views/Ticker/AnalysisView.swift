@@ -201,6 +201,20 @@ private struct ChartColumnLeadingKey: EnvironmentKey {
     static let defaultValue: CGFloat? = nil
 }
 
+/// 横長の小さい画面で、グラフの下の凡例の代わりに右の欄へ出す 1 項目。
+struct StorySideItem: Equatable {
+    var title: String
+    var color: Color?
+    var value: String?
+}
+
+struct StorySideItemsKey: PreferenceKey {
+    static let defaultValue: [StorySideItem] = []
+    static func reduce(value: inout [StorySideItem], nextValue: () -> [StorySideItem]) {
+        value += nextValue()
+    }
+}
+
 private struct ShortChartsKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -419,9 +433,16 @@ struct LegendItem: Identifiable {
 struct ChartLegend: View {
     var items: [LegendItem]
     @Environment(\.chartColumnLeading) private var columnLeading
+    @Environment(\.shortCharts) private var short
 
     var body: some View {
-        if columnLeading == nil {
+        if short {
+            // 右の欄に出すので、ここには描かない。
+            Color.clear.frame(height: 0)
+                .preference(
+                    key: StorySideItemsKey.self,
+                    value: items.map { StorySideItem(title: $0.title, color: $0.color, value: $0.detail) })
+        } else if columnLeading == nil {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(items) { item in
                     itemView(item)
@@ -674,6 +695,7 @@ struct PerformanceSection: View {
     /// 売上高の呼び名。銀行は「経常収益」。
     var salesName = "売上高"
     @Environment(\.chartColumnLeading) private var columnLeading
+    @Environment(\.shortCharts) private var short
     @Environment(\.chartPeerYears) private var peerYears
 
     /// グラフと表に出す年度。通期の新しい 5 年度と、その後の上期だけの年度（あれば）。古い順。
@@ -713,7 +735,7 @@ struct PerformanceSection: View {
                         }
                     }
                     ChartLegend(items: valueLegend)
-                    HalfStackLegend()
+                    if !short { HalfStackLegend() }
                 }
             }
         }
@@ -833,7 +855,7 @@ private struct HalfStackChart: View {
     @Environment(\.chartColumnLeading) private var columnLeading
     @Environment(\.shortCharts) private var short
 
-    private var plotHeight: CGFloat { short ? 68 : (columnLeading == nil ? HalfStackStyle.plotHeight : 84) }
+    private var plotHeight: CGFloat { short ? 96 : (columnLeading == nil ? HalfStackStyle.plotHeight : 84) }
 
     static func axis(_ stacks: [HalfStack], currency: String?) -> Format.YenAxis {
         Format.yenAxis(stacks.flatMap(\.values), count: 3, currency: currency)
@@ -1023,7 +1045,7 @@ private struct HalfStackXLabels: View {
 }
 
 /// 凡例。上期（塗り）・下期（斜線）の 2 つだけ（赤字と、上期と黒字・赤字が違う年の太枠の下期は、凡例の項目にしない）。
-private struct HalfStackLegend: View {
+struct HalfStackLegend: View {
     private enum Swatch {
         case solid(Color)
         case striped(Color)
@@ -1254,7 +1276,7 @@ struct BusinessProfitSection: View {
             }
             .allowsHitTesting(false)
         }
-        .frame(height: columnLeading == nil && !short ? ChartStyle.height : 130)
+        .frame(height: short ? 250 : (columnLeading == nil ? ChartStyle.height : 130))
         .padding(.leading, columnLeading ?? 0)
     }
 }
@@ -1439,9 +1461,9 @@ private struct TwoPanelChart: View {
     @Environment(\.chartColumnLeading) private var columnLeading
     @Environment(\.shortCharts) private var short
 
-    private var lineHeight: CGFloat { columnLeading == nil && !short ? 92 : 60 }
-    private var gap: CGFloat { columnLeading == nil && !short ? 38 : 22 }
-    private var barHeight: CGFloat { columnLeading == nil && !short ? 132 : 76 }
+    private var lineHeight: CGFloat { short ? 90 : (columnLeading == nil ? 92 : 60) }
+    private var gap: CGFloat { short ? 30 : (columnLeading == nil ? 38 : 22) }
+    private var barHeight: CGFloat { short ? 120 : (columnLeading == nil ? 132 : 76) }
 
     private static let inset: CGFloat = 8
     private static let labelHeight: CGFloat = 28
