@@ -44,6 +44,8 @@ final class LargeScreenModel {
 
     /// 銘柄を開く。2 つ表示ならフォーカス側のペインを入れ替える。
     func open(_ company: CompanyRef) {
+        // 閉じたあとに開く会社は、最初のページから。
+        if pane.company == nil { pane = Pane() }
         if pane.mode == .dual, pane.focus == .right {
             pane.second = company
         } else {
