@@ -146,7 +146,9 @@ struct RegularThemePanel: View {
             let region = colors.map { own.recolored($0) } ?? own
             // 地図の下に年度の推移、右側に数値の表。横向きは前半と後半が左右（2 社比較は前後のページ）、
             // 縦向きは 1 画面の中で左右に分ける。
-            let charts = VStack(alignment: .leading, spacing: 16) {
+            // 縦向きの 2 社比較は 1 社の高さが半分なので、グラフを低くして間も詰める。
+            let tight = sideBySide && peer != nil
+            let charts = VStack(alignment: .leading, spacing: tight ? 8 : 16) {
                 if let map = region.map {
                     AnalysisCard(title: "地域別\(salesName)") {
                         RegionMapPanel(model: map, salesName: salesName)
@@ -158,6 +160,7 @@ struct RegularThemePanel: View {
                         axisRange: axisRange(region, context: c))
                 }
             }
+            .environment(\.tightCharts, tight)
             let table = RegionAmountTable(region: region, currency: c.currency, leading: leading)
             if sideBySide {
                 charts

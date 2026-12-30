@@ -219,6 +219,10 @@ private struct ShortChartsKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct TightChartsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 private struct ChartPeerYearsKey: EnvironmentKey {
     static let defaultValue: [FinancialsYear] = []
 }
@@ -235,6 +239,12 @@ extension EnvironmentValues {
     var shortCharts: Bool {
         get { self[ShortChartsKey.self] }
         set { self[ShortChartsKey.self] = newValue }
+    }
+
+    /// `true` のとき、地域のグラフをさらに低くする（大画面の縦向き 2 社比較。上下の 2 社が地図とグラフを縦に並べて収まるように）。
+    var tightCharts: Bool {
+        get { self[TightChartsKey.self] }
+        set { self[TightChartsKey.self] = newValue }
     }
 
     /// 2 社比較で、相手の会社の年度。目盛りを左右でそろえるために使う。

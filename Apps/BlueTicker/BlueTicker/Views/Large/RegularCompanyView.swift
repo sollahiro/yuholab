@@ -50,7 +50,8 @@ struct RegularCompanyView: View {
             HStack(spacing: 10) {
                 title(company, data: data)
                 Spacer(minLength: 8)
-                if !isPortrait { pager(byHalf: false) }
+                // 長い会社名よりタブを先に確保する（名前のほうを省略する）。
+                if !isPortrait { pager(byHalf: false).layoutPriority(1) }
                 iconButton(
                     isWatched(company) ? "bookmark.fill" : "bookmark",
                     label: isWatched(company) ? "リストから削除" : "リストに追加"
