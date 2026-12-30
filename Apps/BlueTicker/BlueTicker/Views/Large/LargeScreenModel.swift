@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 大画面（`horizontalSizeClass == .regular`。iPhone Duo を開いた内側など）の UI 状態。
-/// `RootView` が持ち、サイズクラスが変わってもタブ・選択中の銘柄・表示モードを失わない。
+/// `RootView` が持ち、サイズクラスが変わっても選択中の銘柄・表示モードを失わない。
 /// compact の `NavigationPath` は読み戻せないので、閉じる／開くときの対応づけはここの型付き状態で行う。
 @MainActor
 @Observable
@@ -16,7 +16,7 @@ final class LargeScreenModel {
         case dual
     }
 
-    /// ホーム・リストそれぞれの、開いている銘柄と見せ方。
+    /// 開いている銘柄と見せ方。
     struct Pane: Equatable {
         var company: CompanyRef?
         var mode: Mode = .detail
@@ -35,52 +35,41 @@ final class LargeScreenModel {
         }
     }
 
-    var home = Pane()
-    var list = Pane()
+    var pane = Pane()
 
-    /// 閉じたときに開いていたタブと見せ方。開き直したときに、同じ会社のままなら 2 社比較まで戻す。
-    private var folded: (tab: Int, pane: Pane)?
+    /// 閉じたときの見せ方。開き直したときに、同じ会社のままなら 2 社比較まで戻す。
+    private var folded: Pane?
 
-    func pane(_ tab: Int) -> Pane { tab == 0 ? home : list }
-
-    func update(_ tab: Int, _ change: (inout Pane) -> Void) {
-        if tab == 0 { change(&home) } else { change(&list) }
-    }
+    func update(_ change: (inout Pane) -> Void) { change(&pane) }
 
     /// 銘柄を開く。2 つ表示ならフォーカス側のペインを入れ替える。
-    func open(_ company: CompanyRef, tab: Int) {
-        update(tab) { pane in
-            if pane.mode == .dual {
-                if pane.focus == .right { pane.second = company } else { pane.company = company }
-            } else {
-                pane.company = company
-            }
+    func open(_ company: CompanyRef) {
+        if pane.mode == .dual, pane.focus == .right {
+            pane.second = company
+        } else {
+            pane.company = company
         }
     }
 
-    /// 閉じる（regular → compact）。見ていたタブの会社を返し、外側はその会社のストーリーを出す。
-    func fold(tab: Int) -> CompanyRef? {
-        folded = (tab, pane(tab))
-        return pane(tab).company == nil ? nil : pane(tab).focusedCompany
+    /// 閉じる（regular → compact）。見ていた会社を返し、外側はその会社のストーリーを出す。
+    func fold() -> CompanyRef? {
+        folded = pane
+        return pane.company == nil ? nil : pane.focusedCompany
     }
 
-    /// 開く（compact → regular）。`company` は外側で開いていた会社（何も開いていなければ nil）。出すタブを返す。
+    /// 開く（compact → regular）。`company` は外側で開いていた会社（何も開いていなければ nil）。
     /// 閉じる前と同じ会社なら、2 社比較・テーマ・ページをそのまま戻す。
-    func unfold(showing company: CompanyRef?) -> Int {
-        let tab = folded?.tab ?? 0
-        let saved = folded?.pane
+    func unfold(showing company: CompanyRef?) {
+        let saved = folded
         folded = nil
-        update(tab) { pane in
-            if let company, let saved, saved.focusedCompany?.code == company.code {
-                pane = saved
-            } else {
-                pane.company = company
-                pane.second = nil
-                pane.mode = .detail
-                pane.focus = .left
-            }
+        if let company, let saved, saved.focusedCompany?.code == company.code {
+            pane = saved
+        } else {
+            pane.company = company
+            pane.second = nil
+            pane.mode = .detail
+            pane.focus = .left
         }
-        return tab
     }
 }
 

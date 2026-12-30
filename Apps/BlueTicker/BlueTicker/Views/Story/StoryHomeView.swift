@@ -12,6 +12,8 @@ struct StoryHomeView: View {
     @Binding var story: StorySession?
     /// ストーリーで表示中の会社。
     @Binding var storyCompany: CompanyRef?
+    /// 大画面の右半分に置くとき。会社はストーリーではなくこちらで開き、下の検索ボタンは出さない（検索は左にある）。
+    var onOpenCompany: ((CompanyRef) -> Void)? = nil
 
     @Query(sort: \WatchedCompany.sortOrder) private var watched: [WatchedCompany]
     @Environment(\.modelContext) private var modelContext
@@ -446,7 +448,7 @@ struct StoryHomeView: View {
             if trashVisible {
                 trashZone
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else {
+            } else if onOpenCompany == nil {
                 searchButton
                     .transition(.opacity)
             }
@@ -506,6 +508,11 @@ struct StoryHomeView: View {
     ) {
         guard companies.indices.contains(index), story == nil else { return }
         let company = companies[index]
+        if let onOpenCompany {
+            read.markRead(code: company.code, in: feed.items)
+            onOpenCompany(company)
+            return
+        }
         storyCompany = company
         // アイコンの場所から、角丸の枠が広がって全画面になる。アイコンが分からなければ、少し小さい枠から広げる。
         // ストーリーは透明から濃くなりながら広がり、アイコンは縁から抜け出して見出しのアイコンの位置へ移る。

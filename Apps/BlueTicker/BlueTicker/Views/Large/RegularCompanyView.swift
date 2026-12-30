@@ -1,12 +1,11 @@
 import SwiftData
 import SwiftUI
 
-/// 大画面（iPhone Duo を開いた内側）の会社画面。一覧とタブバーを隠して全面に出す。
+/// 大画面（iPhone Duo を開いた内側）の会社画面。一覧を隠して全面に出す。
 /// 1 社のときは 1 テーマを左右に分けて 4 ページ。「比べる」にすると左右に 1 社ずつ同じ半分を出して 8 ページ。
 /// ページは左右のボタンか、テーマの切り替えで送る。
 struct RegularCompanyView: View {
     @Bindable var model: LargeScreenModel
-    var tab: Int
 
     @Environment(\.modelContext) private var modelContext
     @Query private var watched: [WatchedCompany]
@@ -16,7 +15,7 @@ struct RegularCompanyView: View {
     @State private var query = ""
     @State private var screenToast: WatchToast?
 
-    private var pane: LargeScreenModel.Pane { model.pane(tab) }
+    private var pane: LargeScreenModel.Pane { model.pane }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,7 +30,6 @@ struct RegularCompanyView: View {
         .safeAreaPadding(.horizontal, LargeMetrics.paneEdge)
         .modifier(ScreenToastHost(toast: $screenToast, topPadding: 12))
         .background(Theme.shell.ignoresSafeArea())
-        .toolbar(.hidden, for: .tabBar)
         .task(id: [pane.company?.code, pane.second?.code]) {
             for company in [pane.company, pane.second].compactMap({ $0 }) {
                 cache.data(for: company.code).start()
@@ -54,7 +52,7 @@ struct RegularCompanyView: View {
                     label: isWatched(company) ? "リストから削除" : "リストに追加"
                 ) { toggleWatch(company, data: data) }
                 Button {
-                    model.update(tab) {
+                    model.update {
                         $0.mode = .dual
                         $0.second = nil
                         $0.focus = .left
@@ -70,7 +68,7 @@ struct RegularCompanyView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.accent)
                 iconButton("xmark", label: "閉じる") {
-                    model.update(tab) { $0.company = nil }
+                    model.update { $0.company = nil }
                 }
             }
             .padding(.horizontal, Theme.cardContentInset)
@@ -95,7 +93,7 @@ struct RegularCompanyView: View {
         let count = dual ? themes.count * 2 : themes.count
         func move(_ step: Int) {
             let next = min(max(index + step, 0), count - 1)
-            model.update(tab) {
+            model.update {
                 $0.theme = themes[dual ? next / 2 : next]
                 $0.part = dual ? next % 2 : 0
             }
@@ -133,7 +131,7 @@ struct RegularCompanyView: View {
         Binding(
             get: { pane.theme },
             set: { theme in
-                model.update(tab) {
+                model.update {
                     $0.theme = theme
                     $0.part = 0
                 }
@@ -158,7 +156,7 @@ struct RegularCompanyView: View {
                     peer: other.map { cache.data(for: $0.code) })
                     .id("\(company.code)-\(pane.theme.rawValue)-\(pane.part)")
             }
-            .simultaneousGesture(TapGesture().onEnded { model.update(tab) { $0.focus = side } })
+            .simultaneousGesture(TapGesture().onEnded { model.update { $0.focus = side } })
         } else {
             picker(side, hasCompany: company != nil)
         }
@@ -174,14 +172,14 @@ struct RegularCompanyView: View {
                 Button("キャンセル") {
                     pickingSide = nil
                     // まだ 2 社目が無いときは、1 社の表示へ戻る。
-                    if !hasCompany { model.update(tab) { $0.mode = .detail } }
+                    if !hasCompany { model.update { $0.mode = .detail } }
                 }
                 .font(.subheadline)
             }
             .padding(.horizontal, Theme.cardContentInset)
             .padding(.bottom, 8)
             CompanySearchPanel(query: $query, selectedCode: nil) { company in
-                model.update(tab) { pane in
+                model.update { pane in
                     if side == .left { pane.company = company } else { pane.second = company }
                     pane.focus = side
                 }
@@ -193,7 +191,7 @@ struct RegularCompanyView: View {
 
     /// 片側を外して、残った 1 社の表示へ戻る。
     private func remove(_ side: LargeScreenModel.Side) {
-        model.update(tab) { pane in
+        model.update { pane in
             if side == .left { pane.company = pane.second ?? pane.company }
             pane.second = nil
             pane.focus = .left
