@@ -278,6 +278,10 @@ struct RegularCompanyView: View {
         if let company, pickingSide != side {
             // 入れ替えと外すは社名から。ボタンを置くと表に重なるか、表の高さが足りなくなる。
             Menu {
+                Button(
+                    isWatched(company) ? "リストから削除" : "リストに追加",
+                    systemImage: isWatched(company) ? "bookmark.fill" : "bookmark"
+                ) { toggleWatch(company, data: cache.data(for: company.code)) }
                 Button("会社を入れ替える", systemImage: "arrow.left.arrow.right") { pickingSide = side }
                 Button("比較から外す", systemImage: "xmark", role: .destructive) { remove(side) }
             } label: {
