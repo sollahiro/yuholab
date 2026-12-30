@@ -30,7 +30,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Worker のテスト（デプロイするコミットで検証）
         run: scripts/ci/worker-tests.sh legal

@@ -38,7 +38,7 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event != 'pull_request')
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           # Deploy が対象にした commit のカタログを送る（workflow_dispatch では選んだ ref）
           ref: ${{ github.event.workflow_run.head_sha }}

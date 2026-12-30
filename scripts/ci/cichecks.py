@@ -10,6 +10,7 @@ Subcommands (wrapped by scripts/ci/*.sh):
   golden-rules            golden-change rule check for base..head
   changes                 which CI jobs base..head needs (Package.swift target graph)
   ci-gate                 aggregate job results against the changes plan (ci-ok)
+  runner-missed           whether a failed CI run failed only because no runner picked a job up
 
 Base/head come from --base/--head, else $CI_BASE_SHA/$CI_HEAD_SHA, else
 merge-base(origin/main, HEAD)..HEAD. Docs: docs/ci-checks.md.
@@ -525,9 +526,8 @@ SKIP_FILES = frozenset({
     "Dockerfile", ".dockerignore", "fly.toml",
     ".github/CODEOWNERS", ".github/FUNDING.yml",
     ".github/workflows/deploy.yml", ".github/workflows/edge-security-smoke.yml",
-    ".github/workflows/legal-worker.yml",
+    ".github/workflows/legal-worker.yml", ".github/workflows/ci-rerun.yml",
     "scripts/entrypoint.sh", "scripts/check-yuholab.sh",
-    "scripts/ingest-bookkeeping-read-equivalence.py", "scripts/scan-breakdown-header-unit.py",
 })
 # Paths that change what every job builds or how it runs.
 ALL_FILES = frozenset({"Package.swift", "Package.resolved", ".github/workflows/ci.yml"})
@@ -748,13 +748,37 @@ def cmd_ci_gate(ns) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- auto rerun
+def runner_missed(jobs: list[dict]) -> list[str]:
+    """Names of jobs no runner ever picked up, when that is the only reason the run failed.
+    Empty when any job failed or was cancelled after it got a runner (a real failure or a
+    timeout), so those are never rerun. `ci-ok` only reports the other jobs and is ignored."""
+    missed = []
+    for job in jobs:
+        if job.get("name") == "ci-ok" or job.get("conclusion") in ("success", "skipped"):
+            continue
+        if job.get("conclusion") != "cancelled" or job.get("runner_name"):
+            return []
+        missed.append(job.get("name", "?"))
+    return missed
+
+
+def cmd_runner_missed(ns) -> int:
+    """Reads the Actions "list jobs for a run" response on stdin."""
+    missed = runner_missed(json.load(sys.stdin)["jobs"])
+    print(f"rerun={'true' if missed else 'false'}")
+    if missed:
+        print(f"no runner picked up: {', '.join(missed)}", file=sys.stderr)
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("flags", "golden-rules"):
         p = sub.add_parser(name)
         p.add_argument("--base"); p.add_argument("--head")
-    for name in ("golden-files", "golden-filter", "verify-checksums", "ci-gate"):
+    for name in ("golden-files", "golden-filter", "verify-checksums", "ci-gate", "runner-missed"):
         sub.add_parser(name)
     p = sub.add_parser("changes")
     p.add_argument("--base"); p.add_argument("--head")
@@ -767,7 +791,7 @@ def main() -> int:
         "flags": cmd_flags, "golden-rules": cmd_golden_rules,
         "golden-files": cmd_golden_files, "golden-filter": cmd_golden_filter,
         "verify-checksums": cmd_verify_checksums, "baseline": cmd_baseline,
-        "changes": cmd_changes, "ci-gate": cmd_ci_gate,
+        "changes": cmd_changes, "ci-gate": cmd_ci_gate, "runner-missed": cmd_runner_missed,
     }[ns.cmd](ns)
 
 

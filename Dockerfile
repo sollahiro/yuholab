@@ -14,11 +14,7 @@ RUN swift package resolve
 # SwiftPM はビルド対象外も含め全ターゲットのパス存在を検証するため、テストターゲットの
 # パス（SwiftTests/）も必要。コンテキストの絞り込みは .dockerignore で行う。
 COPY . .
-# swift-nio 2.101.x の _NIOFileSystem が Linux で `import CSystem` を欠き、
-# upcoming feature MemberImportVisibility（Swift 6.1+）下でエラー化するため一時的に無効化する。
-# swift-nio 修正後に除去。詳細: docs/blt-server-roadmap.md「Linux ビルドの既知の問題」
-RUN swift build -c release --product blt-server \
-    -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility
+RUN swift build -c release --product blt-server
 
 # ===== ランタイムステージ =====
 # swift:6.1-slim は Swift ランタイム共有ライブラリを内包するため、追加コピー不要で堅牢。

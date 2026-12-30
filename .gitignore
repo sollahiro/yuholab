@@ -95,3 +95,5 @@ workers/**/.dev.vars
 secrets/
 credentials/
 .build-ingest/
+
+__pycache__/
