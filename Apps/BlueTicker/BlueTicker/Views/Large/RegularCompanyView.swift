@@ -124,7 +124,7 @@ struct RegularCompanyView: View {
                 ForEach(themes) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-            .frame(maxWidth: 320)
+            .frame(maxWidth: 360)
             iconButton("chevron.right", label: "次のページ") { move(1) }
                 .disabled(index == count - 1)
                 .opacity(index == count - 1 ? 0.35 : 1)
