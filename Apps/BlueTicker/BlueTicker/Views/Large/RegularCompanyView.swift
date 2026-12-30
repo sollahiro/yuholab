@@ -163,14 +163,20 @@ struct RegularCompanyView: View {
             }
             if isPortrait {
                 // 縦向きは画面の真ん中（折り目）で上下に分ける。各社の中はグラフと表を左右にする。
-                EvenSplit(stacked: true) {
-                    side(.left, company: company, other: pane.second)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                } secondary: {
-                    side(.right, company: pane.second, other: company)
-                        .padding(.top, 8)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        .overlay(alignment: .top) { Divider().overlay(Color.white.opacity(0.08)) }
+                // 上下の安全領域は高さが違うので、残りの半分ではなく画面全体の真ん中に境目を置く。
+                GeometryReader { proxy in
+                    let insets = proxy.safeAreaInsets
+                    let upper = max((proxy.size.height + insets.bottom - insets.top) / 2, 0)
+                    VStack(spacing: 0) {
+                        side(.left, company: company, other: pane.second)
+                            .frame(maxWidth: .infinity, alignment: .top)
+                            .frame(height: upper, alignment: .top)
+                            .clipped()
+                        side(.right, company: pane.second, other: company)
+                            .padding(.top, 8)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            .overlay(alignment: .top) { Divider().overlay(Color.white.opacity(0.08)) }
+                    }
                 }
             } else {
                 EvenSplit {
@@ -313,8 +319,6 @@ struct RegularCompanyView: View {
 
 /// 左右（向きによっては上下）に半分ずつ。iOS 27.1 以降は標準の `ArrangementView` で折り目と余白を避ける。
 private struct EvenSplit<Primary: View, Secondary: View>: View {
-    /// iOS 27.1 より前で上下に並べるとき（`ArrangementView` は向きに合わせて自分で決める）。
-    var stacked = false
     @ViewBuilder var primary: Primary
     @ViewBuilder var secondary: Secondary
 
@@ -322,11 +326,6 @@ private struct EvenSplit<Primary: View, Secondary: View>: View {
         if #available(iOS 27.1, *) {
             ArrangementView(primary: { primary }, secondary: { secondary })
                 .arrangementViewStyle(.split)
-        } else if stacked {
-            VStack(spacing: 0) {
-                primary.frame(maxHeight: .infinity)
-                secondary.frame(maxHeight: .infinity)
-            }
         } else {
             HStack(spacing: 0) {
                 primary.frame(maxWidth: .infinity)
