@@ -236,7 +236,9 @@ struct RegularThemePanel: View {
         let other = peerContext(c)?.years ?? []
         let rows = AnalysisTableRows(years: c.years, currency: c.currency)
         let health = FinancialHealthSection(years: c.years, kind: c.health, currency: c.currency)
-        let ratio = rows.percent(c.health.ratioName(c.years)) { c.health.ratio($0) }
+        // 左右に分けた狭い表では、銀行の長い項目名が省略されるので縮める。
+        let name = c.health.ratioName(c.years)
+        let ratio = rows.percent(sideBySide && name.contains("CET1") ? "CET1比率" : name) { c.health.ratio($0) }
         if part == 0 {
             health.environment(\.chartPeerYears, other)
             if c.health == .business {
