@@ -240,7 +240,10 @@ struct StoryViewer: View {
         // 元の会社へ戻る横スライドは中身だけを動かす。背景ごと動かすと、後ろのホームが見えてしまう。
         .offset(x: dragOffset.width)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.shell.ignoresSafeArea())
+        // 閉じた Duo の縦向きは右端に状態表示の帯がある。帯は safe area の外なので、背景でもタップを受ける。
+        .background(
+            Theme.shell.ignoresSafeArea()
+                .onTapGesture(coordinateSpace: .local) { location in tap(at: location) })
     }
 
     // MARK: - 表示

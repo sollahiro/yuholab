@@ -247,7 +247,8 @@ private struct RegionMapCanvas: View {
             }
             let baseColor = Theme.textMuted.opacity(0.18)
             // 先に全部を下地の色で塗り、そのあと塗る国だけ上から重ねる。
-            for (iso, rings) in WorldFrame.rings {
+            // 南極は描かない。表示範囲（南緯 58 度まで）の外だが、枠が縦に長いと下に灰色の帯で出る。
+            for (iso, rings) in WorldFrame.rings where iso != "AQ" || fills[iso] != nil {
                 var path = Path()
                 for ring in rings where ring.count > 2 {
                     path.move(to: point(ring[0]))
