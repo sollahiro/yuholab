@@ -285,6 +285,7 @@ extension SharesResponse {
     /// （サーバーが `eps` を返さなくなっても同じ表示になる）。
     /// 推移表は会社によって一部の年度の分割・併合の遡及修正が抜けるので、純利益・BPS・発行済株式数から
     /// 未補正の年度を見つけて直す（`SplitAdjust`）。直した年度は `epsSplitFactor` に倍率を入れる。
+    /// 直せず桁が合わない年度（と、それより古い年度）の EPS は nil。
     /// 年度の対応は、通期の年度を期末の新しい順に並べて `years_ago` 番目に当てる（決算期変更で月が変わる会社や、
     /// 短い期を挟む会社でも、推移表は「期」を1つずつ並べているので並びで合う）。期末の間隔が長すぎて年度が抜けているとみなせる期から
     /// 先、および、決算月が変わっている会社で純利益と EPS の符号が食い違う期（対応が確かでない）は nil。
@@ -321,13 +322,17 @@ extension SharesResponse {
                     copy.yearsAgo = index
                     return copy
                 }
-                let factors = SplitAdjust.factors(points: points.map {
+                let adjustPoints = points.map {
                     SplitAdjust.Point(
                         yearsAgo: $0.yearsAgo, eps: $0.eps, bps: $0.bps, issuedShares: $0.issuedShares,
                         netProfit: endByAgo[$0.yearsAgo].flatMap { end in netProfitByEnd[end] })
-                })
+                }
+                let factors = SplitAdjust.factors(code: code, points: adjustPoints)
+                let incomparable = SplitAdjust.incomparableYears(code: code, points: adjustPoints)
                 for point in points {
-                    guard let eps = point.eps, let end = endByAgo[point.yearsAgo] else { continue }
+                    guard let eps = point.eps, let end = endByAgo[point.yearsAgo],
+                          !incomparable.contains(point.yearsAgo)
+                    else { continue }
                     if monthChanged, let net = netProfitByEnd[end], net != 0, eps != 0, (net > 0) != (eps > 0) { continue }
                     let factor = factors[point.yearsAgo]
                     epsByEnd[end] = factor.map { eps / $0 } ?? eps
