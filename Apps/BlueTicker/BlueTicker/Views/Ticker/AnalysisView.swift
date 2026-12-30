@@ -201,6 +201,10 @@ private struct ChartColumnLeadingKey: EnvironmentKey {
     static let defaultValue: CGFloat? = nil
 }
 
+private struct ShortChartsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 private struct ChartPeerYearsKey: EnvironmentKey {
     static let defaultValue: [FinancialsYear] = []
 }
@@ -211,6 +215,12 @@ extension EnvironmentValues {
     var chartColumnLeading: CGFloat? {
         get { self[ChartColumnLeadingKey.self] }
         set { self[ChartColumnLeadingKey.self] = newValue }
+    }
+
+    /// `true` のとき、グラフを低くする（横長の小さい画面のストーリー用。凡例と説明はそのまま）。
+    var shortCharts: Bool {
+        get { self[ShortChartsKey.self] }
+        set { self[ShortChartsKey.self] = newValue }
     }
 
     /// 2 社比較で、相手の会社の年度。目盛りを左右でそろえるために使う。
@@ -821,8 +831,9 @@ private struct HalfStackChart: View {
     var currency: String?
     var axisWidth: CGFloat
     @Environment(\.chartColumnLeading) private var columnLeading
+    @Environment(\.shortCharts) private var short
 
-    private var plotHeight: CGFloat { columnLeading == nil ? HalfStackStyle.plotHeight : 84 }
+    private var plotHeight: CGFloat { columnLeading == nil && !short ? HalfStackStyle.plotHeight : 84 }
 
     static func axis(_ stacks: [HalfStack], currency: String?) -> Format.YenAxis {
         Format.yenAxis(stacks.flatMap(\.values), count: 3, currency: currency)
@@ -1059,6 +1070,7 @@ struct BusinessProfitSection: View {
     /// 銀行は凡例を業務粗利益・業務純益（÷経常収益）にする。
     var isBank = false
     @Environment(\.chartColumnLeading) private var columnLeading
+    @Environment(\.shortCharts) private var short
     @Environment(\.chartPeerYears) private var peerYears
     /// タップで選んだ年（`Format.fy` の表記）。無いときは最新の年。
     @State private var selectedLabel: String?
@@ -1242,7 +1254,7 @@ struct BusinessProfitSection: View {
             }
             .allowsHitTesting(false)
         }
-        .frame(height: columnLeading == nil ? ChartStyle.height : 130)
+        .frame(height: columnLeading == nil && !short ? ChartStyle.height : 130)
         .padding(.leading, columnLeading ?? 0)
     }
 }
@@ -1424,10 +1436,11 @@ private struct TwoPanelChart: View {
     /// 分割・併合の補正をした年度に印を付ける（EPS）。
     var marksSplitAdjustment = false
     @Environment(\.chartColumnLeading) private var columnLeading
+    @Environment(\.shortCharts) private var short
 
-    private var lineHeight: CGFloat { columnLeading == nil ? 92 : 60 }
-    private var gap: CGFloat { columnLeading == nil ? 38 : 22 }
-    private var barHeight: CGFloat { columnLeading == nil ? 132 : 76 }
+    private var lineHeight: CGFloat { columnLeading == nil && !short ? 92 : 60 }
+    private var gap: CGFloat { columnLeading == nil && !short ? 38 : 22 }
+    private var barHeight: CGFloat { columnLeading == nil && !short ? 132 : 76 }
 
     private static let inset: CGFloat = 8
     private static let labelHeight: CGFloat = 28

@@ -4,6 +4,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var searchQuery = ""
     @State private var feedSession = FeedSession()
     /// 大画面（regular 幅）の状態。開閉・回転でサイズクラスが変わっても失わないよう、ここで持つ。
@@ -57,5 +58,6 @@ struct RootView: View {
         }
     }
 
-    private var isRegular: Bool { horizontalSizeClass == .regular }
+    /// 大画面は縦横とも regular のとき（iPhone Duo を開いた内側）。横向きの大きい iPhone は幅が regular でも高さが足りないので、含めない。
+    private var isRegular: Bool { horizontalSizeClass == .regular && verticalSizeClass == .regular }
 }

@@ -369,7 +369,7 @@ struct AlignedYearTable: View {
 }
 
 /// 地域別の年度ごとの金額。列は積み上げ棒の年度と同じ。
-private struct RegionAmountTable: View {
+struct RegionAmountTable: View {
     var region: RegionCardModel
     var currency: String?
     var leading: CGFloat

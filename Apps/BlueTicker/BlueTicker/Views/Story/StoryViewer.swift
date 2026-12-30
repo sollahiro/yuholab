@@ -23,8 +23,12 @@ struct StoryViewer: View {
     /// 見出しのアイコンの位置を測る座標の名前。
     static let coordinateSpaceName = "StoryViewer"
 
+    /// 横長の小さい画面（高さが compact）は、左にグラフ、右に数値の表と会社の概要を並べる。
+    private var isWide: Bool { verticalSizeClass == .compact }
+
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Query(sort: \WatchedCompany.sortOrder) private var watched: [WatchedCompany]
     /// 操作の説明を出したか。最初の 1 回だけ出す。
 
@@ -141,6 +145,9 @@ struct StoryViewer: View {
             tableToggledInDrag = false
             cardElapsed = 0
             cardRunningSince = autoAdvancePaused ? nil : .now
+        }
+        .onChange(of: isWide) { _, wide in
+            if wide { hideTable() }
         }
         .onChange(of: autoAdvancePaused) { _, paused in
             if paused {
@@ -278,7 +285,7 @@ struct StoryViewer: View {
 
     /// 中身が、ホームインジケータの上の範囲に収まっているか（測れる前は収まらない扱い）。
     private var fitsWithoutScroll: Bool {
-        cardViewportHeight > 0 && cardContentHeight > 0 && cardContentHeight <= cardViewportHeight - pageBottomInset + 1
+        cardViewportHeight > 0 && cardContentHeight > 0 && cardContentHeight <= cardViewportHeight - (isWide ? 0 : pageBottomInset) + 1
     }
 
     private func updateAtBottom(company: CompanyRef, card: StoryCardKind) {
@@ -376,27 +383,90 @@ struct StoryViewer: View {
     }
 
     private func page(company: CompanyRef, data: StoryCompanyData, card: StoryCardKind) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if card.showsOverview, let overview = data.overview {
-                CompanyInlineHeader(overview: overview)
-                    .padding(.horizontal, 12)
-                    // 文字の部品にタップを取られないよう、タップは外側（左右の送り）へ渡す。
-                    .allowsHitTesting(false)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(overview)
+        Group {
+            if isWide {
+                HStack(alignment: .top, spacing: 10) {
+                    cardArea(company: company, data: data, card: card)
+                        .bltCardSurface()
+                    sidePanel(data: data, card: card)
+                        .frame(width: max(width * 0.42, 0))
+                        .bltCardSurface()
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 4)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    overviewHeader(data: data, card: card)
+                    cardArea(company: company, data: data, card: card)
+                }
             }
-            // カードは画面の一番下まで伸ばし、下端の案内とぼかしはその上に重ねる（下に黒い帯を残さない）。
-            ZStack(alignment: .bottom) {
+        }
+        .padding(.top, 4)
+        // 下の safe area（ホームインジケータの分）は、伸ばす前の外側で測る。
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { pageBottomInset = $0 }
+        .backgroundPreferenceValue(ChartScrollsHorizontallyKey.self) { scrolls in
+            Color.clear
+                .onChange(of: scrolls, initial: true) { _, value in chartScrolls = value }
+        }
+        .backgroundPreferenceValue(StoryMapZoomedKey.self) { zoomed in
+            Color.clear
+                .onChange(of: zoomed, initial: true) { _, value in mapZoomed = value }
+        }
+        .backgroundPreferenceValue(StoryHoldsAutoAdvanceKey.self) { holds in
+            Color.clear
+                .onChange(of: holds, initial: true) { _, value in holdsAutoAdvance = value }
+        }
+    }
+
+    @ViewBuilder
+    private func overviewHeader(data: StoryCompanyData, card: StoryCardKind) -> some View {
+        if card.showsOverview, let overview = data.overview {
+            CompanyInlineHeader(overview: overview)
+                .padding(.horizontal, 12)
+                // 文字の部品にタップを取られないよう、タップは外側（左右の送り）へ渡す。
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(overview)
+        }
+    }
+
+    /// 横長の画面の右側。数値の表（地域は年度ごとの金額）と会社の概要。
+    private func sidePanel(data: StoryCompanyData, card: StoryCardKind) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if card == .region, let region = data.breakdown?.region {
+                    RegionAmountTable(region: region, currency: data.response?.currency, leading: 64)
+                        .padding(.horizontal, 8)
+                        .padding(.top, 10)
+                } else if Self.hasNumberTable(card: card, data: data) {
+                    StoryNumberTableCard(kind: card, data: data, compact: true)
+                }
+                overviewHeader(data: data, card: card)
+            }
+            .padding(.bottom, 10)
+        }
+        .id(card)
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: .infinity)
+    }
+
+    /// グラフのカードと、下端のぼかし・案内。
+    private func cardArea(company: CompanyRef, data: StoryCompanyData, card: StoryCardKind) -> some View {
+        // 画面の一番下まで伸ばすとき（縦長）は、下端の案内とぼかしをその上に重ねる（下に黒い帯を残さない）。
+        let bottomInset = isWide ? 0 : pageBottomInset
+        return ZStack(alignment: .bottom) {
                 ScrollView {
                     StoryCardContent(kind: card, company: company, data: data)
                         // ストーリーは 1 画面に 1 枚なので、カードの角丸の背景（タイル）は付けない。
                         .environment(\.analysisCardChrome, false)
+                        .environment(\.shortCharts, isWide)
                         .padding(.horizontal, 12)
                         .padding(.top, 10)
                         .padding(.bottom, 8)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardContentHeight = $0 }
                         // 下端の案内（最後の会社の最後のカードだけ）を重ねて出すときだけ、その分を空ける。
-                        .padding(.bottom, (hint(card: card, data: data).isEmpty ? 0 : 26) + pageBottomInset)
+                        .padding(.bottom, (hint(card: card, data: data).isEmpty ? 0 : 26) + bottomInset)
                 }
                 // 中身がホームインジケータの上に収まるときは、動かさない（上へ引き上げて数値の表を出すときに、
                 // 余白の分だけカードが一緒に上へ動いてカクつくため。2026-12-16）。
@@ -434,7 +504,7 @@ struct StoryViewer: View {
                         // うっすら暗いグラデーション（内容の色は透けて残す。真っ黒にはしない）。
                         LinearGradient(colors: [.black.opacity(0), .black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
                     }
-                    .frame(height: 96 + pageBottomInset)
+                    .frame(height: 96 + bottomInset)
                     .opacity(scrollAtBottom ? 0 : 1)
                     // 出るときは一気に（カードを開いた瞬間からぼけている）、消えるときだけゆっくり。
                     .animation(scrollAtBottom ? .easeOut(duration: 0.2) : nil, value: scrollAtBottom)
@@ -448,28 +518,12 @@ struct StoryViewer: View {
                     .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, minHeight: 18)
                     .padding(.horizontal, 12)
-                    .padding(.bottom, 4 + pageBottomInset)
+                    .padding(.bottom, 4 + bottomInset)
                     .allowsHitTesting(false)
             }
             .frame(maxHeight: .infinity)
             // 領域ごと safe area の下まで伸ばす（スクロールだけに付けると、枠が下に伸びず黒い帯が残る）。
-            .ignoresSafeArea(.container, edges: .bottom)
-        }
-        .padding(.top, 4)
-        // 下の safe area（ホームインジケータの分）は、伸ばす前の外側で測る。
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { pageBottomInset = $0 }
-        .backgroundPreferenceValue(ChartScrollsHorizontallyKey.self) { scrolls in
-            Color.clear
-                .onChange(of: scrolls, initial: true) { _, value in chartScrolls = value }
-        }
-        .backgroundPreferenceValue(StoryMapZoomedKey.self) { zoomed in
-            Color.clear
-                .onChange(of: zoomed, initial: true) { _, value in mapZoomed = value }
-        }
-        .backgroundPreferenceValue(StoryHoldsAutoAdvanceKey.self) { holds in
-            Color.clear
-                .onChange(of: holds, initial: true) { _, value in holdsAutoAdvance = value }
-        }
+            .ignoresSafeArea(.container, edges: isWide ? [] : .bottom)
     }
 
     /// タップと自動送りで、最後のカードから次の会社へ進むか。
@@ -494,7 +548,8 @@ struct StoryViewer: View {
 
     private var currentCardHasTable: Bool {
         let data = cache.data(for: currentCompany.code)
-        return Self.hasNumberTable(card: effectiveCard(in: data.availableCards), data: data)
+        // 横長の画面は表を右に出しているので、下から出さない。
+        return !isWide && Self.hasNumberTable(card: effectiveCard(in: data.availableCards), data: data)
     }
 
     /// 表を出している間に、後ろの画面を縮める割合と角の丸み。
@@ -504,7 +559,7 @@ struct StoryViewer: View {
     /// 数値の表のシートの出し入れ。シートを指で下げたり外をタップしたりして OS が隠したときも、Haptic を鳴らす。
     private func tableSheetBinding(card: StoryCardKind, data: StoryCompanyData) -> Binding<Bool> {
         Binding(
-            get: { showsTable && Self.hasNumberTable(card: card, data: data) },
+            get: { showsTable && !isWide && Self.hasNumberTable(card: card, data: data) },
             set: { shows in
                 if !shows { hideTable() }
             })
@@ -812,15 +867,17 @@ private struct StoryFinancialContext {
 private struct StoryNumberTableCard: View {
     var kind: StoryCardKind
     var data: StoryCompanyData
+    /// 横長の画面の右側に置くとき。文字と余白を小さくする。
+    var compact = false
 
     var body: some View {
         if let response = data.response {
             table(StoryFinancialContext(response))
-                .environment(\.yearValueTableLarge, true)
+                .environment(\.yearValueTableLarge, !compact)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // 上は OS の取っ手の分を空ける。
-                .padding(.top, 28)
-                .padding(.horizontal, 22)
+                .padding(.top, compact ? 10 : 28)
+                .padding(.horizontal, compact ? 10 : 22)
                 .padding(.bottom, 12)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("数値の表")

@@ -7,6 +7,7 @@ struct RegionMapPanel: View {
     /// 売上高の呼び名。銀行は「経常収益」。
     var salesName = "売上高"
     @Environment(\.chartColumnLeading) private var columnLeading
+    @Environment(\.shortCharts) private var short
     /// 拡大の倍率（1 は全体）、拡大の中心（地図の枠の座標）、拡大中にドラッグで動かした量。
     @State private var zoom: CGFloat = 1
     @State private var focus: CGPoint = .zero
@@ -92,7 +93,7 @@ struct RegionMapPanel: View {
                                 }
                             })
             }
-            .modifier(MapFrame(wide: columnLeading != nil))
+            .modifier(MapFrame(wide: columnLeading != nil || short))
             .clipped()
             // 拡大中は、地図のドラッグでストーリーのカードが動かないようにする（親に伝える）。
             .preference(key: StoryMapZoomedKey.self, value: zoom > 1 && fitCountries.isEmpty)

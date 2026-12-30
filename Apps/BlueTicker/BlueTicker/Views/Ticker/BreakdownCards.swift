@@ -660,8 +660,9 @@ struct StackedBarChart: View {
     var onSelect: ((Int) -> Void)? = nil
     @State private var width: CGFloat = 0
     @Environment(\.chartColumnLeading) private var columnLeading
+    @Environment(\.shortCharts) private var short
 
-    private var chartHeight: CGFloat { columnLeading == nil ? 220 : 150 }
+    private var chartHeight: CGFloat { columnLeading == nil && !short ? 220 : 150 }
     private let baseLabelBand: CGFloat = 22
     /// 年ラベルの下に「再編」を出す年があるときだけ、下の余白を広げる。
     private var labelBand: CGFloat { layout.columnReorged.contains(true) ? baseLabelBand + 12 : baseLabelBand }

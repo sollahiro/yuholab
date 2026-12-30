@@ -247,6 +247,7 @@ private struct BarLineChart: View {
     var line: Series?
     var accessibilityLabel: String
     @Environment(\.chartColumnLeading) private var columnLeading
+    @Environment(\.shortCharts) private var short
     @Environment(\.chartPeerYears) private var peerYears
 
     private static let axisGap: CGFloat = 6
@@ -254,7 +255,7 @@ private struct BarLineChart: View {
     private static let barGap: CGFloat = 3
 
     private var barWidth: CGFloat { bars.count > 1 ? 16 : 22 }
-    private var plotHeight: CGFloat { columnLeading == nil ? 170 : 120 }
+    private var plotHeight: CGFloat { columnLeading == nil && !short ? 170 : 120 }
 
     private var series: [Series] { bars + (line.map { [$0] } ?? []) }
 
