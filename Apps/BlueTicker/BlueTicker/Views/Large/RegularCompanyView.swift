@@ -75,10 +75,10 @@ struct RegularCompanyView: View {
             .padding(.horizontal, Theme.cardContentInset)
             .padding(.vertical, 8)
             EvenSplit {
-                RegularThemePanel(theme: pane.page == 0 ? .earning : .efficiency, data: data)
+                RegularThemePanel(theme: pane.page == 0 ? .earning : .efficiency, data: data, showsTitle: true)
                     .id("\(company.code)-\(pane.page)-left")
             } secondary: {
-                RegularThemePanel(theme: pane.page == 0 ? .region : .safety, data: data)
+                RegularThemePanel(theme: pane.page == 0 ? .region : .safety, data: data, showsTitle: true)
                     .id("\(company.code)-\(pane.page)-right")
             }
         }

@@ -25,6 +25,8 @@ struct RegularThemePanel: View {
     var data: StoryCompanyData
     /// 2 社比較の相手。グラフの目盛りをそろえる。
     var peer: StoryCompanyData? = nil
+    /// 1 社の表示では、左右の列の上にテーマ名を出す（2 社比較は上の切り替えが示す）。
+    var showsTitle = false
 
     /// 表の項目名の列の幅。グラフの左端もここにそろえる。
     private static let leading: CGFloat = 96
@@ -32,6 +34,12 @@ struct RegularThemePanel: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if showsTitle {
+                    Text(theme.title)
+                        .font(.title2.bold())
+                        .foregroundStyle(Theme.text)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 if let response = data.response {
                     content(Context(response))
                 } else if let message = data.errorMessage {
@@ -182,14 +190,14 @@ struct RegularThemePanel: View {
         AlignedYearTable(
             years: c.years, leading: Self.leading,
             rows: ratios + eps.map { AlignedYearTable.Row($0, color: ChartStyle.secondaryBar) })
-        ProductivitySection(years: c.years, currency: c.currency, salesName: c.salesName)
-            .environment(\.chartPeerYears, other)
         let productivity = rows.productivity(salesName: c.salesName)
         AlignedYearTable(
             years: c.years, leading: Self.leading,
             rows: productivity.enumerated().map { index, row in
                 AlignedYearTable.Row(row, color: index == 0 ? ChartStyle.primaryBar : ChartStyle.line)
             })
+        ProductivitySection(years: c.years, currency: c.currency, salesName: c.salesName)
+            .environment(\.chartPeerYears, other)
         capital.notes
     }
 
