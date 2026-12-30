@@ -92,7 +92,7 @@ struct RegionMapPanel: View {
                                 }
                             })
             }
-            .frame(height: columnLeading == nil ? ChartStyle.height : 300)
+            .modifier(MapFrame(wide: columnLeading != nil))
             .clipped()
             // 拡大中は、地図のドラッグでストーリーのカードが動かないようにする（親に伝える）。
             .preference(key: StoryMapZoomedKey.self, value: zoom > 1 && fitCountries.isEmpty)
@@ -125,6 +125,19 @@ struct RegionMapPanel: View {
         }
         if fitCountries.isEmpty {
             AnalysisNote(text: "最新年度の構成比です。「その他」は塗りません。")
+        }
+    }
+}
+
+/// 地図の枠。大画面は地図の範囲（北緯 84 度〜南緯 58 度）の縦横比に合わせ、範囲の外（南極）が下にはみ出て見えないようにする。
+private struct MapFrame: ViewModifier {
+    var wide: Bool
+
+    func body(content: Content) -> some View {
+        if wide {
+            content.aspectRatio(WorldFrame.span / 142, contentMode: .fit)
+        } else {
+            content.frame(height: ChartStyle.height)
         }
     }
 }
