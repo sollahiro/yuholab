@@ -2,266 +2,7 @@ import Charts
 import SwiftUI
 import UIKit
 
-/// 銘柄の分析結果。売上高・純利益、利益率、セグメント、地域、資本効率、EPS、財務の健全性、
-/// 従業員数（8 枚）を縦に並べ、スクロールで見る。
-/// 入力は Waterfall（`/waterfall`）。Summary の水準値に前年差を足した上位集合なので 1 本で足りる。
-/// 分析カードの並べ方。`.single` が現行（縦 1 列）。大画面だけ他を使う。
-enum AnalysisLayout {
-    case single
-    /// 2 列。左右に高さが偏りにくい組み合わせで振り分ける。
-    case twoColumn
-    /// 収益構造のウォーターフォールだけを広く出し、右に要因の式と意味を常時出す。
-    case waterfall
-}
-
-struct AnalysisView: View {
-    var code: String
-    var layout: AnalysisLayout = .single
-    /// 本文の先頭に置く見出し（compact の銘柄画面）。
-    var header: AnyView? = nil
-    @State private var response: FinancialsResponse?
-    @State private var errorMessage: String?
-    @State private var breakdown: BreakdownModel?
-    /// いま表示している財務データの銘柄。上に積んだ画面（大株主から開いた別の会社など）から戻ると
-    /// `.task` がもう一度走るので、同じ銘柄なら表示を消さずに取り直す（消すと読み込み中の表示に
-    /// 切り替わり、スクロール位置が先頭へ戻る）。
-    @State private var shownCode: String?
-    /// 内訳を最後まで読み終えた銘柄。戻ったときは取り直さない（途中の段階に戻るとカードの高さが
-    /// 変わって位置がずれる。最新にしたいときは引っ張って更新）。
-    @State private var breakdownCode: String?
-
-    var body: some View {
-        Group {
-            if let response {
-                content(response)
-            } else if let errorMessage {
-                TickerStubView(title: "分析", detail: errorMessage)
-            } else {
-                ProgressView()
-                    .tint(Theme.accent)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .task(id: code) {
-            if shownCode != code {
-                response = nil
-                errorMessage = nil
-                shownCode = code
-            }
-            await load()
-        }
-        // 内訳カードは財務データとは別に取る。失敗してもカードを出さないだけ。
-        .task(id: code) {
-            guard breakdownCode != code else { return }
-            breakdown = nil
-            await BreakdownModel.load(code: code) { breakdown = $0 }
-            if !Task.isCancelled { breakdownCode = code }
-        }
-    }
-
-    private func content(_ response: FinancialsResponse) -> some View {
-        let years = Format.chronological(response.years)
-        // 銀行は API の `roic` が RORA（当期純利益 ÷ 期末リスク・アセット）。キーは同じでラベルだけ変える。
-        let ratioName = response.sector == "銀行業" ? "RORA" : "ROIC"
-        let isBank = response.sector == "銀行業"
-        // 銀行の `sales` は経常収益なので、その名前で出す。
-        let salesName = isBank ? "経常収益" : "売上高"
-        let healthKind = FinancialHealthKind(sector: response.sector)
-        let currency = response.currency ?? Format.latestYear(response.years)?.currency
-        // 売上高・純利益だけは通期 5 年度と、その後の上期だけの年度を出す。
-        let performanceYears = PerformanceSection.shownYears(
-            response.years, latestH1: response.latestH1, currency: currency)
-        return ScrollView {
-            switch layout {
-            case .single:
-                VStack(spacing: Theme.cardContentInset) {
-                    if let header { header }
-                    PerformanceSection(years: performanceYears, currency: currency, salesName: salesName)
-                    BusinessProfitSection(years: years, currency: currency, isBank: isBank)
-                    BreakdownSections(model: breakdown, isBank: isBank, onRetry: retryBreakdown)
-                    EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName)
-                    FinancialHealthSection(years: years, kind: healthKind, currency: currency)
-                    ProductivitySection(years: years, currency: currency, salesName: salesName)
-                }
-                .padding(Theme.cardContentInset)
-            case .twoColumn:
-                HStack(alignment: .top, spacing: Theme.cardContentInset) {
-                    VStack(spacing: Theme.cardContentInset) {
-                        PerformanceSection(years: performanceYears, currency: currency, salesName: salesName)
-                        BreakdownSections(model: breakdown, isBank: isBank, onRetry: retryBreakdown)
-                        ProductivitySection(years: years, currency: currency, salesName: salesName)
-                    }
-                    VStack(spacing: Theme.cardContentInset) {
-                        BusinessProfitSection(years: years, currency: currency, isBank: isBank)
-                        EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName)
-                        FinancialHealthSection(years: years, kind: healthKind, currency: currency)
-                    }
-                }
-                .padding(Theme.cardContentInset)
-            case .waterfall:
-                let b = FullCardBuilder(years: years, currency: currency)
-                let rows = AnalysisTableRows(years: years, currency: currency)
-                // 全画面: グラフ（左）と数値の表（右）を 1 枚のカードにまとめ、同じ幅のカードを縦に並べる。
-                VStack(spacing: Theme.cardContentInset) {
-                    let performance = PerformanceSection(years: performanceYears, currency: currency, salesName: salesName)
-                    if performance.hasContent {
-                        b.mergedCard(
-                            performance,
-                            rows: AnalysisTableRows(years: performanceYears, currency: currency).performance(salesName: salesName),
-                            tableYears: performanceYears)
-                    }
-                    let businessProfit = BusinessProfitSection(years: years, currency: currency, isBank: isBank)
-                    if businessProfit.hasContent {
-                        b.mergedCard(businessProfit, rows: rows.businessProfit(isBank: isBank))
-                    }
-                    BreakdownSections(model: breakdown, isBank: isBank, onRetry: retryBreakdown)
-                    b.mergedCard(
-                        EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName),
-                        rows: rows.efficiencyEps(ratioName: ratioName))
-                    let health = FinancialHealthSection(years: years, kind: healthKind, currency: currency)
-                    if healthKind.hasNumberTable {
-                        b.mergedCard(health, rows: rows.financialHealth(kind: healthKind))
-                    } else {
-                        health
-                    }
-                    let productivity = ProductivitySection(years: years, currency: currency, salesName: salesName)
-                    if productivity.hasContent {
-                        b.mergedCard(productivity, rows: rows.productivity(salesName: salesName))
-                    }
-                }
-                .padding(Theme.cardContentInset)
-            }
-        }
-        .scrollIndicators(.hidden)
-        // 引っ張って、この会社の分析を端末のキャッシュ（最長 6 時間）に頼らず取り直す（失敗したら古い表示のまま）。
-        .refreshable { await refresh() }
-    }
-
-    /// 地域別の取得に失敗したときの「再試行」。
-    private func retryBreakdown() {
-        Task {
-            await APIClient.shared.invalidateCompanyCache(code: code)
-            await BreakdownModel.load(code: code) { breakdown = $0 }
-        }
-    }
-
-    private func refresh() async {
-        await APIClient.shared.invalidateCompanyCache(code: code)
-        await load()
-        await BreakdownModel.load(code: code) { breakdown = $0 }
-    }
-
-    private func load() async {
-        if let cached = await APIClient.shared.cachedWaterfall(code: code) {
-            response = cached
-            errorMessage = nil
-        }
-        do {
-            let loaded = try await APIClient.shared.waterfall(code: code)
-            response = await loaded.withHistoryEps()
-            errorMessage = nil
-        } catch APIClientError.http(let status, let message) where status == 404 {
-            response = nil
-            errorMessage = message.isEmpty ? "財務データがまだありません" : message
-        } catch {
-            if response == nil {
-                errorMessage = error.localizedDescription
-            }
-        }
-    }
-}
-
-/// 全画面の合体カード（左=グラフ、右=数値の表）の組み立て。
-private struct FullCardBuilder {
-    var years: [FinancialsYear]
-    var currency: String?
-
-    /// 全画面の 1 枚。左にグラフ（既存のカード）、右に数値の表を、1 枚のカードにまとめる。
-    /// `tableYears` を渡すと、表はその年度を列にする（売上高・純利益の上期だけの年度など）。
-    func mergedCard<Chart: View, Extra: View>(
-        _ chart: Chart, rows: [AnalysisTableRow], tableYears: [FinancialsYear]? = nil,
-        @ViewBuilder tableExtra: () -> Extra = { EmptyView() }
-    ) -> some View {
-        let extra = tableExtra()
-        return HStack(alignment: .top, spacing: 28) {
-            chart
-                .frame(maxWidth: .infinity)
-            VStack(alignment: .leading, spacing: 20) {
-                NumberTableCard(years: tableYears ?? years, rows: rows)
-                extra
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .environment(\.analysisCardChrome, false)
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .bltCardSurface()
-    }
-}
-
-// MARK: - 数値の表（全画面）
-
-/// グラフの横に置く数値の表。年を列、項目を行にする。単位は項目名の下に小さく出し、数値は数字だけにして狭い幅に収める。
-private struct NumberTableCard: View {
-    var years: [FinancialsYear]
-    var rows: [AnalysisTableRow]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("数値")
-                .font(.title3.bold())
-                .foregroundStyle(Theme.text)
-            Grid(alignment: .trailing, horizontalSpacing: 6, verticalSpacing: 8) {
-                GridRow {
-                    Text("")
-                    ForEach(years) { year in
-                        VStack(alignment: .trailing, spacing: 0) {
-                            Text(Format.fy(year.fyEnd))
-                                .font(.caption.weight(.semibold))
-                            // 上期だけの年度は、値も上期のもの。
-                            if year.isFirstHalfOnly {
-                                Text("上期")
-                                    .font(.caption2)
-                            }
-                        }
-                        .foregroundStyle(Theme.textMuted)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    }
-                }
-                ForEach(rows) { row in
-                    Divider().overlay(Color.white.opacity(0.08))
-                    GridRow {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(row.label)
-                                .font(.caption)
-                                .foregroundStyle(Theme.textMuted)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if !row.unit.isEmpty {
-                                Text(row.unit)
-                                    .font(.caption2)
-                                    .foregroundStyle(Theme.idleTab)
-                            }
-                        }
-                        .frame(width: 100, alignment: .leading)
-                        .gridColumnAlignment(.leading)
-                        ForEach(years) { year in
-                            Text(row.value(year))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(Theme.text)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.6)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// 数値の表の 1 項目。全画面の表（年が列）とストーリーの表（年が行）で共通に使う。
+/// 数値の表の 1 項目。大画面の表（年が列）とストーリーの表（年が行）で共通に使う。
 struct AnalysisTableRow: Identifiable {
     var label: String
     var unit: String
@@ -456,6 +197,29 @@ struct YearValueTable: View {
 
 // MARK: - 共通
 
+private struct ChartColumnLeadingKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+private struct ChartPeerYearsKey: EnvironmentKey {
+    static let defaultValue: [FinancialsYear] = []
+}
+
+extension EnvironmentValues {
+    /// 大画面の「グラフの真下に年度の表」で使う、表の項目名の列の幅。値があるとき、グラフは左端をこの幅にそろえ、
+    /// 低めの高さにし、凡例と説明文を出さない（項目名の色と表の下の説明が代わる）。iPhone は nil。
+    var chartColumnLeading: CGFloat? {
+        get { self[ChartColumnLeadingKey.self] }
+        set { self[ChartColumnLeadingKey.self] = newValue }
+    }
+
+    /// 2 社比較で、相手の会社の年度。目盛りを左右でそろえるために使う。
+    var chartPeerYears: [FinancialsYear] {
+        get { self[ChartPeerYearsKey.self] }
+        set { self[ChartPeerYearsKey.self] = newValue }
+    }
+}
+
 private struct AnalysisCardChromeKey: EnvironmentKey {
     static let defaultValue = true
 }
@@ -644,14 +408,17 @@ struct LegendItem: Identifiable {
 /// グラフの下の凡例。項目ごとに改行して縦に並べる。
 struct ChartLegend: View {
     var items: [LegendItem]
+    @Environment(\.chartColumnLeading) private var columnLeading
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(items) { item in
-                itemView(item)
+        if columnLeading == nil {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(items) { item in
+                    itemView(item)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func itemView(_ item: LegendItem) -> some View {
@@ -896,6 +663,8 @@ struct PerformanceSection: View {
     static let fullYears = 5
     /// 売上高の呼び名。銀行は「経常収益」。
     var salesName = "売上高"
+    @Environment(\.chartColumnLeading) private var columnLeading
+    @Environment(\.chartPeerYears) private var peerYears
 
     /// グラフと表に出す年度。通期の新しい 5 年度と、その後の上期だけの年度（あれば）。古い順。
     static func shownYears(_ years: [FinancialsYear], latestH1: FirstHalfAmounts?, currency: String?) -> [FinancialsYear] {
@@ -917,15 +686,19 @@ struct PerformanceSection: View {
                     // 2 つのグラフと年度の文字の位置をそろえるため、目盛りの幅は長い方に合わせる。
                     let sales = years.map(\.salesHalves)
                     let profits = years.map(\.netProfitHalves)
-                    let axisWidth = max(
-                        AxisText.width(HalfStackChart.tickLabels(sales, currency: currency)),
-                        AxisText.width(HalfStackChart.tickLabels(profits, currency: currency)))
+                    let peerSales = peerYears.map(\.salesHalves)
+                    let peerProfits = peerYears.map(\.netProfitHalves)
+                    let axisWidth = columnLeading.map { $0 - HalfStackStyle.axisGap } ?? max(
+                        AxisText.width(HalfStackChart.tickLabels(sales + peerSales, currency: currency)),
+                        AxisText.width(HalfStackChart.tickLabels(profits + peerProfits, currency: currency)))
                     VStack(alignment: .leading, spacing: 10) {
                         HalfStackChart(
-                            name: salesName, years: years, stacks: sales, currency: currency, axisWidth: axisWidth)
+                            name: salesName, years: years, stacks: sales, peerStacks: peerSales, currency: currency,
+                            axisWidth: axisWidth)
                         VStack(alignment: .leading, spacing: 2) {
                             HalfStackChart(
-                                name: "純利益", years: years, stacks: profits, currency: currency, axisWidth: axisWidth)
+                                name: "純利益", years: years, stacks: profits, peerStacks: peerProfits, currency: currency,
+                                axisWidth: axisWidth)
                             HalfStackXLabels(years: years, axisWidth: axisWidth)
                         }
                     }
@@ -1043,8 +816,13 @@ private struct HalfStackChart: View {
     var name: String
     var years: [FinancialsYear]
     var stacks: [HalfStack]
+    /// 目盛りをそろえる相手（2 社比較）。
+    var peerStacks: [HalfStack] = []
     var currency: String?
     var axisWidth: CGFloat
+    @Environment(\.chartColumnLeading) private var columnLeading
+
+    private var plotHeight: CGFloat { columnLeading == nil ? HalfStackStyle.plotHeight : 84 }
 
     static func axis(_ stacks: [HalfStack], currency: String?) -> Format.YenAxis {
         Format.yenAxis(stacks.flatMap(\.values), count: 3, currency: currency)
@@ -1061,7 +839,7 @@ private struct HalfStackChart: View {
                 .font(.footnote)
                 .foregroundStyle(Theme.text)
             canvas
-                .frame(height: HalfStackStyle.plotHeight + HalfStackStyle.verticalInset * 2)
+                .frame(height: plotHeight + HalfStackStyle.verticalInset * 2)
                 .accessibilityElement()
                 .accessibilityLabel("\(name)の棒グラフ")
                 .accessibilityValue(accessibilityText)
@@ -1085,7 +863,7 @@ private struct HalfStackChart: View {
     }
 
     private var canvas: some View {
-        let axis = Self.axis(stacks, currency: currency)
+        let axis = Self.axis(stacks + peerStacks, currency: currency)
         let ticks = axis.ticks
         let stacks = self.stacks
         let years = self.years
@@ -1280,6 +1058,8 @@ struct BusinessProfitSection: View {
     var currency: String?
     /// 銀行は凡例を業務粗利益・業務純益（÷経常収益）にする。
     var isBank = false
+    @Environment(\.chartColumnLeading) private var columnLeading
+    @Environment(\.chartPeerYears) private var peerYears
     /// タップで選んだ年（`Format.fy` の表記）。無いときは最新の年。
     @State private var selectedLabel: String?
 
@@ -1290,7 +1070,7 @@ struct BusinessProfitSection: View {
         var value: (FinancialsYear) -> Double?
     }
 
-    private static let businessProfitColor = Color(red: 0.28, green: 0.78, blue: 0.66)
+    static let businessProfitColor = Color(red: 0.28, green: 0.78, blue: 0.66)
 
     /// 出す層。値が 1 年度でもあるものだけ。
     private var series: [MarginSeries] {
@@ -1362,7 +1142,7 @@ struct BusinessProfitSection: View {
     private static let maxPercent = 100.0
 
     private func marginChart(_ layers: [MarginSeries], selected: String?) -> some View {
-        let values = layers.flatMap { layer in years.compactMap { layer.value($0) } }
+        let values = layers.flatMap { layer in (years + peerYears).compactMap { layer.value($0) } }
         // 軸の上端は常に 100%。下端は固定せず、負の値があればその分だけ広げる。100% を超える値は上端に止める。
         let ticks = NiceTicks.make(lower: values.min() ?? 0, upper: Self.maxPercent, count: 4)
             .filter { $0 <= Self.maxPercent }
@@ -1407,7 +1187,8 @@ struct BusinessProfitSection: View {
                 AxisGridLine(stroke: ChartStyle.grid)
                     .foregroundStyle(ChartStyle.gridColor)
                 AxisValueLabel {
-                    if let number = value.as(Double.self) {
+                    // 表にそろえるときは、目盛りの文字を軸の外（左の列）に自前で置く。
+                    if columnLeading == nil, let number = value.as(Double.self) {
                         Text(Format.percent(number, digits: 0))
                             .font(.caption2)
                             .foregroundStyle(Theme.textMuted)
@@ -1444,7 +1225,25 @@ struct BusinessProfitSection: View {
                     }
             }
         }
-        .frame(height: ChartStyle.height)
+        .chartOverlay { proxy in
+            GeometryReader { geo in
+                if columnLeading != nil, let plotFrame = proxy.plotFrame {
+                    let plot = geo[plotFrame]
+                    ForEach(ticks, id: \.self) { tick in
+                        if let y = proxy.position(forY: tick) {
+                            Text(Format.percent(tick, digits: 0))
+                                .font(.caption2)
+                                .foregroundStyle(Theme.textMuted)
+                                .frame(width: 40, alignment: .trailing)
+                                .position(x: plot.minX - 24, y: plot.minY + y)
+                        }
+                    }
+                }
+            }
+            .allowsHitTesting(false)
+        }
+        .frame(height: columnLeading == nil ? ChartStyle.height : 130)
+        .padding(.leading, columnLeading ?? 0)
     }
 }
 
@@ -1457,13 +1256,14 @@ struct EfficiencyEpsSection: View {
     var currency: String?
     /// 銀行は「RORA」、それ以外は「ROIC」（API キーはどちらも `roic`）。
     var ratioName: String = "ROIC"
+    @Environment(\.chartColumnLeading) private var columnLeading
 
     var body: some View {
         AnalysisCard(title: "資本効率とEPS") {
             if hasRatio || hasEps {
                 EfficiencyEpsChart(years: years, currency: currency, ratioName: ratioName, series: shownSeries)
                 ChartLegend(items: legendItems)
-                notes
+                if columnLeading == nil { notes }
             } else {
                 AnalysisNote(text: "資本効率と EPS の開示がありません。")
             }
@@ -1495,7 +1295,7 @@ struct EfficiencyEpsSection: View {
     }
 
     /// 指標の説明（ROE・ROIC・EPS）。表示している指標の分だけ出す。
-    private var notes: some View {
+    var notes: some View {
         VStack(spacing: 8) {
             if shownSeries.contains(.roe), years.contains(where: { $0.roe != nil }) {
                 AnalysisExplainerNote(
@@ -1559,9 +1359,11 @@ private struct EfficiencyEpsChart: View {
     var currency: String?
     var ratioName: String
     var series: [EfficiencyEpsSection.RatioSeries]
+    @Environment(\.chartPeerYears) private var peerYears
 
     var body: some View {
-        let ratioValues: [Double] = series.flatMap { item in years.compactMap { item.value($0) } }
+        let scaleYears = years + peerYears
+        let ratioValues: [Double] = series.flatMap { item in scaleYears.compactMap { item.value($0) } }
         let unit = Format.currencyName(currency)
         func number(_ value: Double) -> String {
             Format.groupedNumber(value, fractionDigits: value == value.rounded() ? 0 : 1)
@@ -1574,7 +1376,7 @@ private struct EfficiencyEpsChart: View {
             bars: years.map(\.eps),
             barColor: ChartStyle.secondaryBar,
             barTicks: ChartMath.niceTicks(
-                lower: years.compactMap(\.eps).min() ?? 0, upper: years.compactMap(\.eps).max() ?? 0, count: 3),
+                lower: scaleYears.compactMap(\.eps).min() ?? 0, upper: scaleYears.compactMap(\.eps).max() ?? 0, count: 3),
             barLabel: { number($0) + unit },
             marksSplitAdjustment: true
         )
@@ -1621,11 +1423,13 @@ private struct TwoPanelChart: View {
     var barLabel: (Double) -> String
     /// 分割・併合の補正をした年度に印を付ける（EPS）。
     var marksSplitAdjustment = false
+    @Environment(\.chartColumnLeading) private var columnLeading
+
+    private var lineHeight: CGFloat { columnLeading == nil ? 92 : 60 }
+    private var gap: CGFloat { columnLeading == nil ? 38 : 22 }
+    private var barHeight: CGFloat { columnLeading == nil ? 132 : 76 }
 
     private static let inset: CGFloat = 8
-    private static let lineHeight: CGFloat = 92
-    private static let gap: CGFloat = 38
-    private static let barHeight: CGFloat = 132
     private static let labelHeight: CGFloat = 28
     private static let barWidth: CGFloat = 18
     private static let tickLength: CGFloat = 5
@@ -1640,15 +1444,18 @@ private struct TwoPanelChart: View {
             let markLine = UIFont.systemFont(ofSize: Self.markFontSize, weight: .bold).lineHeight
             labels = max(labels, (6 + yearLine + markLine).rounded(.up))
         }
-        return Self.inset + Self.lineHeight + Self.gap + Self.barHeight + labels
+        return Self.inset + lineHeight + gap + barHeight + labels
     }
 
     var body: some View {
         // 値がすべて 0 でも幅を持たせる。
         let topTicks = lineTicks.count > 1 ? lineTicks : [0, 1]
         let bottomTicks = barTicks.count > 1 ? barTicks : [0, 1]
-        let leftWidth = AxisText.width(bottomTicks.map(barLabel))
-        let rightWidth = AxisText.width(topTicks.map(lineLabel))
+        // 表にそろえるときは、左端を表の項目名の列に合わせ、上の段の軸も左に置く。
+        let columnLeading = self.columnLeading
+        let leftWidth = columnLeading ?? AxisText.width(bottomTicks.map(barLabel))
+        let rightWidth = columnLeading == nil ? AxisText.width(topTicks.map(lineLabel)) : 0
+        let (lineHeight, gap, barHeight) = (self.lineHeight, self.gap, self.barHeight)
         let hasLines = lines.contains { $0.values.contains { $0 != nil } }
         let hasBars = bars.contains { $0 != nil }
         return Canvas { context, size in
@@ -1671,17 +1478,21 @@ private struct TwoPanelChart: View {
             func label(_ text: String, at point: CGPoint, anchor: UnitPoint) {
                 context.draw(Text(text).font(.caption2).foregroundStyle(Theme.textMuted), at: point, anchor: anchor)
             }
-            let barTop = Self.inset + Self.lineHeight + Self.gap
-            let lineY = scale(topTicks, top: Self.inset, height: Self.lineHeight)
-            let barY = scale(bottomTicks, top: barTop, height: Self.barHeight)
+            let barTop = Self.inset + lineHeight + gap
+            let lineY = scale(topTicks, top: Self.inset, height: lineHeight)
+            let barY = scale(bottomTicks, top: barTop, height: barHeight)
 
             // 上の段の軸線（右）。マイナスがある会社だけ、0 の位置が分かる線を引く。
             if hasLines {
-                stroke(from: CGPoint(x: right, y: Self.inset), to: CGPoint(x: right, y: Self.inset + Self.lineHeight))
+                let axisX = columnLeading == nil ? right : left
+                let tickEnd = columnLeading == nil ? right - Self.tickLength : left + Self.tickLength
+                stroke(from: CGPoint(x: axisX, y: Self.inset), to: CGPoint(x: axisX, y: Self.inset + lineHeight))
                 for tick in topTicks {
                     let y = lineY(tick)
-                    stroke(from: CGPoint(x: right - Self.tickLength, y: y), to: CGPoint(x: right, y: y))
-                    label(lineLabel(tick), at: CGPoint(x: size.width, y: y), anchor: .trailing)
+                    stroke(from: CGPoint(x: tickEnd, y: y), to: CGPoint(x: axisX, y: y))
+                    label(
+                        lineLabel(tick), at: CGPoint(x: columnLeading == nil ? size.width : left - 4, y: y),
+                        anchor: .trailing)
                 }
                 if (topTicks.first ?? 0) < 0 {
                     stroke(
@@ -1692,13 +1503,15 @@ private struct TwoPanelChart: View {
 
             // 下の段の軸線（左）と、棒の根元になる 0 の線。
             if hasBars {
-                stroke(from: CGPoint(x: left, y: barTop), to: CGPoint(x: left, y: barTop + Self.barHeight))
+                stroke(from: CGPoint(x: left, y: barTop), to: CGPoint(x: left, y: barTop + barHeight))
                 for tick in bottomTicks {
                     let y = barY(tick)
                     stroke(
                         from: CGPoint(x: left, y: y),
                         to: CGPoint(x: tick == 0 ? right : left + Self.tickLength, y: y))
-                    label(barLabel(tick), at: CGPoint(x: 0, y: y), anchor: .leading)
+                    label(
+                        barLabel(tick), at: CGPoint(x: columnLeading == nil ? 0 : left - 4, y: y),
+                        anchor: columnLeading == nil ? .leading : .trailing)
                 }
                 for (index, value) in bars.enumerated() {
                     guard let value else { continue }
@@ -1747,7 +1560,7 @@ private struct TwoPanelChart: View {
             }
 
             // 年の軸は 2 段で共通。
-            let labelTop = barTop + Self.barHeight + 6
+            let labelTop = barTop + barHeight + 6
             for (index, year) in years.enumerated() {
                 let yearText = context.resolve(
                     Text(Format.fy(year.fyEnd)).font(.caption2).foregroundStyle(Theme.textMuted))
@@ -1773,6 +1586,7 @@ struct ProductivitySection: View {
     var currency: String?
     /// 売上高の呼び名。銀行は「経常収益」。
     var salesName = "売上高"
+    @Environment(\.chartPeerYears) private var peerYears
 
     private var hasEmployees: Bool { years.contains { $0.employees != nil } }
     private var hasSalesPerEmployee: Bool { years.contains { Self.salesPerEmployee($0) != nil } }
@@ -1805,7 +1619,7 @@ struct ProductivitySection: View {
     }
 
     private var salesAxis: Format.YenAxis {
-        Format.yenAxis(years.compactMap(Self.salesPerEmployee), count: 3, currency: currency)
+        Format.yenAxis((years + peerYears).compactMap(Self.salesPerEmployee), count: 3, currency: currency)
     }
 
     static func salesPerEmployee(_ year: FinancialsYear) -> Double? {
@@ -1814,7 +1628,7 @@ struct ProductivitySection: View {
     }
 
     private var employeeAxis: Format.HeadcountAxis {
-        Format.headcountAxis(years.compactMap { $0.employees.map(Double.init) })
+        Format.headcountAxis((years + peerYears).compactMap { $0.employees.map(Double.init) })
     }
 
     private var chart: some View {

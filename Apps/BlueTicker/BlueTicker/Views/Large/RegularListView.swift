@@ -1,53 +1,31 @@
 import SwiftData
 import SwiftUI
 
-/// 大画面のリスト。左に「追加した会社」、右に銘柄画面。
+/// 大画面のリスト。左に「追加した会社」。行を選ぶと会社画面が全面に出る。
 struct RegularListView: View {
     @Bindable var model: LargeScreenModel
     @Query(sort: \WatchedCompany.sortOrder) private var watched: [WatchedCompany]
     @Environment(\.modelContext) private var modelContext
-    @State private var query = ""
 
     var body: some View {
-        let pane = model.list
         Group {
-            switch (pane.mode, pane.company) {
-            case (.dual, .some):
-                DualTickerView(model: model, tab: 1, query: $query)
-                    .standardTopInset()
-            case (.full, .some(let company)):
-                RegularTickerPane(
-                    company: company, layout: .waterfall, mode: .full,
-                    onSetMode: { mode in model.update(1) { $0.mode = mode } },
-                    onBack: { model.update(1) { $0.mode = .detail } },
-                    usesSystemToolbar: true)
-                    .id(company.code)
-            default:
-                split(pane).standardTopInset()
+            if model.list.company != nil {
+                RegularCompanyView(model: model, tab: 1)
+            } else {
+                AdaptiveSplit(fallbackWidth: 300) {
+                    leftList
+                } secondary: {
+                    ContentUnavailableView(
+                        "会社を選んでください", systemImage: "list.bullet",
+                        description: Text("左のリストから選ぶと、ここに分析が出ます。"))
+                }
             }
         }
+        .standardTopInset()
         .background(Theme.shell.ignoresSafeArea())
     }
 
-    private func split(_ pane: LargeScreenModel.Pane) -> some View {
-        AdaptiveSplit(fallbackWidth: 300) {
-            leftList(selectedCode: pane.company?.code)
-        } secondary: {
-            if let company = pane.company {
-                RegularTickerPane(
-                    company: company, layout: .twoColumn, mode: .detail,
-                    onSetMode: { mode in model.update(1) { $0.mode = mode } },
-                    onBack: { model.update(1) { $0.company = nil } })
-                    .id(company.code)
-            } else {
-                ContentUnavailableView(
-                    "会社を選んでください", systemImage: "list.bullet",
-                    description: Text("左のリストから選ぶと、ここに分析が出ます。"))
-            }
-        }
-    }
-
-    private func leftList(selectedCode: String?) -> some View {
+    private var leftList: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("追加した会社")
                 .font(.subheadline.weight(.semibold))
@@ -83,10 +61,6 @@ struct RegularListView: View {
                             }
                             .padding(.vertical, 7)
                             .padding(.horizontal, 10)
-                            .background(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .fill(company.code == selectedCode ? Theme.accent.opacity(0.18) : .clear)
-                            )
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)

@@ -1,0 +1,239 @@
+import SwiftData
+import SwiftUI
+
+/// 大画面（iPhone Duo を開いた内側）の会社画面。一覧とタブバーを隠して全面に出す。
+/// 1 社のときは 2 つのテーマを左右に並べて 2 ページ。「比べる」にすると左右に 1 社ずつ同じテーマを出す。
+struct RegularCompanyView: View {
+    @Bindable var model: LargeScreenModel
+    var tab: Int
+
+    @Environment(\.modelContext) private var modelContext
+    @Query private var watched: [WatchedCompany]
+    @State private var cache = StoryDataCache()
+    /// 会社を入れ替えている側。
+    @State private var pickingSide: LargeScreenModel.Side?
+    @State private var query = ""
+    @State private var screenToast: WatchToast?
+
+    private var pane: LargeScreenModel.Pane { model.pane(tab) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let company = pane.company {
+                if pane.mode == .dual {
+                    compare(company)
+                } else {
+                    single(company)
+                }
+            }
+        }
+        .safeAreaPadding(.horizontal, LargeMetrics.paneEdge)
+        .modifier(ScreenToastHost(toast: $screenToast, topPadding: 12))
+        .background(Theme.shell.ignoresSafeArea())
+        .toolbar(.hidden, for: .tabBar)
+        .task(id: [pane.company?.code, pane.second?.code]) {
+            for company in [pane.company, pane.second].compactMap({ $0 }) {
+                cache.data(for: company.code).start()
+                CompanyHistory.record(company)
+            }
+        }
+    }
+
+    // MARK: 1 社
+
+    private func single(_ company: CompanyRef) -> some View {
+        let data = cache.data(for: company.code)
+        return VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                title(company, data: data)
+                Spacer(minLength: 8)
+                Picker("ページ", selection: pageBinding) {
+                    Text("稼ぐ力・地域").tag(0)
+                    Text("効率・お金と安全性").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 300)
+                iconButton(
+                    isWatched(company) ? "bookmark.fill" : "bookmark",
+                    label: isWatched(company) ? "リストから削除" : "リストに追加"
+                ) { toggleWatch(company, data: data) }
+                Button {
+                    model.update(tab) { $0.mode = .dual; $0.second = nil }
+                } label: {
+                    Label("比べる", systemImage: "plus")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .frame(height: 38)
+                        .background(Color.white.opacity(0.11), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.accent)
+                iconButton("xmark", label: "閉じる") {
+                    model.update(tab) { $0.company = nil }
+                }
+            }
+            .padding(.horizontal, Theme.cardContentInset)
+            .padding(.vertical, 8)
+            EvenSplit {
+                RegularThemePanel(theme: pane.page == 0 ? .earning : .efficiency, data: data)
+                    .id("\(company.code)-\(pane.page)-left")
+            } secondary: {
+                RegularThemePanel(theme: pane.page == 0 ? .region : .safety, data: data)
+                    .id("\(company.code)-\(pane.page)-right")
+            }
+        }
+    }
+
+    private var pageBinding: Binding<Int> {
+        Binding(get: { pane.page }, set: { page in model.update(tab) { $0.page = page } })
+    }
+
+    // MARK: 2 社
+
+    private func compare(_ company: CompanyRef) -> some View {
+        VStack(spacing: 0) {
+            Picker("項目", selection: themeBinding) {
+                ForEach(RegularTheme.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 420)
+            .padding(.vertical, 8)
+            EvenSplit {
+                side(.left, company: company, other: pane.second)
+            } secondary: {
+                side(.right, company: pane.second, other: company)
+            }
+        }
+    }
+
+    private var themeBinding: Binding<RegularTheme> {
+        Binding(get: { pane.theme }, set: { theme in model.update(tab) { $0.theme = theme } })
+    }
+
+    @ViewBuilder
+    private func side(_ side: LargeScreenModel.Side, company: CompanyRef?, other: CompanyRef?) -> some View {
+        if let company, pickingSide != side {
+            let data = cache.data(for: company.code)
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    title(company, data: data)
+                    Spacer(minLength: 8)
+                    iconButton("arrow.left.arrow.right", label: "会社を入れ替える") { pickingSide = side }
+                    iconButton("xmark", label: "比較から外す") { remove(side) }
+                }
+                .padding(.horizontal, Theme.cardContentInset)
+                .padding(.bottom, 4)
+                RegularThemePanel(
+                    theme: pane.theme, data: data,
+                    peer: other.map { cache.data(for: $0.code) })
+                    .id("\(company.code)-\(pane.theme.rawValue)")
+            }
+            .simultaneousGesture(TapGesture().onEnded { model.update(tab) { $0.focus = side } })
+        } else {
+            picker(side, hasCompany: company != nil)
+        }
+    }
+
+    private func picker(_ side: LargeScreenModel.Side, hasCompany: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("比べる会社を選ぶ")
+                    .font(.headline)
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                Button("キャンセル") {
+                    pickingSide = nil
+                    // まだ 2 社目が無いときは、1 社の表示へ戻る。
+                    if !hasCompany { model.update(tab) { $0.mode = .detail } }
+                }
+                .font(.subheadline)
+            }
+            .padding(.horizontal, Theme.cardContentInset)
+            .padding(.bottom, 8)
+            CompanySearchPanel(query: $query, selectedCode: nil) { company in
+                model.update(tab) { pane in
+                    if side == .left { pane.company = company } else { pane.second = company }
+                    pane.focus = side
+                }
+                pickingSide = nil
+                query = ""
+            }
+        }
+    }
+
+    /// 片側を外して、残った 1 社の表示へ戻る。
+    private func remove(_ side: LargeScreenModel.Side) {
+        model.update(tab) { pane in
+            if side == .left { pane.company = pane.second ?? pane.company }
+            pane.second = nil
+            pane.focus = .left
+            pane.mode = .detail
+        }
+    }
+
+    // MARK: 部品
+
+    private func title(_ company: CompanyRef, data: StoryCompanyData) -> some View {
+        let sector = company.sector.isEmpty ? data.sector : company.sector
+        return HStack(spacing: 10) {
+            CompanyIconView(
+                CompanyRef(code: company.code, name: company.name, sector: sector, iconURL: company.iconURL), size: 36)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(Format.displayName(company.name, fallback: company.code))
+                    .font(.headline)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                Text(sector.isEmpty ? company.code : "\(company.code) · \(sector)")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textMuted)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private func iconButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 38, height: 38)
+                .background(Color.white.opacity(0.11), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func isWatched(_ company: CompanyRef) -> Bool { watched.contains { $0.code == company.code } }
+
+    private func toggleWatch(_ company: CompanyRef, data: StoryCompanyData) {
+        let matching = watched.filter { $0.code == company.code }
+        if matching.isEmpty {
+            modelContext.insert(
+                WatchedCompany(
+                    code: company.code, name: company.name,
+                    sector: company.sector.isEmpty ? data.sector : company.sector,
+                    iconURL: company.iconURL, sortOrder: WatchedCompany.nextSortOrder(among: watched)))
+        } else {
+            for item in matching { modelContext.delete(item) }
+        }
+    }
+}
+
+/// 左右（向きによっては上下）に半分ずつ。iOS 27.1 以降は標準の `ArrangementView` で折り目と余白を避ける。
+private struct EvenSplit<Primary: View, Secondary: View>: View {
+    @ViewBuilder var primary: Primary
+    @ViewBuilder var secondary: Secondary
+
+    var body: some View {
+        if #available(iOS 27.1, *) {
+            ArrangementView(primary: { primary }, secondary: { secondary })
+                .arrangementViewStyle(.split)
+        } else {
+            HStack(spacing: 0) {
+                primary.frame(maxWidth: .infinity)
+                Divider().overlay(Color.white.opacity(0.08))
+                secondary.frame(maxWidth: .infinity)
+            }
+        }
+    }
+}

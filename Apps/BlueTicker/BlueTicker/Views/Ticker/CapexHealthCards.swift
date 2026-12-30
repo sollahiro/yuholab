@@ -102,6 +102,7 @@ struct FinancialHealthSection: View {
     var years: [FinancialsYear]
     var kind: FinancialHealthKind
     var currency: String?
+    @Environment(\.chartColumnLeading) private var columnLeading
 
     var body: some View {
         AnalysisCard(title: "財務の健全性") {
@@ -135,6 +136,15 @@ struct FinancialHealthSection: View {
             let chart = cashChart
             chart
             chart.legend
+            if columnLeading == nil { notes }
+        } else {
+            AnalysisNote(text: "営業CFと設備投資の開示がありません。")
+        }
+    }
+
+    /// グラフの指標の説明。
+    @ViewBuilder var notes: some View {
+        if kind.showsCashFlow, years.contains(where: { $0.freeCashFlow != nil || $0.netCash != nil }) {
             AnalysisExplainerNote(
                 title: "フリーCF",
                 text: "営業CFから設備投資とリース返済（財務CF）を引いた金額です。")
@@ -143,8 +153,9 @@ struct FinancialHealthSection: View {
                     title: "ネットキャッシュ",
                     text: "期末の現金から有利子負債を引いた金額です。マイナスは借り入れが上回る状態です。")
             }
-        } else {
-            AnalysisNote(text: "営業CFと設備投資の開示がありません。")
+        }
+        if kind == .bank, years.contains(where: { $0.loans != nil || $0.deposits != nil }) {
+            AnalysisExplainerNote(title: "預貸率", text: "預かった預金のうち、貸し出している割合です。")
         }
     }
 
@@ -168,7 +179,7 @@ struct FinancialHealthSection: View {
             let chart = bankChart
             chart
             chart.legend
-            AnalysisExplainerNote(title: "預貸率", text: "預かった預金のうち、貸し出している割合です。")
+            if columnLeading == nil { notes }
         }
     }
 
@@ -235,19 +246,21 @@ private struct BarLineChart: View {
     var bars: [Series]
     var line: Series?
     var accessibilityLabel: String
+    @Environment(\.chartColumnLeading) private var columnLeading
+    @Environment(\.chartPeerYears) private var peerYears
 
     private static let axisGap: CGFloat = 6
     private static let verticalInset: CGFloat = 7
-    private static let plotHeight: CGFloat = 170
     private static let barGap: CGFloat = 3
 
     private var barWidth: CGFloat { bars.count > 1 ? 16 : 22 }
+    private var plotHeight: CGFloat { columnLeading == nil ? 170 : 120 }
 
     private var series: [Series] { bars + (line.map { [$0] } ?? []) }
 
     /// 目盛り・単位を決める値。
     private var extremes: [Double] {
-        years.flatMap { year in series.compactMap { $0.value(year) } }
+        (years + peerYears).flatMap { year in series.compactMap { $0.value(year) } }
     }
 
     private var axis: Format.YenAxis {
@@ -273,7 +286,7 @@ private struct BarLineChart: View {
     var body: some View {
         VStack(spacing: 2) {
             canvas
-                .frame(height: Self.plotHeight + Self.verticalInset * 2)
+                .frame(height: plotHeight + Self.verticalInset * 2)
                 .accessibilityElement()
                 .accessibilityLabel(accessibilityLabel)
                 .accessibilityValue(accessibilityText)
@@ -293,6 +306,7 @@ private struct BarLineChart: View {
     }
 
     private var axisWidth: CGFloat {
+        if let columnLeading { return columnLeading - Self.axisGap }
         let axis = self.axis
         return AxisText.width(axis.ticks.map { axis.label($0) })
     }

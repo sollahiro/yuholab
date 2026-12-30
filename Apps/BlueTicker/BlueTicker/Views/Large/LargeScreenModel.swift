@@ -10,11 +10,9 @@ final class LargeScreenModel {
 
     /// 銘柄を開いているときの見せ方。
     enum Mode {
-        /// 左に一覧（検索・リスト）、右に銘柄画面（分析カード 2 列）。
+        /// 1 社を全面に（2 テーマを左右に並べる）。
         case detail
-        /// 銘柄画面だけを全面に。収益構造のウォーターフォールを大きく出す。
-        case full
-        /// 左右に別々の銘柄画面。
+        /// 左右に 1 社ずつ、同じテーマを並べる。
         case dual
     }
 
@@ -25,6 +23,10 @@ final class LargeScreenModel {
         /// `.dual` の右ペイン。
         var second: CompanyRef?
         var focus: Side = .left
+        /// 1 社の表示のページ（0: 稼ぐ力・地域、1: 効率・お金と安全性）。
+        var page = 0
+        /// 2 社比較で出しているテーマ。
+        var theme: RegularTheme = .earning
 
         /// 閉じて外側（compact）へ戻すときに残す銘柄。2 つ表示ならフォーカス側。
         var focusedCompany: CompanyRef? {
@@ -110,7 +112,7 @@ enum SideControls {
 enum LargeMetrics {
     static let paneEdge: CGFloat = 8
     /// 左の一覧ペイン（検索・リスト・ランキング）の背景。右のコンテンツ（`Theme.shell`）より一段明るくして区別する。
-    /// 既存のトークン `Theme.control` を使う（新しい色は足さない）。2 つ表示の「操作中」の青み（`DualTickerView`）とは別。
+    /// 既存のトークン `Theme.control` を使う（新しい色は足さない）。
     static let listPaneFill = Theme.control
 }
 

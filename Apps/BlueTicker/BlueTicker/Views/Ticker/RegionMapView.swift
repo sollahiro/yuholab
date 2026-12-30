@@ -6,6 +6,7 @@ struct RegionMapPanel: View {
     var model: RegionMapModel
     /// 売上高の呼び名。銀行は「経常収益」。
     var salesName = "売上高"
+    @Environment(\.chartColumnLeading) private var columnLeading
     /// 拡大の倍率（1 は全体）、拡大の中心（地図の枠の座標）、拡大中にドラッグで動かした量。
     @State private var zoom: CGFloat = 1
     @State private var focus: CGPoint = .zero
@@ -91,7 +92,7 @@ struct RegionMapPanel: View {
                                 }
                             })
             }
-            .frame(height: ChartStyle.height)
+            .frame(height: columnLeading == nil ? ChartStyle.height : 150)
             .clipped()
             // 拡大中は、地図のドラッグでストーリーのカードが動かないようにする（親に伝える）。
             .preference(key: StoryMapZoomedKey.self, value: zoom > 1 && fitCountries.isEmpty)
@@ -99,26 +100,31 @@ struct RegionMapPanel: View {
             .accessibilityLabel(
                 "地域別\(salesName)の世界地図。"
                     + model.items.map { "\($0.label) \(Format.percent($0.share * 100))" }.joined(separator: "、"))
-            VStack(spacing: 8) {
-                ForEach(model.items) { item in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Circle()
-                            .fill(item.isOthers ? Theme.textMuted.opacity(0.35) : BreakdownPalette.color(item.id))
-                            .frame(width: 10, height: 10)
-                        Text(item.label)
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.text)
-                            .lineLimit(2)
-                        Spacer(minLength: 8)
-                        Text(item.shareText ?? Format.percent(item.share * 100))
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(Theme.textMuted)
-                    }
+            // 大画面は下の年度の表が構成を示すので、一覧と注記は出さない。
+            if columnLeading == nil { itemList }
+        }
+    }
+
+    @ViewBuilder private var itemList: some View {
+        VStack(spacing: 8) {
+            ForEach(model.items) { item in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Circle()
+                        .fill(item.isOthers ? Theme.textMuted.opacity(0.35) : BreakdownPalette.color(item.id))
+                        .frame(width: 10, height: 10)
+                    Text(item.label)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(2)
+                    Spacer(minLength: 8)
+                    Text(item.shareText ?? Format.percent(item.share * 100))
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(Theme.textMuted)
                 }
             }
-            if fitCountries.isEmpty {
-                AnalysisNote(text: "最新年度の構成比です。「その他」は塗りません。")
-            }
+        }
+        if fitCountries.isEmpty {
+            AnalysisNote(text: "最新年度の構成比です。「その他」は塗りません。")
         }
     }
 }

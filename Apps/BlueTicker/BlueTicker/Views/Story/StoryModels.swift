@@ -259,6 +259,13 @@ final class StoryCompanyData {
         }
     }
 
+    /// 端末のキャッシュに頼らず取り直す（大画面の引っ張って更新）。
+    func refresh() async {
+        await APIClient.shared.invalidateCompanyCache(code: code)
+        await loadFinancials()
+        await loadBreakdown()
+    }
+
     private func loadBreakdown() async {
         await BreakdownModel.load(code: code) { [weak self] model in
             self?.breakdown = model

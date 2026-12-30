@@ -189,7 +189,11 @@ enum StackedLayout {
 
     /// `normalized` は 100% 積み上げ棒（各列の正の区分の合計を同じ高さにそろえる）。縦軸は 0〜100%。
     /// マイナスの区分がある会社は合計が定まらないので、`normalized` でも通常の積み上げで描く。
-    static func make(columns: [BreakdownColumnInput], normalized requested: Bool = false) -> BreakdownLayout {
+    /// `range` は縦軸を少なくともこの範囲まで広げる（2 社の目盛りをそろえるとき）。
+    static func make(
+        columns: [BreakdownColumnInput], normalized requested: Bool = false,
+        range: (min: Double, max: Double)? = nil
+    ) -> BreakdownLayout {
         let n = columns.count
         guard n > 0 else {
             return BreakdownLayout(
@@ -372,8 +376,8 @@ enum StackedLayout {
         let negatives = items.map { $0.filter { $0.value < 0 }.reduce(0) { $0 - $1.value } }
         let normalized = requested && !negatives.contains { $0 > 0 } && totals.contains { $0 > 0 }
         let nets = items.map { $0.reduce(0) { $0 + $1.value } }
-        let maxTotal = totals.max() ?? 0
-        let maxNegative = negatives.max() ?? 0
+        let maxTotal = max(totals.max() ?? 0, range?.max ?? 0)
+        let maxNegative = max(negatives.max() ?? 0, -(range?.min ?? 0))
         let span = maxTotal + maxNegative
         let scale = span > 0 ? (1 - headroom) / span : 0
         /// 列ごとの縮尺。100% 棒は各列の合計が同じ高さになる。

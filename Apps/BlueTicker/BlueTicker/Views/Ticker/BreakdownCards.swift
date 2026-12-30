@@ -649,7 +649,7 @@ enum BreakdownFormat {
 
 /// 年次の積み上げ棒。棒と、年の間の帯（サーバーの `reorg_flows`）と、棒の中の印（再編・終了・分割）を `Canvas` で描く。
 /// 配置は `StackedLayout`（`swift test` 済み）が決める。0 の線は太く明るくする。
-private struct StackedBarChart: View {
+struct StackedBarChart: View {
     var layout: BreakdownLayout
     var accessibilityText: String
     /// 金額の縦軸の下端と上端。100% 棒に切り替えてもグラフの幅を変えないために、左の余白はこの金額の目盛りで決める。
@@ -659,13 +659,15 @@ private struct StackedBarChart: View {
     /// 棒（年）をタップしたとき。
     var onSelect: ((Int) -> Void)? = nil
     @State private var width: CGFloat = 0
+    @Environment(\.chartColumnLeading) private var columnLeading
 
-    private let chartHeight: CGFloat = 220
+    private var chartHeight: CGFloat { columnLeading == nil ? 220 : 150 }
     private let baseLabelBand: CGFloat = 22
     /// 年ラベルの下に「再編」を出す年があるときだけ、下の余白を広げる。
     private var labelBand: CGFloat { layout.columnReorged.contains(true) ? baseLabelBand + 12 : baseLabelBand }
     /// 縦軸の文字を置く左の余白。金額と構成比で同じ幅にする。
     private var axisInset: CGFloat {
+        if let columnLeading { return columnLeading }
         let axis = Format.yenAxis([axisRange.min, axisRange.max])
         return AxisText.width(axis.ticks.map { axis.label($0) } + ["100%"])
     }
