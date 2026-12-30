@@ -16,8 +16,15 @@ struct RegularCompanyView: View {
     @State private var query = ""
     @State private var screenToast: WatchToast?
     @State private var isPortrait = false
+    /// 画面の上の、状態表示の帯の高さ。
+    @State private var topInset: CGFloat = 0
 
     private var pane: LargeScreenModel.Pane { model.pane }
+
+    /// 縦向きは状態表示が右端だけなので、その左の帯にページ送りを置く（縦向きは上下の逆さまが無く、右端は動かない）。
+    private var pagerInStatusBar: Bool { isPortrait && topInset >= 44 }
+    /// 時計・電波とカメラに重ねないために、帯の右側に空ける幅。
+    private static let statusItemsWidth: CGFloat = 130
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,6 +38,17 @@ struct RegularCompanyView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { isPortrait = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
+        .overlay(alignment: .top) {
+            if pagerInStatusBar, pane.company != nil {
+                pager(byHalf: true)
+                    .padding(.leading, LargeMetrics.paneEdge)
+                    .padding(.trailing, Self.statusItemsWidth)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: topInset)
+                    .offset(y: -topInset)
+            }
+        }
         .safeAreaPadding(.horizontal, LargeMetrics.paneEdge)
         .modifier(ScreenToastHost(toast: $screenToast, topPadding: 12))
         .background(Theme.shell.ignoresSafeArea())
@@ -79,9 +97,11 @@ struct RegularCompanyView: View {
             .padding(.horizontal, Theme.cardContentInset)
             .padding(.vertical, 8)
             if isPortrait {
-                // 見出しの行に入りきらないので、ページ送りは下の行に置く。
-                pager(byHalf: true)
-                    .padding(.bottom, 8)
+                // 見出しの行に入りきらないので、状態表示の帯か、帯が低いときは下の行に置く。
+                if !pagerInStatusBar {
+                    pager(byHalf: true)
+                        .padding(.bottom, 8)
+                }
                 RegularThemePanel(
                     theme: pane.theme, part: pane.part, data: data, sideBySide: pane.theme == .region,
                     regionMode: regionMode)
@@ -137,8 +157,10 @@ struct RegularCompanyView: View {
 
     private func compare(_ company: CompanyRef) -> some View {
         VStack(spacing: 0) {
-            pager(byHalf: true)
-                .padding(.vertical, 8)
+            if !pagerInStatusBar {
+                pager(byHalf: true)
+                    .padding(.vertical, 8)
+            }
             if isPortrait {
                 // 縦向きは上下に並べる。各社の中はグラフと表を左右にする。
                 VStack(spacing: 0) {
