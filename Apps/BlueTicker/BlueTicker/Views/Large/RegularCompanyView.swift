@@ -15,6 +15,9 @@ struct RegularCompanyView: View {
     @State private var pickingSide: LargeScreenModel.Side?
     @State private var query = ""
     @State private var screenToast: WatchToast?
+    /// 「比べる」を押した直後。2 社目の側を外から滑り込ませる。
+    @State private var secondSideEntering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isPortrait = false
     /// 画面の上の、状態表示の帯の高さ。
     @State private var topInset: CGFloat = 0
@@ -77,6 +80,7 @@ struct RegularCompanyView: View {
                     label: isWatched(company) ? "リストから削除" : "リストに追加"
                 ) { toggleWatch(company, data: data) }
                 Button {
+                    secondSideEntering = true
                     model.update {
                         $0.mode = .dual
                         $0.second = nil
@@ -175,6 +179,7 @@ struct RegularCompanyView: View {
                             .frame(height: upper, alignment: .top)
                             .clipped()
                         side(.right, company: pane.second, other: company)
+                            .modifier(entrance(.vertical))
                             .padding(.top, 8)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                             .overlay(alignment: .top) { Divider().overlay(Color.white.opacity(0.08)) }
@@ -185,9 +190,19 @@ struct RegularCompanyView: View {
                     side(.left, company: company, other: pane.second)
                 } secondary: {
                     side(.right, company: pane.second, other: company)
+                        .modifier(entrance(.horizontal))
                 }
             }
         }
+        .task {
+            guard secondSideEntering else { return }
+            withAnimation(.snappy(duration: 0.4)) { secondSideEntering = false }
+        }
+    }
+
+    /// 2 社目の側が入ってくる動き。視差効果を減らす設定のときは、位置を動かさず濃さだけ変える。
+    private func entrance(_ axis: Axis) -> SecondSideEntrance {
+        SecondSideEntrance(entering: secondSideEntering, axis: axis, distance: reduceMotion ? 0 : 160)
     }
 
     private var regionMode: Binding<BarMode> {
@@ -205,8 +220,17 @@ struct RegularCompanyView: View {
             })
     }
 
-    @ViewBuilder
     private func side(_ side: LargeScreenModel.Side, company: CompanyRef?, other: CompanyRef?) -> some View {
+        ZStack(alignment: .top) {
+            sideContent(side, company: company, other: other)
+                .transition(.opacity)
+        }
+        .animation(.easeInOut(duration: 0.25), value: company?.code)
+        .animation(.easeInOut(duration: 0.25), value: pickingSide)
+    }
+
+    @ViewBuilder
+    private func sideContent(_ side: LargeScreenModel.Side, company: CompanyRef?, other: CompanyRef?) -> some View {
         if let company, pickingSide != side {
             let data = cache.data(for: company.code)
             VStack(spacing: 0) {
@@ -316,6 +340,18 @@ struct RegularCompanyView: View {
         } else {
             for item in matching { modelContext.delete(item) }
         }
+    }
+}
+
+private struct SecondSideEntrance: ViewModifier {
+    var entering: Bool
+    var axis: Axis
+    var distance: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: entering && axis == .horizontal ? distance : 0, y: entering && axis == .vertical ? distance : 0)
+            .opacity(entering ? 0 : 1)
     }
 }
 
