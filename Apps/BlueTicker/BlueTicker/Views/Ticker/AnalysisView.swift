@@ -1280,6 +1280,7 @@ struct EfficiencyEpsSection: View {
     /// 銀行は「RORA」、それ以外は「ROIC」（API キーはどちらも `roic`）。
     var ratioName: String = "ROIC"
     @Environment(\.chartColumnLeading) private var columnLeading
+    @Environment(\.shortCharts) private var short
 
     var body: some View {
         AnalysisCard(title: "資本効率とEPS") {
