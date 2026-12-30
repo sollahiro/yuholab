@@ -2,8 +2,8 @@ import Charts
 import SwiftUI
 import UIKit
 
-/// 銘柄の分析結果。売上高・純利益、利益率、セグメント、地域、資本効率、EPS、キャッシュ創出力、
-/// 財務の健全性、従業員数（9 枚）を縦に並べ、スクロールで見る。
+/// 銘柄の分析結果。売上高・純利益、利益率、セグメント、地域、資本効率、EPS、財務の健全性、
+/// 従業員数（8 枚）を縦に並べ、スクロールで見る。
 /// 入力は Waterfall（`/waterfall`）。Summary の水準値に前年差を足した上位集合なので 1 本で足りる。
 /// 分析カードの並べ方。`.single` が現行（縦 1 列）。大画面だけ他を使う。
 enum AnalysisLayout {
@@ -67,7 +67,6 @@ struct AnalysisView: View {
         // 銀行の `sales` は経常収益なので、その名前で出す。
         let salesName = isBank ? "経常収益" : "売上高"
         let healthKind = FinancialHealthKind(sector: response.sector)
-        let showsCashPower = CashPowerSection.isShown(sector: response.sector)
         let currency = response.currency ?? Format.latestYear(response.years)?.currency
         // 売上高・純利益だけは通期 5 年度と、その後の上期だけの年度を出す。
         let performanceYears = PerformanceSection.shownYears(
@@ -81,8 +80,7 @@ struct AnalysisView: View {
                     BusinessProfitSection(years: years, currency: currency, isBank: isBank)
                     BreakdownSections(model: breakdown, isBank: isBank, onRetry: retryBreakdown)
                     EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName)
-                    if showsCashPower { CashPowerSection(years: years, currency: currency) }
-                    FinancialHealthSection(years: years, kind: healthKind)
+                    FinancialHealthSection(years: years, kind: healthKind, currency: currency)
                     ProductivitySection(years: years, currency: currency, salesName: salesName)
                 }
                 .padding(Theme.cardContentInset)
@@ -96,8 +94,7 @@ struct AnalysisView: View {
                     VStack(spacing: Theme.cardContentInset) {
                         BusinessProfitSection(years: years, currency: currency, isBank: isBank)
                         EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName)
-                        if showsCashPower { CashPowerSection(years: years, currency: currency) }
-                        FinancialHealthSection(years: years, kind: healthKind)
+                        FinancialHealthSection(years: years, kind: healthKind, currency: currency)
                     }
                 }
                 .padding(Theme.cardContentInset)
@@ -121,12 +118,12 @@ struct AnalysisView: View {
                     b.mergedCard(
                         EfficiencyEpsSection(years: years, currency: currency, ratioName: ratioName),
                         rows: rows.efficiencyEps(ratioName: ratioName))
-                    if showsCashPower {
-                        b.mergedCard(CashPowerSection(years: years, currency: currency), rows: rows.cashPower)
+                    let health = FinancialHealthSection(years: years, kind: healthKind, currency: currency)
+                    if healthKind.hasNumberTable {
+                        b.mergedCard(health, rows: rows.financialHealth(kind: healthKind))
+                    } else {
+                        health
                     }
-                    b.mergedCard(
-                        FinancialHealthSection(years: years, kind: healthKind),
-                        rows: rows.financialHealth(kind: healthKind))
                     let productivity = ProductivitySection(years: years, currency: currency, salesName: salesName)
                     if productivity.hasContent {
                         b.mergedCard(productivity, rows: rows.productivity(salesName: salesName))

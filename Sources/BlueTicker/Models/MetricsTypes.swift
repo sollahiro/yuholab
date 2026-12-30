@@ -40,6 +40,10 @@ struct RawData: Codable {
     var cet1Ratio: Double?
     /// 銀行の連結自己資本比率（％。国内基準の銀行だけ）。
     var domesticCapitalRatio: Double?
+    /// 銀行の貸出金（百万円）。
+    var loans: Double?
+    /// 銀行の預金と譲渡性預金の合計（百万円）。
+    var deposits: Double?
     var buyback: Double?
     var rd: Double?
     var eps: Double?
@@ -65,6 +69,7 @@ struct RawData: Codable {
         case depreciation = "Depreciation"; case buyback = "Buyback"
         case leaseRepayment = "LeaseRepayment"; case leaseRepaymentBasis = "LeaseRepaymentBasis"
         case equityRatio = "EquityRatio"; case cet1Ratio = "Cet1Ratio"; case domesticCapitalRatio = "DomesticCapitalRatio"
+        case loans = "Loans"; case deposits = "Deposits"
         case rd = "RD"; case eps = "EPS"; case bps = "BPS"; case shOutFY = "ShOutFY"
         case cashEq = "CashEq"; case currency = "Currency"
     }

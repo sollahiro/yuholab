@@ -488,7 +488,8 @@ struct StoryViewer: View {
 
     /// 数値の表を付けるカードか（財務のカードで、財務を読み込めた会社）。
     static func hasNumberTable(card: StoryCardKind, data: StoryCompanyData) -> Bool {
-        card.hasNumberTable && data.response != nil
+        guard card.hasNumberTable, let response = data.response else { return false }
+        return card != .health || FinancialHealthKind(sector: response.sector).hasNumberTable
     }
 
     private var currentCardHasTable: Bool {
@@ -768,10 +769,8 @@ private struct StoryCardContent: View {
             BusinessProfitSection(years: context.years, currency: context.currency, isBank: context.healthKind == .bank)
         case .efficiency:
             EfficiencyEpsSection(years: context.years, currency: context.currency, ratioName: context.ratioName)
-        case .cashPower:
-            CashPowerSection(years: context.years, currency: context.currency)
         case .health:
-            FinancialHealthSection(years: context.years, kind: context.healthKind)
+            FinancialHealthSection(years: context.years, kind: context.healthKind, currency: context.currency)
         case .productivity:
             ProductivitySection(years: context.years, currency: context.currency, salesName: context.salesName)
         case .segment, .region:
@@ -843,8 +842,6 @@ private struct StoryNumberTableCard: View {
             YearValueTable(years: context.years, rows: rows.businessProfit(isBank: context.healthKind == .bank))
         case .efficiency:
             YearValueTable(years: context.years, rows: rows.efficiencyEps(ratioName: context.ratioName))
-        case .cashPower:
-            YearValueTable(years: context.years, rows: rows.cashPower)
         case .health:
             YearValueTable(years: context.years, rows: rows.financialHealth(kind: context.healthKind))
         case .productivity:

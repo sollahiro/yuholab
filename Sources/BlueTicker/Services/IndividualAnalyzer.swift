@@ -271,6 +271,9 @@ struct IndividualAnalyzer {
             calc.roic = Self.rora(netProfitMillion: raw.np, riskWeightedAssetsYen: capital?.riskWeightedAssets)
             raw.cet1Ratio = capital?.cet1Ratio
             raw.domesticCapitalRatio = capital?.domesticCapitalRatio
+            let balances = BankLoanDepositResolver.resolve(xbrlDir: xbrlDir)
+            raw.loans = balances.loans.map { $0 / millionYen }
+            raw.deposits = balances.deposits.map { $0 / millionYen }
         }
 
         let period = formatFinancialPeriod(fyEnd: fyEnd, perType: raw.curPerType ?? "FY")

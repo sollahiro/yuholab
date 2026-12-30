@@ -1,9 +1,9 @@
 import Charts
 import SwiftUI
 
-// 結果画面の 7 枚目（キャッシュ創出力）と 8 枚目（財務の健全性）。9 枚目は従業員数。
+// 結果画面の 7 枚目（財務の健全性。比率の最新と 5 年平均、フリーCFとネットキャッシュ）。8 枚目は従業員数。
 
-// MARK: - キャッシュ創出力
+// MARK: - フリーCF
 
 extension FinancialsYear {
     /// フリーCFの引き算に使うリース返済。財務CFにリース返済の行が無い会社は 0（行があれば会計基準を問わず引く）。
@@ -16,85 +16,258 @@ extension FinancialsYear {
     }
 }
 
-/// キャッシュ創出力。営業CFとフリーCFの棒（手元に入ったか）に、期末のネットキャッシュの折れ線（溜めているか）を重ねる。
-/// 銀行・保険・証券は、営業CFが預金や保険料などの出入りで振れるのでカードごと出さない。
-struct CashPowerSection: View {
-    var years: [FinancialsYear]
-    var currency: String?
+// MARK: - 財務の健全性
 
-    static func isShown(sector: String?) -> Bool {
+/// 財務の健全性で出す内容。事業会社は自己資本比率とフリーCF・ネットキャッシュ、銀行は CET1 比率か国内基準の比率と
+/// 預貸率・預金・貸出金、保険は ESR、証券は自己資本比率。
+enum FinancialHealthKind {
+    case business
+    case bank
+    case insurance
+    case securities
+
+    init(sector: String?) {
         switch sector {
-        case "銀行業", "保険業", "証券、商品先物取引業": false
-        default: true
+        case "銀行業": self = .bank
+        case "保険業": self = .insurance
+        case "証券、商品先物取引業": self = .securities
+        default: self = .business
         }
     }
 
-    private var hasData: Bool {
-        years.contains { $0.cfo != nil || $0.capex != nil }
-    }
+    /// フリーCFとネットキャッシュを出すか。銀行・保険・証券は、営業CFが預金や保険料などの出入りで振れるので出さない。
+    var showsCashFlow: Bool { self == .business }
 
-    var body: some View {
-        AnalysisCard(title: "キャッシュ創出力") {
-            if hasData {
-                CapexFreeCashFlowChart(years: years, currency: currency)
-                cashFlowLegend
-                AnalysisExplainerNote(
-                    title: "フリーCF",
-                    text: "営業CFから設備投資とリース返済（財務CF）を引いた金額です。")
-                if years.contains(where: { $0.netCash != nil }) {
-                    AnalysisExplainerNote(
-                        title: "ネットキャッシュ",
-                        text: "期末の現金から有利子負債を引いた金額です。マイナスは借り入れが上回る状態です。")
-                }
-            } else {
-                AnalysisNote(text: "営業CFと設備投資の開示がありません。")
-            }
+    /// 数値の表に出す行があるか（保険・証券は比率だけなので表を付けない）。
+    var hasNumberTable: Bool { self == .business || self == .bank }
+
+    /// カードの比率の値。
+    func ratio(_ year: FinancialsYear) -> Double? {
+        switch self {
+        case .business, .securities: year.equityRatio ?? Format.equityRatio(year)
+        case .bank: year.cet1Ratio ?? year.domesticCapitalRatio
+        case .insurance: year.esr
         }
     }
 
-    private var cashFlowLegend: some View {
-        let axis = Format.yenAxis(CapexFreeCashFlowChart.extremes(years), currency: currency)
-        let amount: (Double) -> String = { axis.text($0) }
-        var items = [
-            LegendItem(
-                title: "営業CF", color: CapexFreeCashFlowChart.cashFlowColor, shape: .bar,
-                detail: LegendItem.latestDetail(years, value: \.cfo, format: amount)),
-            LegendItem(
-                title: "フリーCF", color: CapexFreeCashFlowChart.freeCashFlowColor, shape: .bar,
-                detail: LegendItem.latestDetail(years, value: \.freeCashFlow, format: amount)),
-        ]
-        if years.contains(where: { $0.netCash != nil }) {
-            items.append(LegendItem(
-                title: "ネットキャッシュ（期末）", color: CapexFreeCashFlowChart.netCashColor, shape: .line,
-                detail: LegendItem.latestDetail(years, value: \.netCash, format: amount)))
+    /// 比率の名前。銀行は、値が入っている側（国際統一基準は CET1、国内基準は連結自己資本比率）の名前にする。
+    func ratioName(_ years: [FinancialsYear]) -> String {
+        switch self {
+        case .business, .securities: "自己資本比率"
+        case .bank:
+            years.contains { $0.cet1Ratio != nil } ? "中核の自己資本比率（CET1）" : "自己資本比率（国内基準）"
+        case .insurance: "保険会社の支払い余力（ESR）"
         }
-        return ChartLegend(items: items)
+    }
+
+    var emptyMessage: String {
+        switch self {
+        case .business, .securities: "自己資本比率の開示がありません。"
+        case .bank: "中核の自己資本比率（CET1）や国内基準の自己資本比率は、まだ取り込めていません。"
+        case .insurance: "保険会社の支払い余力（ESR）は、まだ取り込めていません。"
+        }
     }
 }
 
-private struct CapexFreeCashFlowChart: View {
+/// 比率の最新の値と、直近 5 年（値のある年だけ）の平均。
+struct RatioSummary {
+    var latest: Double
+    var latestYear: FinancialsYear
+    var average: Double
+    /// 平均に使った年数。
+    var count: Int
+
+    init?(_ years: [FinancialsYear], value: (FinancialsYear) -> Double?) {
+        let found = years.compactMap { year in value(year).map { (year, $0) } }.suffix(5)
+        guard let last = found.last else { return nil }
+        latest = last.1
+        latestYear = last.0
+        count = found.count
+        average = found.reduce(0) { $0 + $1.1 } / Double(found.count)
+    }
+}
+
+extension FinancialsYear {
+    /// 預貸率（％）＝ 貸出金 ÷（預金 ＋ 譲渡性預金）。
+    var loanToDepositRatio: Double? {
+        guard let loans, let deposits, deposits > 0 else { return nil }
+        return loans / deposits * 100
+    }
+}
+
+/// 財務の健全性。比率（自己資本比率・CET1 比率・ESR）は推移を出さず最新と 5 年平均だけ。
+/// 事業会社はその下にフリーCF（棒）とネットキャッシュ（線）、銀行は預貸率と預金・貸出金の棒を出す。
+/// `years` は古い順。
+struct FinancialHealthSection: View {
     var years: [FinancialsYear]
+    var kind: FinancialHealthKind
     var currency: String?
 
-    static let cashFlowColor = ChartStyle.secondaryBar
-    static let freeCashFlowColor = ChartStyle.line
-    static let netCashColor = Theme.growthTint
+    var body: some View {
+        AnalysisCard(title: "財務の健全性") {
+            ratioPart
+            if kind.showsCashFlow { cashFlowPart }
+            if kind == .bank { bankPart }
+        }
+    }
+
+    @ViewBuilder private var ratioPart: some View {
+        if let summary = RatioSummary(years, value: kind.ratio) {
+            RatioTiles(title: kind.ratioName(years), summary: summary)
+            if let minimum = regulatoryMinimum {
+                AnalysisNote(text: "規制の最低 \(Format.percent(minimum, digits: 1))")
+            }
+        } else {
+            AnalysisNote(text: kind.emptyMessage)
+        }
+    }
+
+    /// 銀行の規制上の最低比率（CET1 は 4.5%、国内基準は 4%）。
+    private var regulatoryMinimum: Double? {
+        guard kind == .bank else { return nil }
+        return years.contains { $0.cet1Ratio != nil } ? 4.5 : 4
+    }
+
+    // MARK: 事業会社
+
+    @ViewBuilder private var cashFlowPart: some View {
+        if years.contains(where: { $0.freeCashFlow != nil || $0.netCash != nil }) {
+            let chart = cashChart
+            chart
+            chart.legend
+            AnalysisExplainerNote(
+                title: "フリーCF",
+                text: "営業CFから設備投資とリース返済（財務CF）を引いた金額です。")
+            if years.contains(where: { $0.netCash != nil }) {
+                AnalysisExplainerNote(
+                    title: "ネットキャッシュ",
+                    text: "期末の現金から有利子負債を引いた金額です。マイナスは借り入れが上回る状態です。")
+            }
+        } else {
+            AnalysisNote(text: "営業CFと設備投資の開示がありません。")
+        }
+    }
+
+    private var cashChart: BarLineChart {
+        BarLineChart(
+            years: years, currency: currency,
+            bars: [.init(title: "フリーCF", color: ChartStyle.line, value: \.freeCashFlow)],
+            line: years.contains { $0.netCash != nil }
+                ? .init(title: "ネットキャッシュ（期末）", color: Theme.growthTint, value: \.netCash)
+                : nil,
+            accessibilityLabel: "フリーCFの棒と、ネットキャッシュの折れ線のグラフ")
+    }
+
+    // MARK: 銀行
+
+    @ViewBuilder private var bankPart: some View {
+        if let summary = RatioSummary(years, value: \.loanToDepositRatio) {
+            RatioTiles(title: "預貸率", summary: summary)
+        }
+        if years.contains(where: { $0.loans != nil || $0.deposits != nil }) {
+            let chart = bankChart
+            chart
+            chart.legend
+            AnalysisExplainerNote(title: "預貸率", text: "預かった預金のうち、貸し出している割合です。")
+        }
+    }
+
+    private var bankChart: BarLineChart {
+        BarLineChart(
+            years: years, currency: currency,
+            bars: [
+                .init(title: "預金（譲渡性預金を含む）", color: ChartStyle.secondaryBar, value: \.deposits),
+                .init(title: "貸出金", color: ChartStyle.line, value: \.loans),
+            ],
+            line: nil,
+            accessibilityLabel: "預金と貸出金の棒のグラフ")
+    }
+}
+
+/// 比率の「最新」と「N年平均」を横に並べる。値のある年が 1 年だけなら平均は出さない。
+private struct RatioTiles: View {
+    var title: String
+    var summary: RatioSummary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.text)
+            HStack(spacing: 10) {
+                tile("最新（\(Format.fy(summary.latestYear.fyEnd))）", summary.latest)
+                if summary.count > 1 {
+                    tile("\(summary.count)年平均", summary.average)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func tile(_ label: String, _ value: Double) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(Theme.textMuted)
+            Text(Format.percent(value))
+                .font(.title.bold().monospacedDigit())
+                .foregroundStyle(value < 0 ? Theme.negative : Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Theme.textMuted.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 年ごとの棒（1〜2 本）に、任意の折れ線を重ねる。目盛りは棒と線で共通。棒はマイナスなら赤で 0 の下へ出す。
+private struct BarLineChart: View {
+    struct Series {
+        var title: String
+        var color: Color
+        var value: (FinancialsYear) -> Double?
+    }
+
+    var years: [FinancialsYear]
+    var currency: String?
+    var bars: [Series]
+    var line: Series?
+    var accessibilityLabel: String
 
     private static let axisGap: CGFloat = 6
     private static let verticalInset: CGFloat = 7
     private static let plotHeight: CGFloat = 170
-    private static let barWidth: CGFloat = 16
     private static let barGap: CGFloat = 3
 
-    /// 目盛り・単位を決める値（営業CF・フリーCF・ネットキャッシュ）。目盛りは 3 つで共通。
-    static func extremes(_ years: [FinancialsYear]) -> [Double] {
-        years.flatMap { year -> [Double] in
-            [year.cfo, year.freeCashFlow, year.netCash].compactMap { $0 }
-        }
+    private var barWidth: CGFloat { bars.count > 1 ? 16 : 22 }
+
+    private var series: [Series] { bars + (line.map { [$0] } ?? []) }
+
+    /// 目盛り・単位を決める値。
+    private var extremes: [Double] {
+        years.flatMap { year in series.compactMap { $0.value(year) } }
     }
 
     private var axis: Format.YenAxis {
-        Format.yenAxis(Self.extremes(years), currency: currency)
+        Format.yenAxis(extremes, currency: currency)
+    }
+
+    var legend: ChartLegend {
+        let axis = self.axis
+        let amount: (Double) -> String = { axis.text($0) }
+        var items = bars.map {
+            LegendItem(
+                title: $0.title, color: $0.color, shape: .bar,
+                detail: LegendItem.latestDetail(years, value: $0.value, format: amount))
+        }
+        if let line {
+            items.append(LegendItem(
+                title: line.title, color: line.color, shape: .line,
+                detail: LegendItem.latestDetail(years, value: line.value, format: amount)))
+        }
+        return ChartLegend(items: items)
     }
 
     var body: some View {
@@ -102,7 +275,7 @@ private struct CapexFreeCashFlowChart: View {
             canvas
                 .frame(height: Self.plotHeight + Self.verticalInset * 2)
                 .accessibilityElement()
-                .accessibilityLabel("営業CFとフリーCFの棒と、ネットキャッシュの折れ線のグラフ")
+                .accessibilityLabel(accessibilityLabel)
                 .accessibilityValue(accessibilityText)
             labels
         }
@@ -110,10 +283,9 @@ private struct CapexFreeCashFlowChart: View {
 
     private var accessibilityText: String {
         years.compactMap { year in
-            var parts: [String] = []
-            if let cfo = year.cfo { parts.append("営業CF \(Format.autoYen(cfo, currency: currency))") }
-            if let fcf = year.freeCashFlow { parts.append("フリーCF \(Format.autoYen(fcf, currency: currency))") }
-            if let netCash = year.netCash { parts.append("ネットキャッシュ \(Format.autoYen(netCash, currency: currency))") }
+            let parts = series.compactMap { item in
+                item.value(year).map { "\(item.title) \(Format.autoYen($0, currency: currency))" }
+            }
             guard !parts.isEmpty else { return nil }
             return "\(Format.fy(year.fyEnd)) " + parts.joined(separator: "、")
         }
@@ -148,25 +320,22 @@ private struct CapexFreeCashFlowChart: View {
         let ticks = axis.ticks
         let years = self.years
         let axisWidth = self.axisWidth
+        let barWidth = self.barWidth
+        let groupWidth = barWidth * CGFloat(bars.count) + Self.barGap * CGFloat(max(bars.count - 1, 0))
         return Canvas { context, size in
             guard let lower = ticks.first, let upper = ticks.last, upper > lower else { return }
             let top = Self.verticalInset
             let height = size.height - Self.verticalInset * 2
             func y(_ value: Double) -> CGFloat { top + height * CGFloat(1 - (value - lower) / (upper - lower)) }
-            func rect(_ a: Double, _ b: Double, x: CGFloat) -> CGRect {
-                let y1 = y(a)
-                let y2 = y(b)
-                return CGRect(x: x, y: min(y1, y2), width: Self.barWidth, height: max(abs(y2 - y1), 1))
-            }
 
             for tick in ticks {
-                var line = Path()
-                line.move(to: CGPoint(x: axisWidth + Self.axisGap, y: y(tick)))
-                line.addLine(to: CGPoint(x: size.width, y: y(tick)))
+                var grid = Path()
+                grid.move(to: CGPoint(x: axisWidth + Self.axisGap, y: y(tick)))
+                grid.addLine(to: CGPoint(x: size.width, y: y(tick)))
                 if tick == 0 {
-                    context.stroke(line, with: .color(ChartStyle.zeroLine), lineWidth: 1)
+                    context.stroke(grid, with: .color(ChartStyle.zeroLine), lineWidth: 1)
                 } else {
-                    context.stroke(line, with: .color(ChartStyle.gridColor), style: ChartStyle.grid)
+                    context.stroke(grid, with: .color(ChartStyle.gridColor), style: ChartStyle.grid)
                 }
                 context.draw(
                     Text(axis.label(tick)).font(.caption2).foregroundStyle(Theme.textMuted),
@@ -174,402 +343,61 @@ private struct CapexFreeCashFlowChart: View {
             }
 
             for (index, year) in years.enumerated() {
-                let center = centerX(index, width: size.width)
-                let leftX = center - Self.barGap / 2 - Self.barWidth
-                let rightX = center + Self.barGap / 2
-                func fill(_ r: CGRect, _ color: Color) {
-                    context.fill(Path(roundedRect: r, cornerRadius: 2), with: .color(color))
+                var x = centerX(index, width: size.width) - groupWidth / 2
+                for bar in bars {
+                    if let value = bar.value(year) {
+                        let zero = y(0)
+                        let end = y(value)
+                        let rect = CGRect(x: x, y: min(zero, end), width: barWidth, height: max(abs(end - zero), 1))
+                        context.fill(
+                            Path(roundedRect: rect, cornerRadius: 2),
+                            with: .color(value < 0 ? Theme.negative : bar.color))
+                    }
+                    x += barWidth + Self.barGap
                 }
-
-                // 左が営業CF、右がフリーCF（赤字なら 0 の下へ）。
-                if let cfo = year.cfo { fill(rect(0, cfo, x: leftX), Self.cashFlowColor) }
-                if let fcf = year.freeCashFlow { fill(rect(0, fcf, x: rightX), Self.freeCashFlowColor) }
             }
 
-            // ネットキャッシュは棒の上に重ねる。値の無い年で線を切る。
+            // 折れ線は棒の上に重ねる。値の無い年で線を切る。
+            guard let line else { return }
             var runs: [[CGPoint]] = [[]]
             for (index, year) in years.enumerated() {
-                guard let netCash = year.netCash else {
+                guard let value = line.value(year) else {
                     runs.append([])
                     continue
                 }
-                runs[runs.count - 1].append(CGPoint(x: centerX(index, width: size.width), y: y(netCash)))
+                runs[runs.count - 1].append(CGPoint(x: centerX(index, width: size.width), y: y(value)))
             }
-            var netCashLine = Path()
-            for run in runs { netCashLine.addPath(Path.monotone(run)) }
-            let dots = runs.flatMap { $0 }
-            context.stroke(netCashLine, with: .color(Self.netCashColor), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
-            for point in dots {
+            var path = Path()
+            for run in runs { path.addPath(Path.monotone(run)) }
+            context.stroke(path, with: .color(line.color), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
+            for point in runs.flatMap({ $0 }) {
                 let dot = CGRect(x: point.x - 3.5, y: point.y - 3.5, width: 7, height: 7)
-                context.fill(Path(ellipseIn: dot), with: .color(Self.netCashColor))
+                context.fill(Path(ellipseIn: dot), with: .color(line.color))
             }
         }
-    }
-}
-
-// MARK: - 財務の健全性
-
-/// 財務の健全性で出す比率。事業会社は自己資本比率、銀行は CET1 比率か国内基準の比率、保険は ESR。
-enum FinancialHealthKind {
-    case business
-    case bank
-    case insurance
-
-    init(sector: String?) {
-        switch sector {
-        case "銀行業": self = .bank
-        case "保険業": self = .insurance
-        default: self = .business
-        }
-    }
-
-    /// そのカードの折れ線に使う値。
-    func ratio(_ year: FinancialsYear) -> Double? {
-        switch self {
-        case .business: year.equityRatio ?? Format.equityRatio(year)
-        case .bank: year.cet1Ratio ?? year.domesticCapitalRatio
-        case .insurance: year.esr
-        }
-    }
-
-    /// 比率の名前。銀行は、値が入っている側（国際統一基準は CET1、国内基準は連結自己資本比率）の名前にする。
-    func ratioName(_ years: [FinancialsYear]) -> String {
-        switch self {
-        case .business: "自己資本比率"
-        case .bank:
-            years.contains { $0.cet1Ratio != nil } ? "中核の自己資本比率（CET1）" : "自己資本比率（国内基準）"
-        case .insurance: "保険会社の支払い余力（ESR）"
-        }
-    }
-
-    var emptyMessage: String {
-        switch self {
-        case .business: "自己資本比率の開示がありません。"
-        case .bank: "中核の自己資本比率（CET1）や国内基準の自己資本比率は、まだ取り込めていません。"
-        case .insurance: "保険会社の支払い余力（ESR）は、まだ取り込めていません。"
-        }
-    }
-}
-
-/// 赤字の年をまたぐ点線の両端。
-struct DebtLossLink: Identifiable {
-    var id: String
-    var startLabel: String
-    var startValue: Double
-    var endLabel: String
-    var endValue: Double
-}
-
-/// 財務の健全性。比率（自己資本比率・CET1 比率・ESR）の推移と、
-/// 有利子負債が純利益の何年分かの推移を 2 枚の折れ線で出す。
-struct FinancialHealthSection: View {
-    var years: [FinancialsYear]
-    var kind: FinancialHealthKind
-
-    var body: some View {
-        AnalysisCard(title: "財務の健全性") {
-            ratioPart
-            debtPart
-        }
-    }
-
-    @ViewBuilder private var ratioPart: some View {
-        if years.contains(where: { kind.ratio($0) != nil }) {
-            chart
-            let latest = years.last { kind.ratio($0) != nil }
-            ChartLegend(items: [
-                LegendItem(
-                    title: kind.ratioName(years),
-                    color: ChartStyle.line,
-                    shape: .line,
-                    detail: latest.map { LegendItem.valueText(Format.percent(kind.ratio($0)), year: $0) })
-            ])
-        } else {
-            AnalysisNote(text: kind.emptyMessage)
-        }
-    }
-
-    /// 有利子負債が、その年の純利益の何年分か。赤字の年と、どちらかが欠ける年は nil。
-    static func debtYears(_ year: FinancialsYear) -> Double? {
-        guard let debt = year.interestBearingDebt, let profit = year.netProfit, profit > 0 else { return nil }
-        return debt / profit
-    }
-
-    /// 年数の表示。純利益が 0 以下の年は「赤字」、値が欠ける年は nil。
-    static func debtYearsText(_ year: FinancialsYear) -> String? {
-        guard year.interestBearingDebt != nil, let profit = year.netProfit else { return nil }
-        guard let value = debtYears(year) else { return profit <= 0 ? "赤字" : nil }
-        return Format.groupedNumber(value, fractionDigits: 1) + "年分"
-    }
-
-    /// 純利益が 0 以下で年数を出せない年か。値の欠けた年は含めない。
-    static func isLossYear(_ year: FinancialsYear) -> Bool {
-        debtYears(year) == nil && debtYearsText(year) != nil
-    }
-
-    /// 赤字の年をまたいで前後の点を結ぶ点線。値の欠けた年を挟むときは結ばない。
-    static func lossLinks(_ years: [FinancialsYear]) -> [DebtLossLink] {
-        var links: [DebtLossLink] = []
-        var previous: (label: String, value: Double)?
-        var crossedLoss = false
-        for year in years {
-            let label: String = Format.fy(year.fyEnd)
-            if let value = debtYears(year) {
-                if let previous, crossedLoss {
-                    links.append(DebtLossLink(
-                        id: year.id, startLabel: previous.label, startValue: previous.value,
-                        endLabel: label, endValue: value))
-                }
-                previous = (label, value)
-                crossedLoss = false
-            } else if isLossYear(year) {
-                crossedLoss = true
-            } else {
-                previous = nil
-                crossedLoss = false
-            }
-        }
-        return links
-    }
-
-    @ViewBuilder private var debtPart: some View {
-        if let latest = years.last(where: { Self.debtYearsText($0) != nil }) {
-            Text("有利子負債は純利益の何年分か")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            debtChart
-            ChartLegend(items: [
-                LegendItem(
-                    title: "有利子負債 ÷ 純利益",
-                    color: Theme.growthTint,
-                    shape: .line,
-                    detail: Self.debtYearsText(latest).map { LegendItem.valueText($0, year: latest) })
-            ])
-        }
-    }
-
-    private var debtChart: some View {
-        let points: [LinePoint] = ChartMath.linePoints(years, value: Self.debtYears)
-        let labels: [String] = years.map { Format.fy($0.fyEnd) }
-        let lossLabels: [String] = years.filter(Self.isLossYear).map { Format.fy($0.fyEnd) }
-        let links: [DebtLossLink] = Self.lossLinks(years)
-        let values: [Double] = points.map(\.value)
-        let ticks: [Double] = ChartMath.niceTicks(lower: 0, upper: values.max() ?? 0)
-        // 全部の年が赤字のときは目盛りが 0 だけになるので、帯の高さを 1 にして目盛りは出さない。
-        let top: Double = max(ticks.last ?? 0, 0) > 0 ? ticks.last ?? 1 : 1
-        let axisTicks: [Double] = values.isEmpty ? [] : ticks
-        return Chart {
-            ForEach(lossLabels, id: \.self) { label in
-                lossBand(label, top: top)
-            }
-            ForEach(links) { link in
-                lossLinkMarks(link)
-            }
-            ForEach(points) { point in
-                debtMarks(point)
-            }
-            RuleMark(y: .value("zero", 0))
-                .foregroundStyle(ChartStyle.zeroLine)
-                .lineStyle(ChartStyle.zeroLineStroke)
-        }
-        .chartXScale(domain: labels)
-        .chartYScale(domain: 0...top)
-        .chartXAxis {
-            AxisMarks { _ in
-                AxisValueLabel()
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textMuted)
-            }
-        }
-        .chartYAxis {
-            AxisMarks(position: .leading, values: axisTicks) { value in
-                AxisGridLine(stroke: ChartStyle.grid)
-                    .foregroundStyle(ChartStyle.gridColor)
-                AxisValueLabel {
-                    if let number = value.as(Double.self) {
-                        Text(Self.axisYears(number))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-            }
-        }
-        .chartLegend(.hidden)
-        .frame(height: ChartStyle.height)
-    }
-
-    /// 赤字の年の縦の帯。色だけでは意味が伝わらないので、下に「赤字」と書く。
-    @ChartContentBuilder private func lossBand(_ label: String, top: Double) -> some ChartContent {
-        RectangleMark(
-            x: .value("年度", label), yStart: .value("下", 0.0), yEnd: .value("上", top), width: .ratio(0.8)
-        )
-        .foregroundStyle(Theme.negative.opacity(0.16))
-        .annotation(position: .overlay, alignment: .bottom) {
-            Text("赤字")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(Theme.negative)
-                .padding(.bottom, 4)
-        }
-        .accessibilityLabel("\(label) 純利益")
-        .accessibilityValue("赤字")
-    }
-
-    @ChartContentBuilder private func lossLinkMarks(_ link: DebtLossLink) -> some ChartContent {
-        let series: String = "loss-\(link.id)"
-        let style = StrokeStyle(lineWidth: 2, dash: [4, 4])
-        LineMark(x: .value("年度", link.startLabel), y: .value("年数", link.startValue), series: .value("線", series))
-            .foregroundStyle(Theme.growthTint)
-            .lineStyle(style)
-            .accessibilityHidden(true)
-        LineMark(x: .value("年度", link.endLabel), y: .value("年数", link.endValue), series: .value("線", series))
-            .foregroundStyle(Theme.growthTint)
-            .lineStyle(style)
-            .accessibilityHidden(true)
-    }
-
-    @ChartContentBuilder private func debtMarks(_ point: LinePoint) -> some ChartContent {
-        let series: String = "debt-\(point.run)"
-        let value: String = Format.groupedNumber(point.value, fractionDigits: 1) + "年分"
-        LineMark(x: .value("年度", point.label), y: .value("年数", point.value), series: .value("線", series))
-            .foregroundStyle(Theme.growthTint)
-            .lineStyle(StrokeStyle(lineWidth: 2.5))
-            .interpolationMethod(.monotone)
-        PointMark(x: .value("年度", point.label), y: .value("年数", point.value))
-            .foregroundStyle(Theme.growthTint)
-            .symbolSize(40)
-            .accessibilityLabel("\(point.label) 有利子負債は純利益の何年分か")
-            .accessibilityValue(value)
-    }
-
-    private static func axisYears(_ number: Double) -> String {
-        let digits: Int = number == number.rounded() ? 0 : 1
-        return Format.groupedNumber(number, fractionDigits: digits) + "年"
-    }
-
-    private var points: [(id: String, label: String, value: Double, run: Int)] {
-        var run = 0
-        var result: [(id: String, label: String, value: Double, run: Int)] = []
-        for year in years {
-            guard let value = kind.ratio(year) else {
-                run += 1
-                continue
-            }
-            result.append((year.id, Format.fy(year.fyEnd), value, run))
-        }
-        return result
-    }
-
-    private var ticks: [Double] {
-        var values: [Double] = years.compactMap { kind.ratio($0) }
-        if let minimum = regulatoryMinimum { values.append(minimum) }
-        return NiceTicks.make(lower: values.min() ?? 0, upper: upper ?? (values.max() ?? 0), count: 4)
-            .filter { upper == nil || $0 <= upper! }
-    }
-
-    /// 事業会社の自己資本比率は最大 100%。銀行（CET1）・保険（ESR）は値に合わせる。
-    private var upper: Double? { kind == .business ? 100 : nil }
-
-    /// 銀行の規制上の最低比率（CET1 は 4.5%、国内基準は 4%）。規制の線があるのはこの比率だけで、ほかは引かない。
-    private var regulatoryMinimum: Double? {
-        guard kind == .bank else { return nil }
-        return years.contains { $0.cet1Ratio != nil } ? 4.5 : 4
-    }
-
-    private func plotted(_ value: Double) -> Double {
-        upper.map { min(value, $0) } ?? value
-    }
-
-    private var chart: some View {
-        let ticks = self.ticks
-        let name = kind.ratioName(years)
-        return Chart {
-            ForEach(points, id: \.id) { point in
-                PointMark(x: .value("年度", point.label), y: .value("比率", plotted(point.value)))
-                    .foregroundStyle(ChartStyle.line)
-                    .symbolSize(40)
-                    .accessibilityLabel("\(point.label) \(name)")
-                    .accessibilityValue(Format.percent(point.value, digits: 1))
-            }
-            if let minimum = regulatoryMinimum {
-                RuleMark(y: .value("規制の最低", minimum))
-                    .foregroundStyle(Theme.textMuted)
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                    .annotation(position: .top, alignment: .leading, spacing: 2) {
-                        Text("規制の最低 \(Format.percent(minimum, digits: 1))")
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
-                            .accessibilityHidden(true)
-                    }
-                    .accessibilityLabel("規制の最低")
-                    .accessibilityValue(Format.percent(minimum, digits: 1))
-            }
-            RuleMark(y: .value("zero", 0))
-                .foregroundStyle(ChartStyle.zeroLine)
-                .lineStyle(ChartStyle.zeroLineStroke)
-        }
-        .chartXScale(domain: years.map { Format.fy($0.fyEnd) })
-        .chartYScale(domain: (ticks.first ?? 0)...(upper ?? max(ticks.last ?? 1, 1)))
-        .chartBackground { proxy in
-            // 線と 0% の間を塗る。面と線は同じ曲線から自前で描き、縁を線に重ねる。
-            CurveFillLayer(
-                proxy: proxy,
-                runs: points.map { CurveSample(run: $0.run, label: $0.label, value: plotted($0.value)) },
-                color: ChartStyle.line,
-                lineWidth: 2.5)
-        }
-        .chartXAxis {
-            AxisMarks { _ in
-                AxisValueLabel()
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textMuted)
-            }
-        }
-        .chartYAxis {
-            AxisMarks(position: .leading, values: ticks) { value in
-                AxisGridLine(stroke: ChartStyle.grid)
-                    .foregroundStyle(ChartStyle.gridColor)
-                AxisValueLabel {
-                    if let number = value.as(Double.self) {
-                        Text(Format.percent(number, digits: 0))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-            }
-        }
-        .chartLegend(.hidden)
-        .frame(height: ChartStyle.height)
     }
 }
 
 // MARK: - 数値の表
 
 extension AnalysisTableRows {
-    /// キャッシュ創出力。営業CFからフリーCFまでは同じ単位にそろえる。リース返済の行が無い会社は 0。
-    var cashPower: [AnalysisTableRow] {
-        let scale = commonScale(\.cfo, \.depreciation, \.capex, \.leaseRepayment, \.freeCashFlow)
-        return [
-            amount("営業CF", scale: scale) { $0.cfo },
-            amount("減価償却費", scale: scale) { $0.depreciation },
-            amount("設備投資", scale: scale) { $0.capex },
-            amount("リース返済", scale: scale) { $0.capex == nil ? nil : $0.leaseRepaymentForFreeCF },
-            amount("フリーCF", scale: scale) { $0.freeCashFlow },
-            amount("ネットキャッシュ") { $0.netCash },
-        ]
-    }
-
-    /// 財務の健全性。比率と、有利子負債が純利益の何年分か。
+    /// 財務の健全性。事業会社はフリーCFとネットキャッシュ、銀行は預金と貸出金。比率は推移を出さないので表に入れない。
     func financialHealth(kind: FinancialHealthKind) -> [AnalysisTableRow] {
-        let ratio = AnalysisTableRow(kind.ratioName(years), unit: "%") {
-            Format.percent(kind.ratio($0), includeUnit: false)
+        switch kind {
+        case .business:
+            let scale = commonScale(\.freeCashFlow, \.netCash)
+            return [
+                amount("フリーCF", scale: scale) { $0.freeCashFlow },
+                amount("ネットキャッシュ", scale: scale) { $0.netCash },
+            ]
+        case .bank:
+            let scale = commonScale(\.deposits, \.loans)
+            return [
+                amount("預金", scale: scale) { $0.deposits },
+                amount("貸出金", scale: scale) { $0.loans },
+            ]
+        case .insurance, .securities:
+            return []
         }
-        let debtYears = AnalysisTableRow("有利子負債÷純利益", unit: "年") { year in
-            guard let value = FinancialHealthSection.debtYears(year) else {
-                return (year.netProfit ?? 1) <= 0 ? "赤字" : "—"
-            }
-            return Format.groupedNumber(value, fractionDigits: 1)
-        }
-        return [ratio, debtYears]
     }
 }
