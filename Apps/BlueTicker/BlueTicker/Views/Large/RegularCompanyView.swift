@@ -162,13 +162,15 @@ struct RegularCompanyView: View {
                     .padding(.vertical, 8)
             }
             if isPortrait {
-                // 縦向きは上下に並べる。各社の中はグラフと表を左右にする。
-                VStack(spacing: 0) {
-                    side(.left, company: company, other: pane.second).frame(maxHeight: .infinity)
-                    Divider().overlay(Color.white.opacity(0.08))
+                // 縦向きは画面の真ん中（折り目）で上下に分ける。各社の中はグラフと表を左右にする。
+                EvenSplit(stacked: true) {
+                    side(.left, company: company, other: pane.second)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                } secondary: {
                     side(.right, company: pane.second, other: company)
                         .padding(.top, 8)
-                        .frame(maxHeight: .infinity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .overlay(alignment: .top) { Divider().overlay(Color.white.opacity(0.08)) }
                 }
             } else {
                 EvenSplit {
@@ -311,6 +313,8 @@ struct RegularCompanyView: View {
 
 /// 左右（向きによっては上下）に半分ずつ。iOS 27.1 以降は標準の `ArrangementView` で折り目と余白を避ける。
 private struct EvenSplit<Primary: View, Secondary: View>: View {
+    /// iOS 27.1 より前で上下に並べるとき（`ArrangementView` は向きに合わせて自分で決める）。
+    var stacked = false
     @ViewBuilder var primary: Primary
     @ViewBuilder var secondary: Secondary
 
@@ -318,6 +322,11 @@ private struct EvenSplit<Primary: View, Secondary: View>: View {
         if #available(iOS 27.1, *) {
             ArrangementView(primary: { primary }, secondary: { secondary })
                 .arrangementViewStyle(.split)
+        } else if stacked {
+            VStack(spacing: 0) {
+                primary.frame(maxHeight: .infinity)
+                secondary.frame(maxHeight: .infinity)
+            }
         } else {
             HStack(spacing: 0) {
                 primary.frame(maxWidth: .infinity)
