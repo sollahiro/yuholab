@@ -459,7 +459,9 @@ private struct RegionCard: View {
     var body: some View {
         AnalysisCard(title: "地域別\(salesName)", accessory: accessory) {
             if showMap, let map = model.map {
+                // 横長の小さい画面は下が空くので、地図を少し下げる。
                 RegionMapPanel(model: map, salesName: salesName)
+                    .padding(.top, short ? 56 : 0)
             } else {
                 StackedBarChart(
                     layout: layout, accessibilityText: "地域別\(salesName)の年次推移",
