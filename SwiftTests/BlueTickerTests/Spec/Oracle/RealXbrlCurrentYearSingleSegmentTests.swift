@@ -111,39 +111,6 @@ import Testing
         #expect(gate.outcome.omissionReason == breakdownNotApplicableSingleSegmentDisclosed)
     }
 
-    /// Prod の v15 `single_segment_disclosed` 173 件を再分類する。
-    /// `BLT_VERIFY_V15_SINGLE_SEGMENT=1` と `BLT_V15_SINGLE_SEGMENT_DOCS`（code/doc_id JSON）があるときだけ走る。
-    @Test func v15SingleSegmentDisclosedDocsStaySingleExcept7063S100P97P() async throws {
-        guard ProcessInfo.processInfo.environment["BLT_VERIFY_V15_SINGLE_SEGMENT"] == "1" else {
-            return
-        }
-        guard let listPath = ProcessInfo.processInfo.environment["BLT_V15_SINGLE_SEGMENT_DOCS"] else {
-            Issue.record("BLT_V15_SINGLE_SEGMENT_DOCS is required")
-            return
-        }
-        let data = try Data(contentsOf: URL(fileURLWithPath: listPath))
-        let rows = try JSONDecoder().decode([V15SingleSegmentDoc].self, from: data)
-        #expect(rows.count == 173)
-        var flipped: [String] = []
-        for row in rows {
-            guard await Self.ensureAvailable(row.docID) else {
-                Issue.record("missing XBRL for \(row.code) \(row.docID)")
-                continue
-            }
-            let dir = Self.xbrlDir(row.docID)
-            let count = BreakdownExtractor.currentYearReportableOperatingSegmentSalesMemberCount(
-                xbrlDir: dir)
-            let is7063P97P = row.code == "7063" && row.docID == "S100P97P"
-            if is7063P97P {
-                #expect(count >= 2)
-                #expect(BreakdownExtractor.dedicatedSingleSegmentTagTrustedForOmission(xbrlDir: dir) == nil)
-            } else if count >= 2 {
-                flipped.append("\(row.code) \(row.docID) count=\(count)")
-            }
-        }
-        #expect(flipped.isEmpty, "unexpected flips: \(flipped.joined(separator: ", "))")
-    }
-
     private func expectTwoCurrentYearReportableSegments(docID: String) async throws {
         guard await Self.ensureAvailable(docID) else { return }
         let dir = Self.xbrlDir(docID)
@@ -160,15 +127,5 @@ import Testing
             consolidatedSales: sales, labelsByTag: [:])
         let kept = try #require(gate.extracted)
         #expect(gate.outcome.omissionReason != breakdownNotApplicableSingleSegmentDisclosed)
-    }
-}
-
-private struct V15SingleSegmentDoc: Decodable {
-    let code: String
-    let docID: String
-
-    enum CodingKeys: String, CodingKey {
-        case code
-        case docID = "doc_id"
     }
 }

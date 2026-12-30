@@ -13,13 +13,12 @@ plan from `changes` (see "Change-based job plan" below).
 | `ci-ok` | `scripts/ci/cichecks.py ci-gate` | a planned job not `success`; a job planned as skip that ended anything but `skipped`/`success`; `changes` or `static-checks` not `success`; any `cancelled` |
 | `changes` | `scripts/ci/cichecks.py changes` | never on its own (an error plans every job) |
 | `golden-suite` | `scripts/ci/golden-suite.sh` | checksum mismatch or any failing golden test |
-| `static-checks` | `scripts/ci/tests/selftest.sh`, then on PRs `scripts/ci/flags.sh`, `scripts/ci/golden-suite.sh --checksums-only` + `scripts/ci/golden-rules.sh`, `scripts/ci/catalog.py static` (and on PRs `catalog.py diff`, display only), then the repo invariants (Package products, serviceless `fly.toml`, Worker unit tests) | any check misbehaving on crafted bad/clean diffs; new flagged occurrence or baseline growth; golden change rules below; a broken invariant |
+| `static-checks` | `scripts/ci/tests/selftest.sh`, then on PRs `scripts/ci/flags.sh`, `scripts/ci/golden-suite.sh --checksums-only` + `scripts/ci/golden-rules.sh`, `scripts/ci/catalog.py static` (and on PRs `catalog.py diff`, display only), then the serviceless `fly.toml` invariant and the Worker unit tests | any check misbehaving on crafted bad/clean diffs; new flagged occurrence or baseline growth; golden change rules below; a broken invariant |
 | `unit-tests` | `swift build --build-tests` (Build step), then `swift test` (golden filter skipped) with a Postgres 16 service | the package or its tests do not compile on Linux; any non-golden test, including `PostgresIntegrationTests` and `ReadOnlyRolePostgresTests` |
 | `build-macos` | `swift build --product blt-ingest` | `blt-ingest` does not compile on macOS, or its build contains Vapor modules |
 
 Each job has one responsibility, so a red check (or step) names what broke. `unit-tests`
-compiles everything in its Build step before testing, which replaces a separate Linux build job
-that compiled the same thing a second time. `golden-suite` only tests, and the short script
+compiles everything in its Build step before testing. `golden-suite` only tests, and the short script
 checks share one runner in `static-checks` (each step still runs when an earlier one fails).
 `build-macos` builds only `blt-ingest`, the one product that runs on a Mac; the server and the
 tests compile on Linux in `unit-tests`. It has no SwiftPM `.build` cache, because a frozen
@@ -31,6 +30,14 @@ in a container job) with `actions/cache`. The key hashes the set of docIDs the t
 it only changes when a golden document is added or removed; a changed set restores the previous
 cache and fetches only the missing documents (R2, then EDINET). Documents are immutable per docID.
 The run summary line `XBRL fetch timing` shows how much was still fetched.
+
+## Automatic rerun (`ci-rerun.yml`)
+
+GitHub sometimes cancels a macOS job (`build-macos`, `ios`) after about 15 minutes because no
+runner picked it up. When a CI run failed and every job that did not pass (apart from `ci-ok`)
+was cancelled without ever getting a runner, `ci-rerun.yml` reruns the failed jobs, at most
+twice per run. A failing build or test, or a timeout on an assigned runner, is never rerun
+(`cichecks.py runner-missed`, pinned by the selftest). `workflow_run` uses the file on `main`.
 
 ## Change-based job plan (`changes`)
 

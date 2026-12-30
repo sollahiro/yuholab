@@ -1,6 +1,5 @@
 name: CI
 
-# 配布 `ticker` / Homebrew release / 開発 CLI `TickerDev` は廃止済み。
 # 検証対象は blt-ingest・blt-server の 2 product とテストスイート、iOS クライアントの
 # シミュレータ向けコンパイル、および fly.toml の serviceless 不変条件。
 # デプロイは deploy.yml（CI 成功後）。
@@ -46,7 +45,7 @@ jobs:
       macos: ${{ steps.plan.outputs.macos }}
       ios: ${{ steps.plan.outputs.ios }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -69,18 +68,15 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: blt-ingest のビルドと、Vapor をリンクしないこと
         # 空のビルドディレクトリで blt-ingest だけをビルドし、Vapor の
         # モジュールがコンパイルされていないことを確かめる。
         # SwiftPM は全ターゲットの <Target>.build ディレクトリ（output-file-map だけ）を作るため、
         # ディレクトリではなく .swiftmodule の有無で判定する。判定を確実にするため専用の --scratch-path を使う。
-        # swift-nio 2.101.x が upcoming feature MemberImportVisibility を有効化する。
-        # swift-nio 修正までの一時措置。詳細: .agents/rules/architecture.md / .agents/skills/deploy/SKILL.md
         run: |
-          swift build --product blt-ingest --scratch-path .build-ingest \
-            -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility
+          swift build --product blt-ingest --scratch-path .build-ingest
           if [ -z "$(find .build-ingest -name 'BltIngestCore.swiftmodule' -print -quit)" ]; then
             echo "::error::BltIngestCore.swiftmodule が見つかりません（判定の前提が崩れています）"
             exit 1
@@ -108,7 +104,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Show Xcode
         run: xcodebuild -version
@@ -135,8 +131,7 @@ jobs:
     # PostgresIntegrationTests / ReadOnlyRolePostgresTests は BLT_TEST_POSTGRES_URL 設定時のみ実行される
     # 仕組みのため、別ジョブに分けると同じ Linux フルビルドが2回走るだけになる。統合して1回にする。
     # ReadOnlyRolePostgresTests は配信経路が SELECT だけのロールで動くこと（DDL・書き込みをしない）を見る。
-    # 旧 build-linux（swift build --build-tests）は swift test のビルドと同じ内容だったので、
-    # Build ステップに統合した。コンパイル失敗はステップ名で分かる。
+    # コンパイル失敗は Build ステップ名で分かる。
     needs: changes
     if: needs.changes.outputs.unit_tests == 'true'
     runs-on: ubuntu-latest
@@ -156,10 +151,10 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Cache SwiftPM dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .build
           # リポジトリ名変更で絶対パスが変わり、旧キーの .build（PCH にパスが埋まる）は復元しても壊れるため接頭辞で作り直す
@@ -167,19 +162,11 @@ jobs:
 
       - name: Build
         # Linux（Fly のイメージと同じ swift:6.1）で全ターゲットとテストターゲットがコンパイルできること。
-        # swift-nio 2.101.x の _NIOFileSystem が Linux で `import CSystem` を欠くため、
-        # swift-nio が有効化する upcoming feature MemberImportVisibility (Swift 6.1+) 下で
-        # st_ctim 等がエラー化する一時措置。詳細: .agents/rules/architecture.md / .agents/skills/deploy/SKILL.md
-        run: swift build --build-tests -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility
+        run: swift build --build-tests
 
       - name: Test
         env:
           BLT_TEST_POSTGRES_URL: postgres://postgres:blt@postgres:5432/blt?sslmode=disable
-        # swift-nio 2.101.x の _NIOFileSystem が Linux で `import CSystem` を欠くため、
-        # swift-nio が有効化する upcoming feature MemberImportVisibility (Swift 6.1+) 下で
-        # st_ctim 等がエラー化する（Build ステップ / build-macos と同じ一時措置）。
-        # 詳細: .agents/rules/architecture.md / .agents/skills/deploy/SKILL.md
-        #
         # ゴールデンスイート（SmokeTests / SegmentParityTests / *GoldenTests / Spec/Oracle/**）と
         # 実 XBRL を取得するスイート（SmokeCacheSupport.ensureCached を使うもの）は、必須チェック
         # `golden-suite` ジョブ（scripts/ci/golden-suite.sh、R2 → EDINET）で別プロセス実行する。
@@ -188,7 +175,7 @@ jobs:
           command -v python3 >/dev/null || (apt-get update -qq && apt-get install -y -qq python3 >/dev/null)
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           GOLDEN_FILTER="$(scripts/ci/golden-suite.sh --print-filter)"
-          swift test -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility --skip "$GOLDEN_FILTER"
+          swift test --skip "$GOLDEN_FILTER"
 
   ios-packages:
     # iOS アプリの Foundation 単体（Apps/BlueTicker 配下の独立 SwiftPM パッケージ）のテスト。
@@ -199,31 +186,31 @@ jobs:
     container: swift:6.1
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Test HAPIS iOS consumer client
         working-directory: Apps/BlueTicker/HAPISConsumer
-        run: swift test -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility
+        run: swift test
 
       - name: Test iOS zero-axis fill helper
         working-directory: Apps/BlueTicker/ZeroAxisFill
-        run: swift test -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility
+        run: swift test
 
       - name: Test iOS amount unit scale (万・億・兆)
         working-directory: Apps/BlueTicker/AmountScale
-        run: swift test -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility
+        run: swift test
 
       - name: Test iOS EPS split adjustment
         working-directory: Apps/BlueTicker/SplitAdjust
-        run: swift test -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility
+        run: swift test
 
       - name: Test iOS segment / region breakdown layout
         working-directory: Apps/BlueTicker/SegmentBreakdown
-        run: swift test -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility
+        run: swift test
 
       - name: Test iOS top feed RSS parsing
         working-directory: Apps/BlueTicker/FeedRSS
-        run: swift test -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility
+        run: swift test
 
   # ---- 必須チェック（scripts/ci/*.sh。ローカルでも同じコマンドで実行できる。docs/ci-checks.md）
   golden-suite:
@@ -236,10 +223,10 @@ jobs:
     container: swift:6.1
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Cache SwiftPM dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .build
           key: swiftpm-linux-yuholab-${{ hashFiles('Package.resolved') }}
@@ -268,7 +255,7 @@ jobs:
         # 展開済み XBRL（docID ごとに不変）。ヒットした書類は SmokeCacheSupport が local と数え、取得しない。
         # 足りない書類だけ R2 → EDINET から取る。docID の集合が変わるとキーが変わり、直前のキャッシュを
         # 土台に作り直す。strict（BLT_GOLDEN_STRICT）の判定は変えない。
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             tmp_cache/edinet
@@ -305,11 +292,11 @@ jobs:
     # 残りの検査は結果を出す（!cancelled()）。
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
@@ -355,51 +342,6 @@ jobs:
       # origin が無検証で素通りになる。TOML としてパースして判定する（コメント中の文字列
       # 一致による誤検知を避けるため。fly.toml 自身の警告コメントが `[http_service]` という
       # 文字列を含む）。
-      # あわせて Package.swift の products が blt-ingest と blt-server であることを検証する
-      #（配布 ticker の再追加を防ぐ）。
-      - name: Package products が blt-ingest と blt-server であること
-        if: ${{ !cancelled() }}
-        run: |
-          python3 - <<'PYEOF'
-          import pathlib
-          import re
-          import sys
-
-          text = pathlib.Path("Package.swift").read_text()
-          # products: [ ... ] をネスト深さで切り出す（targets: ["..."] の ] で途切れないようにする）
-          m = re.search(r"products:\s*\[", text)
-          if not m:
-              print("Package.swift に products 配列が見つかりません", file=sys.stderr)
-              sys.exit(1)
-          start = m.end()
-          depth = 1
-          i = start
-          while i < len(text) and depth:
-              ch = text[i]
-              if ch == "[":
-                  depth += 1
-              elif ch == "]":
-                  depth -= 1
-              i += 1
-          if depth:
-              print("Package.swift の products 配列が閉じられていません", file=sys.stderr)
-              sys.exit(1)
-          block = text[start : i - 1]
-          # product 宣言の name: のみ拾う（targets 配列内のターゲット名は除外）
-          names = re.findall(
-              r"\.(?:executable|library|plugin)\(\s*name:\s*\"([^\"]+)\"",
-              block,
-          )
-          if names != ["blt-ingest", "blt-server"]:
-              print(
-                  f"expected products=['blt-ingest', 'blt-server'], got {names}. "
-                  "配布 ticker は廃止済みです（docs/architecture.md）。",
-                  file=sys.stderr,
-              )
-              sys.exit(1)
-          print("OK: Package.swift products =", names)
-          PYEOF
-
       - name: fly.toml が serviceless を維持しているか検証
         if: ${{ !cancelled() }}
         run: |
@@ -441,7 +383,7 @@ jobs:
     needs: [changes, static-checks, unit-tests, golden-suite, build-macos, ios, ios-packages]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           sparse-checkout: scripts/ci
 

@@ -37,7 +37,7 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push')
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           # CI が検証した commit を明示的に checkout する（workflow_run の checkout は
           # 既定でデフォルトブランチ最新を見るため、後続 push とのレースを避ける）。

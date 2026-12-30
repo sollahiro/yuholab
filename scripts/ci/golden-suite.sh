@@ -14,7 +14,7 @@ filter="$($PY golden-filter)"
 echo "golden filter: $filter"
 log="$(mktemp)"
 set +e
-swift test -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility --filter "$filter" 2>&1 | tee "$log"
+swift test --filter "$filter" 2>&1 | tee "$log"
 status=${PIPESTATUS[0]}
 set -e
 # SmokeCacheSupport.ensureCached が出す `XBRL_SOURCE <docID> <source>` を docID 単位で集計する。

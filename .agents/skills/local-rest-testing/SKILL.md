@@ -16,7 +16,7 @@ Actual upstream ingest requires the real `BLT_EDINET_API_KEY` and its own test s
 
 ## Setup
 
-1. Build with `swift build -Xswiftc -disable-upcoming-feature -Xswiftc MemberImportVisibility`.
+1. Build with `swift build`.
 2. If psql/PostgreSQL is absent, run disposable `postgres:16` with the local container
    runtime (current standard on Mac: Apple `container`; `docker run` is equivalent.
    `docs/architecture.md` / `.agents/rules/architecture.md`).

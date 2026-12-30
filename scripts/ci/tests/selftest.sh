@@ -261,6 +261,18 @@ gate 1 "static-checks failing fails"      pull_request "$(needs ffff skipped ski
 gate 1 "missing plan output fails"        pull_request '{"changes":{"result":"success","outputs":{}},"static-checks":{"result":"success"},"unit-tests":{"result":"skipped"},"golden-suite":{"result":"skipped"},"build-macos":{"result":"skipped"},"ios":{"result":"skipped"},"ios-packages":{"result":"skipped"}}'
 gate 1 "missing job fails"                pull_request '{"changes":{"result":"success","outputs":{}}}'
 
+# ---- runner-missed: rerun only jobs that never got a runner
+missed() { # missed <true|false> <name> <jobs json>
+  expect_out "^rerun=$1$" "runner-missed: $2" bash -c 'printf %s "$1" | python3 scripts/ci/cichecks.py runner-missed' _ "{\"jobs\":[$3]}"
+}
+J_OK='{"name":"static-checks","conclusion":"success","runner_name":"r1"}'
+J_GATE='{"name":"ci-ok","conclusion":"failure","runner_name":"r2"}'
+J_MISSED='{"name":"ios","conclusion":"cancelled","runner_name":""}'
+missed true  "job without a runner"            "$J_OK,$J_MISSED,$J_GATE"
+missed false "real failure next to a missed job" "$J_MISSED,{\"name\":\"unit-tests\",\"conclusion\":\"failure\",\"runner_name\":\"r3\"},$J_GATE"
+missed false "timeout (runner assigned)"       "{\"name\":\"ios\",\"conclusion\":\"cancelled\",\"runner_name\":\"r4\"},$J_GATE"
+missed false "only the gate failed"            "$J_OK,$J_GATE"
+
 # ---- hapis catalog
 git checkout -q -B catalog "$BASE"; mkdir -p hapis
 catalog() { python3 -c 'import json,sys; json.dump({"endpoints": json.loads(sys.argv[1])}, open("hapis/catalog.json","w"))' "$1"; }
