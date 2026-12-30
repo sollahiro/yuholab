@@ -455,6 +455,7 @@ private struct RegionCard: View {
             } else {
                 StackedBarChart(
                     layout: layout, accessibilityText: "地域別\(salesName)の年次推移",
+                    axisRange: (model.layout.axisMin, model.layout.axisMax),
                     selected: selectedIndex, onSelect: { selected = $0 })
                 YearTables(count: model.columns.count, selected: selectedIndex) { index in
                     RegionYearTable(model: model, salesName: salesName, index: index)
@@ -651,6 +652,8 @@ enum BreakdownFormat {
 private struct StackedBarChart: View {
     var layout: BreakdownLayout
     var accessibilityText: String
+    /// 金額の縦軸の下端と上端。100% 棒に切り替えてもグラフの幅を変えないために、左の余白はこの金額の目盛りで決める。
+    var axisRange: (min: Double, max: Double)
     /// 選んでいる年（列の番号）。ほかの年の棒は薄くする。
     var selected: Int? = nil
     /// 棒（年）をタップしたとき。
@@ -661,11 +664,10 @@ private struct StackedBarChart: View {
     private let baseLabelBand: CGFloat = 22
     /// 年ラベルの下に「再編」を出す年があるときだけ、下の余白を広げる。
     private var labelBand: CGFloat { layout.columnReorged.contains(true) ? baseLabelBand + 12 : baseLabelBand }
-    /// 縦軸の文字を置く左の余白。
+    /// 縦軸の文字を置く左の余白。金額と構成比で同じ幅にする。
     private var axisInset: CGFloat {
-        guard !layout.isNormalized else { return 40 }
-        let axis = Format.yenAxis([layout.axisMin, layout.axisMax])
-        return AxisText.width(axis.ticks.map { axis.label($0) })
+        let axis = Format.yenAxis([axisRange.min, axisRange.max])
+        return AxisText.width(axis.ticks.map { axis.label($0) } + ["100%"])
     }
 
     var body: some View {
