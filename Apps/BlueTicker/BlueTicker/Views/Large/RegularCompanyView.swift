@@ -261,17 +261,6 @@ struct RegularCompanyView: View {
                     peer: other.map { cache.data(for: $0.code) }, sideBySide: isPortrait,
                     regionMode: regionMode)
                     .id("\(company.code)-\(pane.theme.rawValue)-\(pane.part)")
-                    // 横向きは社名が上の行なので、入れ替えと外すボタンは下の右端に置く。中身の場所を分けて取り、重ねない。
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if !isPortrait {
-                            HStack(spacing: 8) {
-                                Spacer()
-                                sideButtons(side)
-                            }
-                            .padding(.horizontal, Theme.cardContentInset)
-                            .padding(.bottom, 4)
-                        }
-                    }
             }
             .simultaneousGesture(TapGesture().onEnded { model.update { $0.focus = side } })
         } else {
@@ -287,7 +276,19 @@ struct RegularCompanyView: View {
     /// 横向きの 2 社比較で、ページ送りの脇に出す社名。会社を選んでいる側は空ける。
     @ViewBuilder private func barTitle(_ side: LargeScreenModel.Side, company: CompanyRef?) -> some View {
         if let company, pickingSide != side {
-            title(company, data: cache.data(for: company.code))
+            // 入れ替えと外すは社名から。ボタンを置くと表に重なるか、表の高さが足りなくなる。
+            Menu {
+                Button("会社を入れ替える", systemImage: "arrow.left.arrow.right") { pickingSide = side }
+                Button("比較から外す", systemImage: "xmark", role: .destructive) { remove(side) }
+            } label: {
+                HStack(spacing: 6) {
+                    title(company, data: cache.data(for: company.code))
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Theme.accent)
+                }
+            }
+            .buttonStyle(.plain)
         } else {
             Color.clear.frame(height: 1)
         }
