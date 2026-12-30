@@ -25,6 +25,8 @@ struct RegularCompanyView: View {
     private var pagerInStatusBar: Bool { isPortrait && topInset >= 44 }
     /// 時計・電波とカメラに重ねないために、帯の右側に空ける幅。
     private static let statusItemsWidth: CGFloat = 130
+    /// 時刻の中心は帯の真ん中より少し下なので、ページ送りを下げてそろえる（iPhone Duo のシミュレータで測った値）。
+    private static let statusItemsCenterShift: CGFloat = 7
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,7 +48,7 @@ struct RegularCompanyView: View {
                     .padding(.trailing, Self.statusItemsWidth)
                     .frame(maxWidth: .infinity)
                     .frame(height: topInset)
-                    .offset(y: -topInset)
+                    .offset(y: Self.statusItemsCenterShift - topInset)
             }
         }
         .safeAreaPadding(.horizontal, LargeMetrics.paneEdge)
