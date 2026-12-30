@@ -4,7 +4,7 @@ import SwiftUI
 /// 大画面（iPhone Duo を開いた内側）の会社画面。一覧を隠して全面に出す。
 /// 1 社のときは 1 テーマを左右に分けて 4 ページ。「比べる」にすると左右に 1 社ずつ同じ半分を出して 8 ページ。
 /// ページは左右のボタンか、テーマの切り替えで送る。
-/// 縦向きは幅が狭いので、1 社は半分ずつ全面に出して 8 ページ。
+/// 縦向きは幅が狭いので、1 社は半分ずつ全面に出す。地域だけは左右に分けて 1 ページなので、縦向きは 7 ページ。
 struct RegularCompanyView: View {
     @Bindable var model: LargeScreenModel
 
@@ -81,7 +81,7 @@ struct RegularCompanyView: View {
                 // 見出しの行に入りきらないので、ページ送りは下の行に置く。
                 pager(byHalf: true)
                     .padding(.bottom, 8)
-                RegularThemePanel(theme: pane.theme, part: pane.part, data: data)
+                RegularThemePanel(theme: pane.theme, part: pane.part, data: data, sideBySide: pane.theme == .region)
                     .id("\(company.code)-\(pane.theme.rawValue)-\(pane.part)")
             } else {
                 EvenSplit {
@@ -100,14 +100,19 @@ struct RegularCompanyView: View {
     /// ‹ テーマの切り替え ›。`byHalf`（2 社比較と縦向き）はテーマの半分ずつ送る。
     private func pager(byHalf dual: Bool) -> some View {
         let themes = RegularTheme.allCases
-        let themeIndex = themes.firstIndex(of: pane.theme) ?? 0
-        let index = dual ? themeIndex * 2 + pane.part : themeIndex
-        let count = dual ? themes.count * 2 : themes.count
+        // 縦向きの地域は 1 画面で出し切るので、後半のページが無い。
+        let pages = themes.flatMap { theme in
+            (dual && !(isPortrait && theme == .region) ? [0, 1] : [0]).map { (theme: theme, part: $0) }
+        }
+        let index =
+            pages.firstIndex { $0.theme == pane.theme && $0.part == pane.part }
+            ?? pages.firstIndex { $0.theme == pane.theme } ?? 0
+        let count = pages.count
         func move(_ step: Int) {
-            let next = min(max(index + step, 0), count - 1)
+            let next = pages[min(max(index + step, 0), count - 1)]
             model.update {
-                $0.theme = themes[dual ? next / 2 : next]
-                $0.part = dual ? next % 2 : 0
+                $0.theme = next.theme
+                $0.part = next.part
             }
         }
         return HStack(spacing: 8) {

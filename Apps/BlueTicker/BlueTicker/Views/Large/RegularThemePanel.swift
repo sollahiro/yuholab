@@ -28,7 +28,7 @@ struct RegularThemePanel: View {
     var data: StoryCompanyData
     /// 2 社比較の相手。グラフの目盛りをそろえる。
     var peer: StoryCompanyData? = nil
-    /// グラフを左、表を右に置く（縦向きの 2 社比較。上下に並べると高さが足りないため）。
+    /// グラフを左、表を右に置く（縦向きの 2 社比較と、縦向きの地域。上下に並べると高さが足りないため）。
     var sideBySide = false
 
     /// 表の項目名の列の幅。グラフの左端もここにそろえる。
@@ -144,22 +144,30 @@ struct RegularThemePanel: View {
             // 2 社比較では、同じ名前の地域を左右で同じ色にする。
             let colors = sharedColors(own)
             let region = colors.map { own.recolored($0) } ?? own
-            // 地図があれば前半は地図、後半は年度の推移と表。無ければ前半に推移と表を出す。
-            if part == 0, let map = region.map {
-                AnalysisCard(title: "地域別\(salesName)") {
-                    RegionMapPanel(model: map, salesName: salesName)
+            // 地図の下に年度の推移、右側に数値の表。横向きは前半と後半が左右（2 社比較は前後のページ）、
+            // 縦向きは 1 画面の中で左右に分ける。
+            let charts = VStack(alignment: .leading, spacing: 16) {
+                if let map = region.map {
+                    AnalysisCard(title: "地域別\(salesName)") {
+                        RegionMapPanel(model: map, salesName: salesName)
+                    }
                 }
-            } else if part == (region.map == nil ? 0 : 1) {
-                AnalysisCard(title: "年度の推移") {
+                AnalysisCard(title: region.map == nil ? "地域別\(salesName)" : "年度の推移") {
                     StackedBarChart(
                         layout: scaledLayout(own, context: c, colors: colors), accessibilityText: "地域別\(salesName)の年次推移",
                         axisRange: axisRange(region, context: c))
                 }
-                RegionAmountTable(region: region, currency: c.currency, leading: leading)
-            } else {
-                AnalysisNote(text: "地図で示せる開示がありません。")
             }
-        } else if part == 1 {
+            let table = RegionAmountTable(region: region, currency: c.currency, leading: leading)
+            if sideBySide {
+                charts
+                table
+            } else if part == 0 {
+                charts
+            } else {
+                table
+            }
+        } else if part == 1 && !sideBySide {
             EmptyView()
         } else if RegionSection.hasContent(breakdown) {
             RegionSection(model: breakdown, isBank: c.isBank, onRetry: { data.retryBreakdown() })
