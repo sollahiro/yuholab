@@ -251,7 +251,7 @@ struct RegularCompanyView: View {
                     HStack(spacing: 8) {
                         title(company, data: data)
                         Spacer(minLength: 8)
-                        sideButtons(side)
+                        sideButtons(side, company: company, data: data)
                     }
                     .padding(.horizontal, Theme.cardContentInset)
                     .padding(.bottom, 4)
@@ -268,7 +268,13 @@ struct RegularCompanyView: View {
         }
     }
 
-    @ViewBuilder private func sideButtons(_ side: LargeScreenModel.Side) -> some View {
+    @ViewBuilder private func sideButtons(
+        _ side: LargeScreenModel.Side, company: CompanyRef, data: StoryCompanyData
+    ) -> some View {
+        iconButton(
+            isWatched(company) ? "bookmark.fill" : "bookmark",
+            label: isWatched(company) ? "リストから削除" : "リストに追加"
+        ) { toggleWatch(company, data: data) }
         iconButton("arrow.left.arrow.right", label: "会社を入れ替える") { pickingSide = side }
         iconButton("xmark", label: "比較から外す") { remove(side) }
     }
