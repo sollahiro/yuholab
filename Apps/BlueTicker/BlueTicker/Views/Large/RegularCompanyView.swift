@@ -261,12 +261,15 @@ struct RegularCompanyView: View {
                     peer: other.map { cache.data(for: $0.code) }, sideBySide: isPortrait,
                     regionMode: regionMode)
                     .id("\(company.code)-\(pane.theme.rawValue)-\(pane.part)")
-                    // 横向きは社名が上の行なので、入れ替えと外すボタンはグラフの見出しの右端に置く。
-                    .overlay(alignment: .topTrailing) {
+                    // 横向きは社名が上の行なので、入れ替えと外すボタンは下の右端に置く。中身の場所を分けて取り、重ねない。
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
                         if !isPortrait {
-                            HStack(spacing: 8) { sideButtons(side) }
-                                .padding(.trailing, Theme.cardContentInset)
-                                .padding(.top, max(Theme.cardContentInset - 7, 0))
+                            HStack(spacing: 8) {
+                                Spacer()
+                                sideButtons(side)
+                            }
+                            .padding(.horizontal, Theme.cardContentInset)
+                            .padding(.bottom, 4)
                         }
                     }
             }
