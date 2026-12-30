@@ -100,6 +100,10 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
     var cet1Ratio: Double?
     /// 銀行の連結自己資本比率（％。国内基準の銀行だけ）。
     var domesticCapitalRatio: Double?
+    /// 銀行の貸出金（期末残高）。
+    var loans: Double?
+    /// 銀行の預金と譲渡性預金の合計（期末残高）。
+    var deposits: Double?
     /// 保険会社の連結規制ESR（％。手入力）。
     var esr: Double?
     var employees: Int?
@@ -164,6 +168,8 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
         case equityRatio = "equity_ratio"
         case cet1Ratio = "cet1_ratio"
         case domesticCapitalRatio = "domestic_capital_ratio"
+        case loans
+        case deposits
         case esr
         case employees
         case totalAssets = "total_assets"

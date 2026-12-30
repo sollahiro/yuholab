@@ -121,6 +121,7 @@ public func isFieldPatchableFinancialsAssemblyFingerprint(
 // | lease_repayment, lease_repayment_basis | 財務CFのリース債務・リース負債の返済（支出を正、百万円）。会計基準を問わず、本表の財務CFに行があれば入れる（標準タグ `RepaymentsOfLeaseObligationsFinCF` ほか。標準タグが無い会社は「リース債務／リース負債の返済・支払」のラベル。借入・社債・利息・リースバックの収入は含めない）。基準は `lease_repayment_basis`＝`standard_tag`（標準タグの行）／`label`（会社拡張のラベル）。行が無ければ両方 null（アプリはフリーCF＝営業CF−設備投資−リース返済で 0 として引く）。注記だけで開示する会社の読み取りは後の段階（basis `note`）。旧 `cfc`（営業CF＋投資CF）は残す。`--fields lease_repayment` で項目だけ取り込める（2026-12-16） | LeaseRepaymentResolver | done |
 // | equity_ratio | 主要な経営指標等の推移の当期の開示値（％）をそのまま読む（計算し直さない）。日本基準 `EquityToAssetRatioSummaryOfBusinessResults`、IFRS `RatioOfOwnersEquityToGrossAssetsIFRSSummaryOfBusinessResults`（`EquityToAssetRatioIFRS…` は 1 株当たり純資産なので使わない）、JMIS・US-GAAP の同名タグ。連結（接尾辞なしの文脈）を優先し、連結を作らない会社は `_NonConsolidatedMember`。銀行は純資産ベースの開示値（規制比率ではない）。`--fields equity_ratio` で項目だけ取り込める（2026-12-15） | EquityRatioResolver | done |
 // | cet1_ratio, domestic_capital_ratio | 銀行だけ（RORA と同じ判定）。MD&A の自己資本比率の表（RORA の分母と同じ表。RWA が検算に通った表だけ）。国際統一基準の表の連結普通株式等 Tier1 比率は `cet1_ratio`（資本の額 ÷ RWA で検算）、国内基準の表の連結自己資本比率（連結なしは単体）は `domestic_capital_ratio`。銀行ごとにどちらか一方だけ値、もう一方は null。タグは無い（主要な経営指標等に規制比率のタグは使われていない）。`--fields cet1_ratio,domestic_capital_ratio` で項目だけ取り込める（2026-12-15） | BankRiskWeightedAssets.capital | done |
+// | loans, deposits | 銀行だけ（RORA と同じ判定）。貸借対照表の期末の貸出金 `LoansAndBillsDiscountedAssetsBNK` と、預金（`DepositsLiabilitiesBNK`、ゆうちょは `DepositsLiabilities`）＋譲渡性預金 `NegotiableCertificatesOfDepositLiabilitiesBNK`。連結を優先し、無ければ単体（同じ文脈から読む）。預貸率はクライアントが loans ÷ deposits で計算する。`--fields loans,deposits` で項目だけ取り込める（2026-12-30） | BankLoanDepositResolver | done |
 // | esr | 保険会社の連結規制ESR（％）。有報からは取らず、開示資料からの手入力（company_solvency_ratios）を読み出し時に fy_end で重ねる。保険10社以外と値のない年は null | StoredSolvencyRatios / withSolvencyRatios | done |
 // | dividend_ss | statement SS 行（US-GAAP も HTML SS 合計列。減少額は負 → キャッシュアウト正） | StatementFinancialsResolver（#5c） | done |
 // | employees | 有報の従業員数（連結。連結の当期が空のときは提出会社の非連結の当期値）。breakdown は経由しない（`employees` 軸は 2026-12 に廃止） | BreakdownFinancialsResolver.financialsCanonicalEmployees → EmployeesExtractor | done |
@@ -198,6 +199,10 @@ struct FinancialsYear: Codable, Sendable {
     var equityRatio: Double?
     var cet1Ratio: Double?
     var domesticCapitalRatio: Double?
+    /// 銀行の貸出金（百万通貨単位）。
+    var loans: Double?
+    /// 銀行の預金と譲渡性預金の合計（百万通貨単位）。
+    var deposits: Double?
     /// 保険会社の連結規制ESR（％）。手入力の行（`company_solvency_ratios`）を読み取り時に重ねる。格納行には入れない。
     var esr: Double?
     var buybackSS: Double?
@@ -284,6 +289,8 @@ struct FinancialsYear: Codable, Sendable {
         case equityRatio = "equity_ratio"
         case cet1Ratio = "cet1_ratio"
         case domesticCapitalRatio = "domestic_capital_ratio"
+        case loans
+        case deposits
         case esr = "esr"
         case buybackSS = "buyback_ss"
         case rd
@@ -367,6 +374,8 @@ struct FinancialsYear: Codable, Sendable {
             case .equityRatio: try container.encode(equityRatio, forKey: key)
             case .cet1Ratio: try container.encode(cet1Ratio, forKey: key)
             case .domesticCapitalRatio: try container.encode(domesticCapitalRatio, forKey: key)
+            case .loans: try container.encode(loans, forKey: key)
+            case .deposits: try container.encode(deposits, forKey: key)
             case .esr: try container.encode(esr, forKey: key)
             case .buybackSS: try container.encode(buybackSS, forKey: key)
             case .rd: try container.encode(rd, forKey: key)
@@ -457,6 +466,8 @@ extension FinancialsYear {
         equityRatio = raw.equityRatio
         cet1Ratio = raw.cet1Ratio
         domesticCapitalRatio = raw.domesticCapitalRatio
+        loans = raw.loans
+        deposits = raw.deposits
         buybackSS = raw.buyback
         rd = raw.rd
         buybackCF = calc.cfTreasuryStock
@@ -505,6 +516,8 @@ extension FinancialsYear {
         raw.equityRatio = equityRatio
         raw.cet1Ratio = cet1Ratio
         raw.domesticCapitalRatio = domesticCapitalRatio
+        raw.loans = loans
+        raw.deposits = deposits
         raw.buyback = buybackSS
         raw.rd = rd
         raw.shOutFY = issuedShares
@@ -660,7 +673,7 @@ let financialsUnits: [String: AmountUnit.Code] = {
         "interest_bearing_debt", "interest_expense", "total_assets", "current_assets",
         "non_current_assets", "ppe_total", "current_liabilities", "non_current_liabilities",
         "net_assets", "accounts_receivable", "inventory", "accounts_payable", "working_capital",
-        "cash_equivalents", "net_cash", "cfo", "cfi", "capex", "depreciation", "lease_repayment", "buyback_ss", "rd",
+        "cash_equivalents", "net_cash", "loans", "deposits", "cfo", "cfi", "capex", "depreciation", "lease_repayment", "buyback_ss", "rd",
         "buyback_cf", "dividend_ss", "dividend_paid_cf",
         "cff",
         "cf_fx_effect", "cf_cash_change", "cf_other_cash_change",

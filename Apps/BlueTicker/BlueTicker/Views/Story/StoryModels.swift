@@ -41,7 +41,6 @@ enum StoryCardKind: Int, CaseIterable, Identifiable {
     case segment
     case region
     case efficiency
-    case cashPower
     case health
     case productivity
 
@@ -57,7 +56,6 @@ enum StoryCardKind: Int, CaseIterable, Identifiable {
         case .region: "地域別\(salesName)"
         case .businessProfit: "利益率"
         case .efficiency: "資本効率とEPS"
-        case .cashPower: "キャッシュ創出力"
         case .health: "財務の健全性"
         case .productivity: "従業員数"
         }
@@ -191,7 +189,6 @@ final class StoryCompanyData {
     var sector: String { response?.sector ?? "" }
 
     /// この会社で見せるカード。セグメント・地域と、売上高・利益率・従業員数は、読み終えて中身が無いときだけ外す。
-    /// キャッシュ創出力は銀行・保険・証券では外す。
     var availableCards: [StoryCardKind] {
         StoryCardKind.allCases.filter { kind in
             switch kind {
@@ -199,8 +196,6 @@ final class StoryCompanyData {
                 false
             case .region:
                 !breakdownFinished || RegionSection.hasContent(breakdown)
-            case .cashPower:
-                CashPowerSection.isShown(sector: sector)
             case .performance, .businessProfit, .productivity:
                 hasFinancialContent(kind)
             default:
