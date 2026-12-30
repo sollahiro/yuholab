@@ -124,7 +124,6 @@ struct YearValueTable: View {
     /// 表に出す年数（新しい方から）。
     var limit = 5
     @Environment(\.yearValueTableLarge) private var large
-    @Environment(\.yearValueTableCompact) private var compact
 
     private var shownYears: [FinancialsYear] {
         Array(Format.chronological(years).filter { $0.fyEnd != nil }.suffix(limit).reversed())
@@ -133,7 +132,7 @@ struct YearValueTable: View {
     var body: some View {
         if !rows.isEmpty, !shownYears.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Grid(alignment: .trailing, horizontalSpacing: compact ? 6 : 12, verticalSpacing: large ? 12 : (compact ? 7 : 10)) {
+                Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: large ? 12 : 10) {
                     GridRow {
                         Text("年度")
                             .gridColumnAlignment(.leading)
@@ -141,12 +140,12 @@ struct YearValueTable: View {
                             VStack(alignment: .trailing, spacing: 0) {
                                 Text(row.label)
                                 Text(row.unit.isEmpty ? " " : row.unit)
-                                    .font(large ? .subheadline : (compact ? .caption2 : .footnote))
+                                    .font(large ? .subheadline : .footnote)
                                     .foregroundStyle(Theme.idleTab)
                             }
                         }
                     }
-                    .font(large ? .body : (compact ? .caption2 : .subheadline))
+                    .font(large ? .body : .subheadline)
                     .foregroundStyle(Theme.textMuted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -202,10 +201,6 @@ private struct ChartColumnLeadingKey: EnvironmentKey {
     static let defaultValue: CGFloat? = nil
 }
 
-private struct YearValueTableCompactKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
 private struct ShortChartsKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -244,12 +239,6 @@ private struct YearValueTableLargeKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// `true` のとき、年度ごとの数値の表の見出しと列の間を詰める（横長の画面の右側の狭い欄用）。
-    var yearValueTableCompact: Bool {
-        get { self[YearValueTableCompactKey.self] }
-        set { self[YearValueTableCompactKey.self] = newValue }
-    }
-
     /// `true` のとき、年度ごとの数値の表（`YearValueTable`）の文字を一段大きくする（ストーリーの数値の表のカード用）。
     var yearValueTableLarge: Bool {
         get { self[YearValueTableLargeKey.self] }

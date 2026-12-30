@@ -359,7 +359,6 @@ struct AlignedYearTable: View {
                 cell(index)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    .padding(.horizontal, 2)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(index == headers.count - 1 ? Color.white.opacity(0.07) : .clear)
             }
@@ -370,7 +369,7 @@ struct AlignedYearTable: View {
 }
 
 /// 地域別の年度ごとの金額。列は積み上げ棒の年度と同じ。
-struct RegionAmountTable: View {
+private struct RegionAmountTable: View {
     var region: RegionCardModel
     var currency: String?
     var leading: CGFloat

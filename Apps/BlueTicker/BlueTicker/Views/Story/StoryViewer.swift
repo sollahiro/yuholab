@@ -23,7 +23,7 @@ struct StoryViewer: View {
     /// 見出しのアイコンの位置を測る座標の名前。
     static let coordinateSpaceName = "StoryViewer"
 
-    /// 横長の小さい画面（高さが compact）は、左にグラフ、右に数値の表と会社の概要を並べる。
+    /// 横長の小さい画面（高さが compact）は、左にグラフ、右に会社の概要か指標の説明を並べる。数値の表は出さない。
     private var isWide: Bool { verticalSizeClass == .compact }
 
     @Environment(\.modelContext) private var modelContext
@@ -388,9 +388,11 @@ struct StoryViewer: View {
                 HStack(alignment: .top, spacing: 10) {
                     cardArea(company: company, data: data, card: card)
                         .bltCardSurface()
-                    sidePanel(data: data, card: card)
-                        .frame(width: max(width * 0.45, 0))
-                        .bltCardSurface()
+                    if hasSidePanel(data: data, card: card) {
+                        sidePanel(data: data, card: card)
+                            .frame(width: max(width * 0.32, 0))
+                            .bltCardSurface()
+                    }
                 }
                 .padding(.horizontal, 10)
                 .padding(.bottom, 4)
@@ -430,18 +432,16 @@ struct StoryViewer: View {
         }
     }
 
-    /// 横長の画面の右側。数値の表（地域は年度ごとの金額）と会社の概要。
+    /// 横長の画面の右側に置くものがあるか（会社の概要か、指標の説明）。無いカードはグラフを横いっぱいに出す。
+    private func hasSidePanel(data: StoryCompanyData, card: StoryCardKind) -> Bool {
+        if card.showsOverview { return data.overview != nil }
+        return data.response != nil && (card == .efficiency || card == .health)
+    }
+
+    /// 横長の画面の右側。会社の概要と、グラフの下に置くと低い画面からはみ出る指標の説明。数値の表は出さない。
     private func sidePanel(data: StoryCompanyData, card: StoryCardKind) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                if card == .region, let region = data.breakdown?.region {
-                    RegionAmountTable(region: region, currency: data.response?.currency, leading: 56)
-                        .padding(.horizontal, 8)
-                        .padding(.top, 10)
-                } else if Self.hasNumberTable(card: card, data: data) {
-                    StoryNumberTableCard(kind: card, data: data, compact: true)
-                }
-                // グラフの下の説明は、左を低く保つためにこちらへ置く。
                 if let response = data.response {
                     let context = StoryFinancialContext(response)
                     if card == .efficiency {
@@ -457,7 +457,7 @@ struct StoryViewer: View {
                 }
                 overviewHeader(data: data, card: card)
             }
-            .padding(.bottom, 10)
+            .padding(.vertical, 10)
         }
         .id(card)
         .scrollIndicators(.hidden)
@@ -562,7 +562,7 @@ struct StoryViewer: View {
 
     private var currentCardHasTable: Bool {
         let data = cache.data(for: currentCompany.code)
-        // 横長の画面は表を右に出しているので、下から出さない。
+        // 横長の画面は数値の表を出さない。
         return !isWide && Self.hasNumberTable(card: effectiveCard(in: data.availableCards), data: data)
     }
 
@@ -881,18 +881,15 @@ private struct StoryFinancialContext {
 private struct StoryNumberTableCard: View {
     var kind: StoryCardKind
     var data: StoryCompanyData
-    /// 横長の画面の右側に置くとき。文字と余白を小さくする。
-    var compact = false
 
     var body: some View {
         if let response = data.response {
             table(StoryFinancialContext(response))
-                .environment(\.yearValueTableLarge, !compact)
-                .environment(\.yearValueTableCompact, compact)
+                .environment(\.yearValueTableLarge, true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // 上は OS の取っ手の分を空ける。
-                .padding(.top, compact ? 10 : 28)
-                .padding(.horizontal, compact ? 10 : 22)
+                .padding(.top, 28)
+                .padding(.horizontal, 22)
                 .padding(.bottom, 12)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("数値の表")
