@@ -794,8 +794,10 @@ struct StackedBarChart: View {
                         .foregroundStyle(Theme.text))
                 // 端の棒の数字は、枠の外で切れないよう内側へ寄せる。
                 let half = total.measure(in: size).width / 2
-                // 低いグラフは金額が隣と詰まるので、最新の年だけに出す（ほかの年は右の表にある）。
-                if !tight || index == layout.columnCenters.count - 1 {
+                // 大画面で金額が隣と詰まる幅のときは、最新の年だけに出す（ほかの年は表にある）。
+                let crowded =
+                    columnLeading != nil && plotWidth / CGFloat(max(layout.columnCenters.count, 1)) < half * 2 + 10
+                if !crowded || index == layout.columnCenters.count - 1 {
                     context.draw(
                         total, at: CGPoint(x: min(x(center), size.width - half), y: y(top) - 9), anchor: .center)
                 }
