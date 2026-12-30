@@ -396,7 +396,6 @@ struct StoryViewer: View {
                     sidePanel(data: data, card: card)
                         .frame(width: 150)
                 }
-                .bltCardSurface()
                 .padding(.horizontal, 10)
                 .padding(.bottom, 4)
             } else {
