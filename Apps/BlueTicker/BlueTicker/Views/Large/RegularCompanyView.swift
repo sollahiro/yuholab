@@ -124,7 +124,7 @@ struct RegularCompanyView: View {
                 ForEach(themes) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-            .frame(maxWidth: 360)
+            .frame(maxWidth: 320)
             iconButton("chevron.right", label: "次のページ") { move(1) }
                 .disabled(index == count - 1)
                 .opacity(index == count - 1 ? 0.35 : 1)
@@ -242,7 +242,8 @@ struct RegularCompanyView: View {
                 Text(Format.displayName(company.name, fallback: company.code))
                     .font(.headline)
                     .foregroundStyle(Theme.text)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
                 Text(sector.isEmpty ? company.code : "\(company.code) · \(sector)")
                     .font(.caption)
                     .foregroundStyle(Theme.textMuted)

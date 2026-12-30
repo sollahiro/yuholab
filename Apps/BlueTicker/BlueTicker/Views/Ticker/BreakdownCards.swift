@@ -675,7 +675,9 @@ struct StackedBarChart: View {
     @Environment(\.shortCharts) private var short
     @Environment(\.tightCharts) private var tight
 
-    private var chartHeight: CGFloat { short ? 250 : (columnLeading == nil ? 220 : (tight ? 90 : 150)) }
+    private var chartHeight: CGFloat { short ? 250 : (columnLeading == nil ? 220 : (tight ? 110 : 150)) }
+    /// 低いグラフは、いちばん高い棒の上の金額が切れないように上を空ける。
+    private var topBand: CGFloat { tight ? 10 : 0 }
     private let baseLabelBand: CGFloat = 22
     /// 年ラベルの下に「再編」を出す年があるときだけ、下の余白を広げる。
     private var labelBand: CGFloat { layout.columnReorged.contains(true) ? baseLabelBand + 12 : baseLabelBand }
@@ -688,7 +690,8 @@ struct StackedBarChart: View {
 
     var body: some View {
         Canvas { context, size in
-            let plotHeight = size.height - labelBand
+            let plotHeight = size.height - labelBand - topBand
+            context.translateBy(x: 0, y: topBand)
             let plotWidth = size.width - axisInset
             // 100% 棒の縦軸は構成比。棒の上の合計の単位は金額の最大から決める。
             let amountAxis = Format.yenAxis(
@@ -787,8 +790,11 @@ struct StackedBarChart: View {
                         .foregroundStyle(Theme.text))
                 // 端の棒の数字は、枠の外で切れないよう内側へ寄せる。
                 let half = total.measure(in: size).width / 2
-                context.draw(
-                    total, at: CGPoint(x: min(x(center), size.width - half), y: y(top) - 9), anchor: .center)
+                // 低いグラフは金額が隣と詰まるので、最新の年だけに出す（ほかの年は右の表にある）。
+                if !tight || index == layout.columnCenters.count - 1 {
+                    context.draw(
+                        total, at: CGPoint(x: min(x(center), size.width - half), y: y(top) - 9), anchor: .center)
+                }
             }
 
             // マイナスの区分がある会社だけ、区分合計の折れ線を重ねる（無いときは棒の上端と同じ高さで重複する）。

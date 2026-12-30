@@ -8,6 +8,7 @@ struct RegionMapPanel: View {
     var salesName = "売上高"
     @Environment(\.chartColumnLeading) private var columnLeading
     @Environment(\.shortCharts) private var short
+    @Environment(\.tightCharts) private var tight
     /// 拡大の倍率（1 は全体）、拡大の中心（地図の枠の座標）、拡大中にドラッグで動かした量。
     @State private var zoom: CGFloat = 1
     @State private var focus: CGPoint = .zero
@@ -93,7 +94,7 @@ struct RegionMapPanel: View {
                                 }
                             })
             }
-            .modifier(MapFrame(wide: columnLeading != nil || short))
+            .modifier(MapFrame(wide: columnLeading != nil || short, height: tight ? 96 : nil))
             .clipped()
             // 拡大中は、地図のドラッグでストーリーのカードが動かないようにする（親に伝える）。
             .preference(key: StoryMapZoomedKey.self, value: zoom > 1 && fitCountries.isEmpty)
@@ -144,9 +145,13 @@ struct RegionMapPanel: View {
 /// 地図の枠。大画面は地図の範囲（北緯 84 度〜南緯 58 度）の縦横比に合わせ、範囲の外（南極）が下にはみ出て見えないようにする。
 private struct MapFrame: ViewModifier {
     var wide: Bool
+    /// 高さを決め打ちするとき（大画面の縦向き 2 社比較）。
+    var height: CGFloat?
 
     func body(content: Content) -> some View {
-        if wide {
+        if let height {
+            content.frame(height: height)
+        } else if wide {
             content.aspectRatio(WorldFrame.span / 142, contentMode: .fit)
         } else {
             content.frame(height: ChartStyle.height)
