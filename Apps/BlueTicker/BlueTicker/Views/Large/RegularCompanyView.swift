@@ -4,6 +4,7 @@ import SwiftUI
 /// 大画面（iPhone Duo を開いた内側）の会社画面。一覧を隠して全面に出す。
 /// 1 社のときは 1 テーマを左右に分けて 4 ページ。「比べる」にすると左右に 1 社ずつ同じ半分を出して 8 ページ。
 /// ページは左右のボタンか、テーマの切り替えで送る。
+/// 縦向きは幅が狭いので、1 社は半分ずつ全面に出して 8 ページ。
 struct RegularCompanyView: View {
     @Bindable var model: LargeScreenModel
 
@@ -14,6 +15,7 @@ struct RegularCompanyView: View {
     @State private var pickingSide: LargeScreenModel.Side?
     @State private var query = ""
     @State private var screenToast: WatchToast?
+    @State private var isPortrait = false
 
     private var pane: LargeScreenModel.Pane { model.pane }
 
@@ -27,6 +29,8 @@ struct RegularCompanyView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { isPortrait = $0 }
         .safeAreaPadding(.horizontal, LargeMetrics.paneEdge)
         .modifier(ScreenToastHost(toast: $screenToast, topPadding: 12))
         .background(Theme.shell.ignoresSafeArea())
@@ -46,7 +50,7 @@ struct RegularCompanyView: View {
             HStack(spacing: 10) {
                 title(company, data: data)
                 Spacer(minLength: 8)
-                pager(dual: false)
+                if !isPortrait { pager(byHalf: false) }
                 iconButton(
                     isWatched(company) ? "bookmark.fill" : "bookmark",
                     label: isWatched(company) ? "リストから削除" : "リストに追加"
@@ -73,20 +77,28 @@ struct RegularCompanyView: View {
             }
             .padding(.horizontal, Theme.cardContentInset)
             .padding(.vertical, 8)
-            EvenSplit {
-                RegularThemePanel(theme: pane.theme, part: 0, data: data)
-                    .id("\(company.code)-\(pane.theme.rawValue)-0")
-            } secondary: {
-                RegularThemePanel(theme: pane.theme, part: 1, data: data)
-                    .id("\(company.code)-\(pane.theme.rawValue)-1")
+            if isPortrait {
+                // 見出しの行に入りきらないので、ページ送りは下の行に置く。
+                pager(byHalf: true)
+                    .padding(.bottom, 8)
+                RegularThemePanel(theme: pane.theme, part: pane.part, data: data)
+                    .id("\(company.code)-\(pane.theme.rawValue)-\(pane.part)")
+            } else {
+                EvenSplit {
+                    RegularThemePanel(theme: pane.theme, part: 0, data: data)
+                        .id("\(company.code)-\(pane.theme.rawValue)-0")
+                } secondary: {
+                    RegularThemePanel(theme: pane.theme, part: 1, data: data)
+                        .id("\(company.code)-\(pane.theme.rawValue)-1")
+                }
             }
         }
     }
 
     // MARK: ページ送り
 
-    /// ‹ テーマの切り替え ›。2 社比較はテーマの半分ずつ送る。
-    private func pager(dual: Bool) -> some View {
+    /// ‹ テーマの切り替え ›。`byHalf`（2 社比較と縦向き）はテーマの半分ずつ送る。
+    private func pager(byHalf dual: Bool) -> some View {
         let themes = RegularTheme.allCases
         let themeIndex = themes.firstIndex(of: pane.theme) ?? 0
         let index = dual ? themeIndex * 2 + pane.part : themeIndex
@@ -117,12 +129,21 @@ struct RegularCompanyView: View {
 
     private func compare(_ company: CompanyRef) -> some View {
         VStack(spacing: 0) {
-            pager(dual: true)
+            pager(byHalf: true)
                 .padding(.vertical, 8)
-            EvenSplit {
-                side(.left, company: company, other: pane.second)
-            } secondary: {
-                side(.right, company: pane.second, other: company)
+            if isPortrait {
+                // 上下に分けると 1 画面に収まらないので、縦向きでも左右に並べる。
+                HStack(spacing: 0) {
+                    side(.left, company: company, other: pane.second).frame(maxWidth: .infinity)
+                    Divider().overlay(Color.white.opacity(0.08))
+                    side(.right, company: pane.second, other: company).frame(maxWidth: .infinity)
+                }
+            } else {
+                EvenSplit {
+                    side(.left, company: company, other: pane.second)
+                } secondary: {
+                    side(.right, company: pane.second, other: company)
+                }
             }
         }
     }
