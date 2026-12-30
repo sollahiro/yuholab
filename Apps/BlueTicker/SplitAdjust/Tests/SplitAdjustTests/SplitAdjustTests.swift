@@ -111,3 +111,30 @@ private func points(_ rows: [(eps: Double, bps: Double, issued: Double, net: Dou
     let m = PeriodMatch.assign(periodEnds: ["2026-03-31", "2026-03-31", "2025-03-31"])
     #expect(m == [0: "2026-03-31", 1: "2025-03-31"])
 }
+
+/// SBI新生銀行（8303）の推移表（S100YDBB）。23/03・24/03 は1400万分割の前の株数、22/03 は併合の前の株数のまま。
+private let sbiShinsei = points([
+    (137.66, 1381.19, 895_500_000, 113_415), (112.70, 1151.40, 48, 84_499),
+    (990_851_470.11, 17_828_740_928.75, 60, 57_924), (712_851_750.13, 16_033_315_142.95, 205_034_689, 42_771),
+    (96.78, 4484.01, 259_034_689, 20_385),
+])
+
+@Test func confirmedFactorsBringSbiShinseiToOneBasis() {
+    let factors = SplitAdjust.factors(code: "8303", points: sbiShinsei)
+    #expect(factors == [2: 14_000_000, 3: 14_000_000, 4: 4.2])
+    #expect(SplitAdjust.incomparableYears(code: "8303", points: sbiShinsei).isEmpty)
+    let eps = sbiShinsei.map { (($0.eps! / (factors[$0.yearsAgo] ?? 1)) * 100).rounded() / 100 }
+    #expect(eps == [137.66, 112.70, 70.78, 50.92, 23.04])
+}
+
+@Test func unexplainedHugeJumpHidesThatYearAndOlder() {
+    // 倍率を確かめていない会社なら、桁が飛ぶ年度より古い年度は出さない。
+    #expect(SplitAdjust.factors(points: sbiShinsei).isEmpty)
+    #expect(SplitAdjust.incomparableYears(points: sbiShinsei) == [2, 3, 4])
+}
+
+@Test func profitSwingIsNotIncomparable() {
+    // 利益が大きく落ちても、株数が同じなら比べられる。
+    let p = points([(4, 1000, 1_000_000, 4), (4000, 1000, 1_000_000, 4000)])
+    #expect(SplitAdjust.incomparableYears(points: p).isEmpty)
+}
