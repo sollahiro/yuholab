@@ -132,11 +132,13 @@ struct RegularCompanyView: View {
             pager(byHalf: true)
                 .padding(.vertical, 8)
             if isPortrait {
-                // 上下に分けると 1 画面に収まらないので、縦向きでも左右に並べる。
-                HStack(spacing: 0) {
-                    side(.left, company: company, other: pane.second).frame(maxWidth: .infinity)
+                // 縦向きは上下に並べる。各社の中はグラフと表を左右にする。
+                VStack(spacing: 0) {
+                    side(.left, company: company, other: pane.second).frame(maxHeight: .infinity)
                     Divider().overlay(Color.white.opacity(0.08))
-                    side(.right, company: pane.second, other: company).frame(maxWidth: .infinity)
+                    side(.right, company: pane.second, other: company)
+                        .padding(.top, 8)
+                        .frame(maxHeight: .infinity)
                 }
             } else {
                 EvenSplit {
@@ -174,7 +176,7 @@ struct RegularCompanyView: View {
                 .padding(.bottom, 4)
                 RegularThemePanel(
                     theme: pane.theme, part: pane.part, data: data,
-                    peer: other.map { cache.data(for: $0.code) })
+                    peer: other.map { cache.data(for: $0.code) }, sideBySide: isPortrait)
                     .id("\(company.code)-\(pane.theme.rawValue)-\(pane.part)")
             }
             .simultaneousGesture(TapGesture().onEnded { model.update { $0.focus = side } })

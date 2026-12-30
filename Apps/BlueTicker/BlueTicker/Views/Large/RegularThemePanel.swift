@@ -28,13 +28,16 @@ struct RegularThemePanel: View {
     var data: StoryCompanyData
     /// 2 社比較の相手。グラフの目盛りをそろえる。
     var peer: StoryCompanyData? = nil
+    /// グラフを左、表を右に置く（縦向きの 2 社比較。上下に並べると高さが足りないため）。
+    var sideBySide = false
 
     /// 表の項目名の列の幅。グラフの左端もここにそろえる。
-    private static let leading: CGFloat = 96
+    private var leading: CGFloat { sideBySide ? 64 : 96 }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            let layout = sideBySide ? AnyLayout(ChartTableColumns()) : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+            layout {
                 if let response = data.response {
                     content(Context(response))
                 } else if let message = data.errorMessage {
@@ -45,7 +48,7 @@ struct RegularThemePanel: View {
             }
             .padding(Theme.cardContentInset)
             .environment(\.analysisCardChrome, false)
-            .environment(\.chartColumnLeading, Self.leading)
+            .environment(\.chartColumnLeading, leading)
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
@@ -108,7 +111,7 @@ struct RegularThemePanel: View {
                 ? rows.amount("営業利益", scale: rows.commonScale(\.operatingProfit)) { $0.operatingProfit }
                 : rows.amount(c.isBank ? "業務純益" : "事業利益", scale: scale) { $0.businessProfit }
             AlignedYearTable(
-                years: years, leading: Self.leading,
+                years: years, leading: leading,
                 rows: [
                     .init(rows.amount(c.salesName, scale: scale) { $0.sales }, color: ChartStyle.primaryBar),
                     .init(profit),
@@ -118,7 +121,7 @@ struct RegularThemePanel: View {
             BusinessProfitSection(years: years, currency: c.currency, isBank: c.isBank)
                 .environment(\.chartPeerYears, other)
             AlignedYearTable(
-                years: years, leading: Self.leading,
+                years: years, leading: leading,
                 rows: rows.businessProfit(isBank: c.isBank).dropFirst().map { row in
                     AlignedYearTable.Row(row, color: Self.marginColor(row.label))
                 })
@@ -152,7 +155,7 @@ struct RegularThemePanel: View {
                         layout: scaledLayout(own, context: c, colors: colors), accessibilityText: "地域別\(salesName)の年次推移",
                         axisRange: axisRange(region, context: c))
                 }
-                RegionAmountTable(region: region, currency: c.currency, leading: Self.leading)
+                RegionAmountTable(region: region, currency: c.currency, leading: leading)
             } else {
                 AnalysisNote(text: "地図で示せる開示がありません。")
             }
@@ -212,7 +215,7 @@ struct RegularThemePanel: View {
             } + extraROE
             let eps = rows.efficiencyEps(ratioName: c.ratioName).filter { $0.label == "EPS" }
             AlignedYearTable(
-                years: c.years, leading: Self.leading,
+                years: c.years, leading: leading,
                 rows: ratios + eps.map { AlignedYearTable.Row($0, color: ChartStyle.secondaryBar) })
             capital.notes
         } else {
@@ -220,7 +223,7 @@ struct RegularThemePanel: View {
                 .environment(\.chartPeerYears, other)
             let productivity = rows.productivity(salesName: c.salesName)
             AlignedYearTable(
-                years: c.years, leading: Self.leading,
+                years: c.years, leading: leading,
                 rows: productivity.enumerated().map { index, row in
                     AlignedYearTable.Row(row, color: index == 0 ? ChartStyle.primaryBar : ChartStyle.line)
                 })
@@ -239,7 +242,7 @@ struct RegularThemePanel: View {
             if c.health == .business {
                 let flow = rows.commonScale(\.cfo, \.capex, \.leaseRepayment, \.freeCashFlow)
                 AlignedYearTable(
-                    years: c.years, leading: Self.leading,
+                    years: c.years, leading: leading,
                     rows: [
                         .init(rows.amount("営業CF", scale: flow) { $0.cfo }),
                         .init(rows.amount("設備投資", scale: flow) { $0.capex }),
@@ -252,7 +255,7 @@ struct RegularThemePanel: View {
             case .business:
                 let stock = rows.commonScale(\.cashEquivalents, \.interestBearingDebt, \.netCash)
                 AlignedYearTable(
-                    years: c.years, leading: Self.leading,
+                    years: c.years, leading: leading,
                     rows: [
                         .init(rows.amount("現金・\n同等物", scale: stock) { $0.cashEquivalents }),
                         .init(rows.amount("有利子負債", scale: stock) { $0.interestBearingDebt }),
@@ -262,7 +265,7 @@ struct RegularThemePanel: View {
             case .bank:
                 let scale = rows.commonScale(\.deposits, \.loans)
                 AlignedYearTable(
-                    years: c.years, leading: Self.leading,
+                    years: c.years, leading: leading,
                     rows: [
                         .init(rows.amount("預金", scale: scale) { $0.deposits }, color: ChartStyle.secondaryBar),
                         .init(rows.amount("貸出金", scale: scale) { $0.loans }, color: ChartStyle.line),
@@ -270,9 +273,43 @@ struct RegularThemePanel: View {
                         .init(ratio),
                     ])
             case .insurance, .securities:
-                AlignedYearTable(years: c.years, leading: Self.leading, rows: [.init(ratio)])
+                AlignedYearTable(years: c.years, leading: leading, rows: [.init(ratio)])
             }
             health.notes
+        }
+    }
+}
+
+/// 1 つ目（グラフ）を左半分、残り（表と説明）を右半分に縦に積む。1 つだけのときは幅いっぱい。
+private struct ChartTableColumns: Layout {
+    private let spacing: CGFloat = 16
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        guard let first = subviews.first else { return CGSize(width: width, height: 0) }
+        guard subviews.count > 1 else {
+            return CGSize(width: width, height: first.sizeThatFits(ProposedViewSize(width: width, height: nil)).height)
+        }
+        let column = ProposedViewSize(width: (width - spacing) / 2, height: nil)
+        let right = subviews.dropFirst().reduce(0) { $0 + $1.sizeThatFits(column).height }
+        return CGSize(
+            width: width,
+            height: max(first.sizeThatFits(column).height, right + spacing * CGFloat(subviews.count - 2)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let first = subviews.first else { return }
+        guard subviews.count > 1 else {
+            first.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
+            return
+        }
+        let width = (bounds.width - spacing) / 2
+        let column = ProposedViewSize(width: width, height: nil)
+        first.place(at: bounds.origin, proposal: column)
+        var y = bounds.minY
+        for view in subviews.dropFirst() {
+            view.place(at: CGPoint(x: bounds.minX + width + spacing, y: y), proposal: column)
+            y += view.sizeThatFits(column).height + spacing
         }
     }
 }

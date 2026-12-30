@@ -781,11 +781,13 @@ struct StackedBarChart: View {
                 // 棒の上の数字は区分の合計（マイナスの区分を差し引いた値）。折れ線の点と同じ値。
                 let top = layout.bars[index].filter { $0.value > 0 }.map(\.y).min() ?? layout.zeroY
                 let net = index < layout.columnNets.count ? layout.columnNets[index] : layout.columnTotals[index]
+                let total = context.resolve(
+                    Text(amountAxis.text(net)).font(.caption2.monospacedDigit())
+                        .foregroundStyle(Theme.text))
+                // 端の棒の数字は、枠の外で切れないよう内側へ寄せる。
+                let half = total.measure(in: size).width / 2
                 context.draw(
-                    context.resolve(
-                        Text(amountAxis.text(net)).font(.caption2.monospacedDigit())
-                            .foregroundStyle(Theme.text)),
-                    at: CGPoint(x: x(center), y: y(top) - 9), anchor: .center)
+                    total, at: CGPoint(x: min(x(center), size.width - half), y: y(top) - 9), anchor: .center)
             }
 
             // マイナスの区分がある会社だけ、区分合計の折れ線を重ねる（無いときは棒の上端と同じ高さで重複する）。
