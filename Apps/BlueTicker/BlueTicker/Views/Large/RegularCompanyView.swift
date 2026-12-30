@@ -82,14 +82,16 @@ struct RegularCompanyView: View {
                 // 見出しの行に入りきらないので、ページ送りは下の行に置く。
                 pager(byHalf: true)
                     .padding(.bottom, 8)
-                RegularThemePanel(theme: pane.theme, part: pane.part, data: data, sideBySide: pane.theme == .region)
+                RegularThemePanel(
+                    theme: pane.theme, part: pane.part, data: data, sideBySide: pane.theme == .region,
+                    regionMode: regionMode)
                     .id("\(company.code)-\(pane.theme.rawValue)-\(pane.part)")
             } else {
                 EvenSplit {
-                    RegularThemePanel(theme: pane.theme, part: 0, data: data)
+                    RegularThemePanel(theme: pane.theme, part: 0, data: data, regionMode: regionMode)
                         .id("\(company.code)-\(pane.theme.rawValue)-0")
                 } secondary: {
-                    RegularThemePanel(theme: pane.theme, part: 1, data: data)
+                    RegularThemePanel(theme: pane.theme, part: 1, data: data, regionMode: regionMode)
                         .id("\(company.code)-\(pane.theme.rawValue)-1")
                 }
             }
@@ -156,6 +158,10 @@ struct RegularCompanyView: View {
         }
     }
 
+    private var regionMode: Binding<BarMode> {
+        Binding(get: { pane.regionMode }, set: { mode in model.update { $0.regionMode = mode } })
+    }
+
     private var themeBinding: Binding<RegularTheme> {
         Binding(
             get: { pane.theme },
@@ -182,7 +188,8 @@ struct RegularCompanyView: View {
                 .padding(.bottom, 4)
                 RegularThemePanel(
                     theme: pane.theme, part: pane.part, data: data,
-                    peer: other.map { cache.data(for: $0.code) }, sideBySide: isPortrait)
+                    peer: other.map { cache.data(for: $0.code) }, sideBySide: isPortrait,
+                    regionMode: regionMode)
                     .id("\(company.code)-\(pane.theme.rawValue)-\(pane.part)")
             }
             .simultaneousGesture(TapGesture().onEnded { model.update { $0.focus = side } })

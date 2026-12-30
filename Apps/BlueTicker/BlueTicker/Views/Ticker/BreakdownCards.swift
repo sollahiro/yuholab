@@ -334,7 +334,7 @@ private struct RegionOmittedCard: View {
 }
 
 /// 積み上げ棒（金額）と 100% 積み上げ棒（構成比）の切り替え。
-private enum BarMode: String, CaseIterable, Identifiable {
+enum BarMode: String, CaseIterable, Identifiable {
     case amount = "積み上げ"
     case share = "100%"
 
@@ -349,7 +349,7 @@ private enum BarMode: String, CaseIterable, Identifiable {
     }
 }
 
-private struct BarModePicker: View {
+struct BarModePicker: View {
     @Binding var mode: BarMode
 
     var body: some View {

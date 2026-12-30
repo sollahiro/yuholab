@@ -30,6 +30,8 @@ struct RegularThemePanel: View {
     var peer: StoryCompanyData? = nil
     /// グラフを左、表を右に置く（縦向きの 2 社比較と、縦向きの地域。上下に並べると高さが足りないため）。
     var sideBySide = false
+    /// 地域の推移の切り替え（積み上げ / 100%）。
+    @Binding var regionMode: BarMode
 
     /// 表の項目名の列の幅。グラフの左端もここにそろえる。
     private var leading: CGFloat { sideBySide ? 64 : 96 }
@@ -154,9 +156,17 @@ struct RegularThemePanel: View {
                         RegionMapPanel(model: map, salesName: salesName)
                     }
                 }
-                AnalysisCard(title: region.map == nil ? "地域別\(salesName)" : "年度の推移") {
+                // マイナスの区分がある会社は 100% が定まらないので、切り替えを出さない。
+                let canNormalize = !own.layout.hasNegative
+                let shown =
+                    regionMode == .share && canNormalize
+                    ? normalizedLayout(own, colors: colors) : scaledLayout(own, context: c, colors: colors)
+                AnalysisCard(
+                    title: region.map == nil ? "地域別\(salesName)" : "年度の推移",
+                    accessory: canNormalize ? AnyView(BarModePicker(mode: $regionMode)) : nil
+                ) {
                     StackedBarChart(
-                        layout: scaledLayout(own, context: c, colors: colors), accessibilityText: "地域別\(salesName)の年次推移",
+                        layout: shown, accessibilityText: "地域別\(salesName)の年次推移",
                         axisRange: axisRange(region, context: c))
                 }
             }
@@ -195,6 +205,12 @@ struct RegularThemePanel: View {
         var scaled = region
         scaled.layout = StackedLayout.make(columns: region.columns, range: axisRange(region, context: context))
         return colors.map { scaled.recolored($0).layout } ?? scaled.layout
+    }
+
+    private func normalizedLayout(_ region: RegionCardModel, colors: [String: Int]?) -> BreakdownLayout {
+        var normalized = region
+        normalized.layout = StackedLayout.make(columns: region.columns, normalized: true)
+        return colors.map { normalized.recolored($0).layout } ?? normalized.layout
     }
 
     /// 2 社の地域名をまとめて色番号を振る。左右のどちらから呼んでも同じになる（日本を先頭に、残りは名前順）。

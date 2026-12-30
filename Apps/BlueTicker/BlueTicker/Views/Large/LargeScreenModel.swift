@@ -27,6 +27,8 @@ final class LargeScreenModel {
         var theme: RegularTheme = .earning
         /// 2 社比較で出している、テーマの前半（0）か後半（1）。1 社の表示は両方を左右に並べる。
         var part = 0
+        /// 地域の推移を構成比（100%）で出すか。2 社比較は両方いっしょに切り替える。
+        var regionMode: BarMode = .amount
 
         /// 閉じて外側（compact）へ戻すときに残す銘柄。2 つ表示ならフォーカス側。
         var focusedCompany: CompanyRef? {
