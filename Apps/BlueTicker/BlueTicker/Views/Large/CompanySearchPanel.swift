@@ -4,6 +4,8 @@ import SwiftUI
 struct CompanySearchPanel: View {
     @Binding var query: String
     var selectedCode: String?
+    /// 候補に出さない会社（2 社比較の、もう片側の会社）。
+    var excludedCode: String? = nil
     var onSelect: (CompanyRef) -> Void
 
     @State private var history: [CompanyRef] = []
@@ -26,7 +28,7 @@ struct CompanySearchPanel: View {
                                 .foregroundStyle(Theme.textMuted)
                                 .padding(.horizontal, Theme.cardContentInset)
                         }
-                        ForEach(history) { row($0) }
+                        ForEach(history.filter { $0.code != excludedCode }) { row($0) }
                     } else {
                         if isSearching && results.isEmpty && errorMessage == nil {
                             ProgressView().padding(16)
@@ -37,7 +39,7 @@ struct CompanySearchPanel: View {
                                 .foregroundStyle(Theme.textMuted)
                                 .padding(.horizontal, Theme.cardContentInset)
                         }
-                        ForEach(results) { row(CompanyRef($0)) }
+                        ForEach(results.map { CompanyRef($0) }.filter { $0.code != excludedCode }) { row($0) }
                     }
                 }
                 .padding(.bottom, 12)
@@ -150,86 +152,5 @@ struct CompanySearchPanel: View {
             results = []
             errorMessage = error.localizedDescription
         }
-    }
-}
-
-/// 更新フィード（最近、有報・半期報が出た会社）を縦に並べる。右ペインの既定。
-struct FeedListPane: View {
-    @Bindable var feed: FeedSession
-    var onSelect: (CompanyRef) -> Void
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("最近、有報・半期報が出た会社")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.textMuted)
-                    Spacer(minLength: 8)
-                    if feed.isFirstLoading {
-                        ProgressView().controlSize(.small).tint(Theme.textMuted)
-                    }
-                }
-                .padding(.horizontal, 4)
-                if feed.items.isEmpty {
-                    if !feed.isFirstLoading {
-                        Text("まだ表示できる書類がありません")
-                            .font(.footnote)
-                            .foregroundStyle(Theme.textMuted)
-                            .padding(.horizontal, 4)
-                    }
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(feed.items.enumerated()), id: \.element.id) { offset, item in
-                            if offset > 0 { Divider().overlay(Theme.elevated) }
-                            row(item)
-                        }
-                    }
-                    .padding(.horizontal, Theme.cardContentInset)
-                    .padding(.vertical, 6)
-                    .bltCardSurface()
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-            .padding(.bottom, 16)
-        }
-        .scrollIndicators(.hidden)
-    }
-
-    private func row(_ item: FeedRSS.Item) -> some View {
-        let company = CompanyRef(item)
-        return Button {
-            onSelect(company)
-        } label: {
-            HStack(spacing: 12) {
-                CompanyIconView(company, size: 36)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(Format.displayName(company.name, fallback: company.code))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1)
-                    Text(company.code)
-                        .font(.caption)
-                        .foregroundStyle(Theme.textMuted)
-                }
-                Spacer(minLength: 8)
-                if !item.submittedAt.isEmpty {
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text("提出日").font(.caption2).foregroundStyle(Theme.textMuted)
-                        Text(Format.submittedDate(item.submittedAt))
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(Theme.text)
-                    }
-                }
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.textMuted)
-                    .accessibilityHidden(true)
-            }
-            .frame(height: 56)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }

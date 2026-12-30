@@ -6,6 +6,9 @@ struct RegionMapPanel: View {
     var model: RegionMapModel
     /// 売上高の呼び名。銀行は「経常収益」。
     var salesName = "売上高"
+    @Environment(\.chartColumnLeading) private var columnLeading
+    @Environment(\.shortCharts) private var short
+    @Environment(\.tightCharts) private var tight
     /// 拡大の倍率（1 は全体）、拡大の中心（地図の枠の座標）、拡大中にドラッグで動かした量。
     @State private var zoom: CGFloat = 1
     @State private var focus: CGPoint = .zero
@@ -91,7 +94,7 @@ struct RegionMapPanel: View {
                                 }
                             })
             }
-            .frame(height: ChartStyle.height)
+            .modifier(MapFrame(wide: columnLeading != nil || short, height: tight ? 96 : nil))
             .clipped()
             // 拡大中は、地図のドラッグでストーリーのカードが動かないようにする（親に伝える）。
             .preference(key: StoryMapZoomedKey.self, value: zoom > 1 && fitCountries.isEmpty)
@@ -99,26 +102,59 @@ struct RegionMapPanel: View {
             .accessibilityLabel(
                 "地域別\(salesName)の世界地図。"
                     + model.items.map { "\($0.label) \(Format.percent($0.share * 100))" }.joined(separator: "、"))
-            VStack(spacing: 8) {
-                ForEach(model.items) { item in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Circle()
-                            .fill(item.isOthers ? Theme.textMuted.opacity(0.35) : BreakdownPalette.color(item.id))
-                            .frame(width: 10, height: 10)
-                        Text(item.label)
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.text)
-                            .lineLimit(2)
-                        Spacer(minLength: 8)
-                        Text(item.shareText ?? Format.percent(item.share * 100))
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(Theme.textMuted)
-                    }
+            // 大画面は下の年度の表が構成を示すので、一覧と注記は出さない。
+            if short {
+                Color.clear.frame(height: 0).preference(
+                    key: StorySideItemsKey.self,
+                    value: model.items.map { item in
+                        StorySideItem(
+                            title: item.label,
+                            color: item.isOthers ? Theme.textMuted.opacity(0.35) : BreakdownPalette.color(item.id),
+                            value: item.shareText ?? Format.percent(item.share * 100))
+                    })
+            } else if columnLeading == nil {
+                itemList
+            }
+        }
+    }
+
+    @ViewBuilder private var itemList: some View {
+        VStack(spacing: 8) {
+            ForEach(model.items) { item in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Circle()
+                        .fill(item.isOthers ? Theme.textMuted.opacity(0.35) : BreakdownPalette.color(item.id))
+                        .frame(width: 10, height: 10)
+                    Text(item.label)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(2)
+                    Spacer(minLength: 8)
+                    Text(item.shareText ?? Format.percent(item.share * 100))
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(Theme.textMuted)
                 }
             }
-            if fitCountries.isEmpty {
-                AnalysisNote(text: "最新年度の構成比です。「その他」は塗りません。")
-            }
+        }
+        if fitCountries.isEmpty {
+            AnalysisNote(text: "最新年度の構成比です。「その他」は塗りません。")
+        }
+    }
+}
+
+/// 地図の枠。大画面は地図の範囲（北緯 84 度〜南緯 58 度）の縦横比に合わせ、範囲の外（南極）が下にはみ出て見えないようにする。
+private struct MapFrame: ViewModifier {
+    var wide: Bool
+    /// 高さを決め打ちするとき（大画面の縦向き 2 社比較）。
+    var height: CGFloat?
+
+    func body(content: Content) -> some View {
+        if let height {
+            content.frame(height: height)
+        } else if wide {
+            content.aspectRatio(WorldFrame.span / 142, contentMode: .fit)
+        } else {
+            content.frame(height: ChartStyle.height)
         }
     }
 }
@@ -211,7 +247,8 @@ private struct RegionMapCanvas: View {
             }
             let baseColor = Theme.textMuted.opacity(0.18)
             // 先に全部を下地の色で塗り、そのあと塗る国だけ上から重ねる。
-            for (iso, rings) in WorldFrame.rings {
+            // 南極は描かない。表示範囲（南緯 58 度まで）の外だが、枠が縦に長いと下に灰色の帯で出る。
+            for (iso, rings) in WorldFrame.rings where iso != "AQ" || fills[iso] != nil {
                 var path = Path()
                 for ring in rings where ring.count > 2 {
                     path.move(to: point(ring[0]))

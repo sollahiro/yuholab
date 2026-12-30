@@ -12,6 +12,8 @@ struct StoryHomeView: View {
     @Binding var story: StorySession?
     /// ストーリーで表示中の会社。
     @Binding var storyCompany: CompanyRef?
+    /// 大画面の右半分に置くとき。会社はストーリーではなくこちらで開き、下の検索ボタンは出さない（検索は左にある）。
+    var onOpenCompany: ((CompanyRef) -> Void)? = nil
 
     @Query(sort: \WatchedCompany.sortOrder) private var watched: [WatchedCompany]
     @Environment(\.modelContext) private var modelContext
@@ -103,6 +105,9 @@ struct StoryHomeView: View {
 
     private static let railIconSize: CGFloat = 72
     private static let gridIconSize: CGFloat = 64
+    /// 横長の画面は、下の検索に 3 段目が隠れないようアイコンを小さくする。
+    private var railSize: CGFloat { isWide ? 56 : Self.railIconSize }
+    private var gridSize: CGFloat { isWide ? 56 : Self.gridIconSize }
 
     var body: some View {
         ZStack {
@@ -192,69 +197,124 @@ struct StoryHomeView: View {
 
     // MARK: - ホーム
 
+    /// 横長の小さい画面は、左に最近の有報、右にリストを並べる。
+    private var isWide: Bool { verticalSizeClass == .compact && onOpenCompany == nil }
+
     private var home: some View {
-        // 上からレール、「リスト」の見出し、リストの順。見出しまでは動かさず、リストだけが見出しの下を縦にスクロールする。
-        VStack(alignment: .leading, spacing: 0) {
-            tray
-            sectionHeader("リスト") { EmptyView() }
-            ScrollView {
+        Group {
+            if isWide {
+                HStack(alignment: .top, spacing: 0) {
+                    railColumn
+                        .containerRelativeFrame(.horizontal) { length, _ in length * 0.42 }
+                    Divider()
+                    VStack(alignment: .leading, spacing: 0) {
+                        sectionHeader("リスト") { EmptyView() }
+                        listScroll
+                    }
+                }
+            } else {
+                // 上からレール、「リスト」の見出し、リストの順。見出しまでは動かさず、リストだけが見出しの下を縦にスクロールする。
                 VStack(alignment: .leading, spacing: 0) {
-                    watchSection
-                    // 開発ラボとバージョン表記は Debug だけ。アーカイブ（Release）では出さない。
-                    #if DEBUG
-                        debugLab
-                        VersionMarkFooter()
-                            .padding(.top, 16)
-                    #else
-                        Color.clear.frame(height: 24)
-                    #endif
+                    tray
+                    sectionHeader("リスト") { EmptyView() }
+                    listScroll
                 }
-                .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin in
-                    contentOrigin = origin
-                }
-                .overlay(alignment: .topLeading) { floatingTile }
-                .background(
-                    LongPressDragBridge(
-                        onBegan: gestureBegan,
-                        onMoved: gestureMoved,
-                        onEnded: gestureEnded,
-                        holdsScroll: { trashTargeted }
-                    )
-                )
-                // 先頭で引き下げても（弾んでも）リストの行は動かさない。引き下げた量はレールを出すかどうかにだけ使う。
-                .offset(y: listPullDown)
-            }
-            // レールが出ている間はリストを動かさない（引き上げはレールを隠すだけ。リストの先頭の行が見えたまま隠れる）。
-            // ただしリストが途中の位置にあれば止めない（並べ替えやゴミ箱へのドラッグで送られたあと、指で戻せなくなる）。
-            // VoiceOver ではリストを読み進められるよう、レールが出ていても動かせる。
-            // 引き下げてレールを出した直後は、弾んで先頭へ戻り切るまで止めない（途中で止めると、ずれた位置のまま固まる）。
-            .scrollDisabled(
-                draggingCode != nil || (!trayHidden && !voiceOverEnabled && !homeScrolling && !listScrolledDown))
-            .scrollPosition($listPosition)
-            .scrollIndicators(.hidden)
-            // リストが短くても、隠したあと先頭で引き下げられるように、いつも弾ませる。
-            .scrollBounceBehavior(.always, axes: .vertical)
-            .simultaneousGesture(trayHideGesture)
-            .onScrollPhaseChange { _, phase in
-                homeScrolling = phase != .idle
-                guard phase == .idle else { return }
-                // 止まった位置は先頭より上にはならない。引き下げた量が残っていると行が上へずれたままになるので消す。
-                if listPullDown != 0 { listPullDown = 0 }
-                // レールが出ている間は、リストを先頭に置く（VoiceOver では読み進めた位置のまま）。
-                if !trayHidden, !voiceOverEnabled { listPosition.scrollTo(edge: .top) }
-            }
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
-                let pull = min(y, 0)
-                if pull != listPullDown { listPullDown = pull }
-                let scrolledDown = y > 0.5
-                if scrolledDown != listScrolledDown { listScrolledDown = scrolledDown }
-                trayScrolled(to: y)
             }
         }
         .background(Theme.shell.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
     }
 
+    /// 横長の画面の左側。最近の有報を並べて縦に送る。
+    private var railColumn: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader("最近、有報・半期報が出た会社") {
+                if feed.isFirstLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(Theme.textMuted)
+                        .accessibilityLabel("提出書類を読み込み中")
+                }
+            }
+            ScrollView {
+                let items = railItems
+                if items.isEmpty {
+                    rail
+                } else {
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: 3),
+                        spacing: 8
+                    ) {
+                        ForEach(Array(items.enumerated()), id: \.element.code) { index, item in
+                            railButton(item, at: index, in: items)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                }
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private var listScroll: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                watchSection
+                // 開発ラボとバージョン表記は Debug だけ。アーカイブ（Release）では出さない。
+                #if DEBUG
+                    debugLab
+                    VersionMarkFooter()
+                        .padding(.top, 16)
+                #else
+                    Color.clear.frame(height: 24)
+                #endif
+            }
+            .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin in
+                contentOrigin = origin
+            }
+            .overlay(alignment: .topLeading) { floatingTile }
+            .background(
+                LongPressDragBridge(
+                    onBegan: gestureBegan,
+                    onMoved: gestureMoved,
+                    onEnded: gestureEnded,
+                    holdsScroll: { trashTargeted }
+                )
+            )
+            // 先頭で引き下げても（弾んでも）リストの行は動かさない。引き下げた量はレールを出すかどうかにだけ使う。
+            .offset(y: isWide ? 0 : listPullDown)
+        }
+        // レールが出ている間はリストを動かさない（引き上げはレールを隠すだけ。リストの先頭の行が見えたまま隠れる）。
+        // ただしリストが途中の位置にあれば止めない（並べ替えやゴミ箱へのドラッグで送られたあと、指で戻せなくなる）。
+        // VoiceOver ではリストを読み進められるよう、レールが出ていても動かせる。
+        // 引き下げてレールを出した直後は、弾んで先頭へ戻り切るまで止めない（途中で止めると、ずれた位置のまま固まる）。
+        .scrollDisabled(
+            draggingCode != nil
+                || (!isWide && !trayHidden && !voiceOverEnabled && !homeScrolling && !listScrolledDown))
+        .scrollPosition($listPosition)
+        .scrollIndicators(.hidden)
+        // リストが短くても、隠したあと先頭で引き下げられるように、いつも弾ませる。
+        .scrollBounceBehavior(.always, axes: .vertical)
+        .simultaneousGesture(trayHideGesture)
+        .onScrollPhaseChange { _, phase in
+            homeScrolling = phase != .idle
+            guard phase == .idle else { return }
+            // 止まった位置は先頭より上にはならない。引き下げた量が残っていると行が上へずれたままになるので消す。
+            if listPullDown != 0 { listPullDown = 0 }
+            // レールが出ている間は、リストを先頭に置く（VoiceOver では読み進めた位置のまま）。
+            if !isWide, !trayHidden, !voiceOverEnabled { listPosition.scrollTo(edge: .top) }
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
+            let pull = min(y, 0)
+            if pull != listPullDown { listPullDown = pull }
+            let scrolledDown = y > 0.5
+            if scrolledDown != listScrolledDown { listScrolledDown = scrolledDown }
+            trayScrolled(to: y)
+        }
+    }
+
+    /// レール。隠すときは高さを 0 へ縮め、上から画面の外へ出ていくように見せる。
     /// レール。隠すときは高さを 0 へ縮め、上から画面の外へ出ていくように見せる。
     private var tray: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -348,27 +408,7 @@ struct StoryHomeView: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(Array(items.enumerated()), id: \.element.code) { index, item in
-                        let company = CompanyRef(item)
-                        let unreadKind = read.unreadKind(code: item.code, in: feed.items)
-                        Button {
-                            open(items.map(CompanyRef.init), at: index, from: .rail)
-                        } label: {
-                            StoryAvatarTile(
-                                company: company,
-                                unreadKind: unreadKind,
-                                caption: "\(item.reportKind.shortName) \(StoryRail.shortDate(item.submittedAt))",
-                                size: Self.railIconSize,
-                                onIconFrame: iconFrameRecorder(.rail, code: item.code),
-                                iconHidden: iconIsAway(.rail, code: item.code)
-                            )
-                            .frame(width: Self.railIconSize + 4)
-                        }
-                        .buttonStyle(.plain)
-                        // 画面に出た会社は、開く前に最初のカードの分を読み込んでおく。
-                        .onAppear { StoryPrefetcher.shared.prefetch(code: item.code) }
-                        .accessibilityLabel(
-                            "\(Format.displayName(company.name, fallback: company.code))、\(item.reportKind.fullName)、"
-                                + "\(StoryRail.shortDate(item.submittedAt))提出\(unreadKind == nil ? "、既読" : "")")
+                        railButton(item, at: index, in: items)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -379,17 +419,39 @@ struct StoryHomeView: View {
         }
     }
 
+    private func railButton(_ item: FeedRSS.Item, at index: Int, in items: [FeedRSS.Item]) -> some View {
+        let company = CompanyRef(item)
+        let unreadKind = read.unreadKind(code: item.code, in: feed.items)
+        return Button {
+            open(items.map(CompanyRef.init), at: index, from: .rail)
+        } label: {
+            StoryAvatarTile(
+                company: company,
+                unreadKind: unreadKind,
+                caption: "\(item.reportKind.shortName) \(StoryRail.shortDate(item.submittedAt))",
+                size: railSize,
+                onIconFrame: iconFrameRecorder(.rail, code: item.code),
+                iconHidden: iconIsAway(.rail, code: item.code)
+            )
+            .frame(width: railSize + 4)
+        }
+        .buttonStyle(.plain)
+        // 画面に出た会社は、開く前に最初のカードの分を読み込んでおく。
+        .onAppear { StoryPrefetcher.shared.prefetch(code: item.code) }
+        .accessibilityLabel(
+            "\(Format.displayName(company.name, fallback: company.code))、\(item.reportKind.fullName)、"
+                + "\(StoryRail.shortDate(item.submittedAt))提出\(unreadKind == nil ? "、既読" : "")")
+    }
+
     private func rebuildRail() {
         railCodes = StoryRail.order(items: feed.items, read: read)
     }
 
     // MARK: - リスト
 
-    /// 縦向きは 4 列。横向き（高さが compact）は 8 列。
+    /// 4 列。横長の画面はリストが右半分に入るので、同じ 4 列。
     private var columns: [GridItem] {
-        Array(
-            repeating: GridItem(.flexible(), spacing: 6, alignment: .top),
-            count: verticalSizeClass == .compact ? 8 : 4)
+        Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: 4)
     }
 
     @ViewBuilder
@@ -405,12 +467,12 @@ struct StoryHomeView: View {
                 .bltCardSurface()
                 .padding(.horizontal, 12)
         } else {
-            LazyVGrid(columns: columns, spacing: 14) {
+            LazyVGrid(columns: columns, spacing: isWide ? 8 : 14) {
                 ForEach(Array(watched.enumerated()), id: \.element.persistentModelID) { index, item in
                     let company = CompanyRef(item)
                     let unreadKind = read.unreadKind(code: item.code, in: feed.items)
                     StoryAvatarTile(
-                        company: company, unreadKind: unreadKind, caption: item.code, size: Self.gridIconSize,
+                        company: company, unreadKind: unreadKind, caption: item.code, size: gridSize,
                         onIconFrame: iconFrameRecorder(.list, code: item.code),
                         iconHidden: iconIsAway(.list, code: item.code)
                     )
@@ -446,7 +508,7 @@ struct StoryHomeView: View {
             if trashVisible {
                 trashZone
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else {
+            } else if onOpenCompany == nil {
                 searchButton
                     .transition(.opacity)
             }
@@ -506,6 +568,11 @@ struct StoryHomeView: View {
     ) {
         guard companies.indices.contains(index), story == nil else { return }
         let company = companies[index]
+        if let onOpenCompany {
+            read.markRead(code: company.code, in: feed.items)
+            onOpenCompany(company)
+            return
+        }
         storyCompany = company
         // アイコンの場所から、角丸の枠が広がって全画面になる。アイコンが分からなければ、少し小さい枠から広げる。
         // ストーリーは透明から濃くなりながら広がり、アイコンは縁から抜け出して見出しのアイコンの位置へ移る。
@@ -799,7 +866,7 @@ struct StoryHomeView: View {
         if draggingCode != nil, let company = floatingCompany {
             let grab = dragGrab ?? .zero
             StoryAvatarTile(
-                company: company, unreadKind: floatingUnreadKind, caption: company.code, size: Self.gridIconSize)
+                company: company, unreadKind: floatingUnreadKind, caption: company.code, size: gridSize)
                 .frame(width: floatSize.width, height: floatSize.height)
                 .scaleEffect(floatScale)
                 .opacity(floatOpacity)

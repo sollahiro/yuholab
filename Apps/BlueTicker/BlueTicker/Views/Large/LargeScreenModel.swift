@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 大画面（`horizontalSizeClass == .regular`。iPhone Duo を開いた内側など）の UI 状態。
-/// `RootView` が持ち、サイズクラスが変わってもタブ・選択中の銘柄・表示モードを失わない。
+/// `RootView` が持ち、サイズクラスが変わっても選択中の銘柄・表示モードを失わない。
 /// compact の `NavigationPath` は読み戻せないので、閉じる／開くときの対応づけはここの型付き状態で行う。
 @MainActor
 @Observable
@@ -10,21 +10,25 @@ final class LargeScreenModel {
 
     /// 銘柄を開いているときの見せ方。
     enum Mode {
-        /// 左に一覧（検索・リスト）、右に銘柄画面（分析カード 2 列）。
+        /// 1 社を全面に（1 テーマを左右に分けて並べる）。
         case detail
-        /// 銘柄画面だけを全面に。収益構造のウォーターフォールを大きく出す。
-        case full
-        /// 左右に別々の銘柄画面。
+        /// 左右に 1 社ずつ、同じテーマの同じ半分を並べる。
         case dual
     }
 
-    /// ホーム・リストそれぞれの、開いている銘柄と見せ方。
+    /// 開いている銘柄と見せ方。
     struct Pane: Equatable {
         var company: CompanyRef?
         var mode: Mode = .detail
         /// `.dual` の右ペイン。
         var second: CompanyRef?
         var focus: Side = .left
+        /// 出しているテーマ。
+        var theme: RegularTheme = .earning
+        /// 2 社比較で出している、テーマの前半（0）か後半（1）。1 社の表示は両方を左右に並べる。
+        var part = 0
+        /// 地域の推移を構成比（100%）で出すか。2 社比較は両方いっしょに切り替える。
+        var regionMode: BarMode = .amount
 
         /// 閉じて外側（compact）へ戻すときに残す銘柄。2 つ表示ならフォーカス側。
         var focusedCompany: CompanyRef? {
@@ -33,47 +37,42 @@ final class LargeScreenModel {
         }
     }
 
-    var home = Pane()
-    var list = Pane()
+    var pane = Pane()
 
-    /// compact で最後に開いていた銘柄（タブ番号 → 銘柄）。開く（compact → regular）ときに右ペインへ引き継ぐ。
-    var compactCompany: [Int: CompanyRef] = [:]
+    /// 閉じたときの見せ方。開き直したときに、同じ会社のままなら 2 社比較まで戻す。
+    private var folded: Pane?
 
-    func pane(_ tab: Int) -> Pane { tab == 0 ? home : list }
-
-    func update(_ tab: Int, _ change: (inout Pane) -> Void) {
-        if tab == 0 { change(&home) } else { change(&list) }
-    }
+    func update(_ change: (inout Pane) -> Void) { change(&pane) }
 
     /// 銘柄を開く。2 つ表示ならフォーカス側のペインを入れ替える。
-    func open(_ company: CompanyRef, tab: Int) {
-        update(tab) { pane in
-            if pane.mode == .dual {
-                if pane.focus == .right { pane.second = company } else { pane.company = company }
-            } else {
-                pane.company = company
-            }
+    func open(_ company: CompanyRef) {
+        // 閉じたあとに開く会社は、最初のページから。
+        if pane.company == nil { pane = Pane() }
+        if pane.mode == .dual, pane.focus == .right {
+            pane.second = company
+        } else {
+            pane.company = company
         }
     }
 
-    /// 閉じる（regular → compact）。内側の画面に対応する外側の画面へ。
-    func prepareForCompact() {
-        compactCompany[0] = home.focusedCompany
-        compactCompany[1] = list.focusedCompany
-        home.mode = .detail
-        list.mode = .detail
+    /// 閉じる（regular → compact）。見ていた会社を返し、外側はその会社のストーリーを出す。
+    func fold() -> CompanyRef? {
+        folded = pane
+        return pane.company == nil ? nil : pane.focusedCompany
     }
 
-    /// 開く（compact → regular）。外側で開いていた銘柄を右ペインへ。
-    func adoptCompact() {
-        for tab in [0, 1] {
-            let company = compactCompany[tab]
-            update(tab) {
-                $0.company = company
-                $0.mode = .detail
-                $0.second = nil
-                $0.focus = .left
-            }
+    /// 開く（compact → regular）。`company` は外側で開いていた会社（何も開いていなければ nil）。
+    /// 閉じる前と同じ会社なら、2 社比較・テーマ・ページをそのまま戻す。
+    func unfold(showing company: CompanyRef?) {
+        let saved = folded
+        folded = nil
+        if let company, let saved, saved.focusedCompany?.code == company.code {
+            pane = saved
+        } else {
+            pane.company = company
+            pane.second = nil
+            pane.mode = .detail
+            pane.focus = .left
         }
     }
 }
@@ -110,7 +109,7 @@ enum SideControls {
 enum LargeMetrics {
     static let paneEdge: CGFloat = 8
     /// 左の一覧ペイン（検索・リスト・ランキング）の背景。右のコンテンツ（`Theme.shell`）より一段明るくして区別する。
-    /// 既存のトークン `Theme.control` を使う（新しい色は足さない）。2 つ表示の「操作中」の青み（`DualTickerView`）とは別。
+    /// 既存のトークン `Theme.control` を使う（新しい色は足さない）。
     static let listPaneFill = Theme.control
 }
 

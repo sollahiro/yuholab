@@ -177,7 +177,13 @@ let missingRegionKey = "missing|total"
 /// 系列の色も積み順も持たない棒。
 private let neutralKeys: Set<String> = [singleSegmentKey, missingRegionKey]
 
+/// どこか特定できない「その他」の名前。地図で塗らないのと同じく、グラフと表でも灰色にする。
+/// 「その他（アジア）」のように範囲が分かる区分は色を付ける。
+private let othersLabels: Set<String> = ["その他", "その他の地域", "その他地域", "その他の国", "その他の国・地域"]
+
 enum StackedLayout {
+    /// 「その他」の色番号。
+    static let othersColorIndex = -2
     static let barWidthRatio = 0.6
     static let headroom = 0.12
     /// 系列の色の数（`BreakdownPalette` の色数と同じ）。1 列に最大 9 区分の会社がある。
@@ -189,7 +195,11 @@ enum StackedLayout {
 
     /// `normalized` は 100% 積み上げ棒（各列の正の区分の合計を同じ高さにそろえる）。縦軸は 0〜100%。
     /// マイナスの区分がある会社は合計が定まらないので、`normalized` でも通常の積み上げで描く。
-    static func make(columns: [BreakdownColumnInput], normalized requested: Bool = false) -> BreakdownLayout {
+    /// `range` は縦軸を少なくともこの範囲まで広げる（2 社の目盛りをそろえるとき）。
+    static func make(
+        columns: [BreakdownColumnInput], normalized requested: Bool = false,
+        range: (min: Double, max: Double)? = nil
+    ) -> BreakdownLayout {
         let n = columns.count
         guard n > 0 else {
             return BreakdownLayout(
@@ -361,7 +371,10 @@ enum StackedLayout {
         }
         var colorIndex: [String: Int] = [:]
         for seen in ordered {
-            colorIndex[seen.id] = neutralKeys.contains(seen.id) ? -1 : (rootColor[colorRoot(seen.id)] ?? 0)
+            colorIndex[seen.id] =
+                neutralKeys.contains(seen.id)
+                ? -1
+                : othersLabels.contains(seen.label) ? othersColorIndex : (rootColor[colorRoot(seen.id)] ?? 0)
         }
         let series = ordered.map {
             BreakdownSeries(id: $0.id, label: $0.label, colorIndex: colorIndex[$0.id] ?? 0)
@@ -372,8 +385,8 @@ enum StackedLayout {
         let negatives = items.map { $0.filter { $0.value < 0 }.reduce(0) { $0 - $1.value } }
         let normalized = requested && !negatives.contains { $0 > 0 } && totals.contains { $0 > 0 }
         let nets = items.map { $0.reduce(0) { $0 + $1.value } }
-        let maxTotal = totals.max() ?? 0
-        let maxNegative = negatives.max() ?? 0
+        let maxTotal = max(totals.max() ?? 0, range?.max ?? 0)
+        let maxNegative = max(negatives.max() ?? 0, -(range?.min ?? 0))
         let span = maxTotal + maxNegative
         let scale = span > 0 ? (1 - headroom) / span : 0
         /// 列ごとの縮尺。100% 棒は各列の合計が同じ高さになる。

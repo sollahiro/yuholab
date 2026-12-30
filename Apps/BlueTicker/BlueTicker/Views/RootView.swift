@@ -4,7 +4,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var tab = 0
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var searchQuery = ""
     @State private var feedSession = FeedSession()
     /// 大画面（regular 幅）の状態。開閉・回転でサイズクラスが変わっても失わないよう、ここで持つ。
@@ -19,7 +19,8 @@ struct RootView: View {
     var body: some View {
         Group {
             if isRegular {
-                regularTabs
+                // 大画面はタブの無い 1 画面。左に検索とリスト、右にフィード。会社を開くと全面の会社画面。
+                RegularHomeView(model: large, feed: feedSession, query: $searchQuery)
             } else {
                 // iPhone はタブバーの無い 1 画面（最近の有報のレール・リスト・下の検索）。
                 StoryHomeView(feed: feedSession, story: $story, storyCompany: $storyCompany)
@@ -38,18 +39,13 @@ struct RootView: View {
         }
         .onChange(of: isRegular) { _, regular in
             if regular {
-                // 開く: ストーリーで見ていた会社をホームの右ペインへ。
-                large.compactCompany = [:]
-                if story != nil, let storyCompany {
-                    large.compactCompany[0] = storyCompany
-                }
+                // 開く: ストーリーで見ていた会社を出す。
+                large.unfold(showing: story == nil ? nil : storyCompany)
                 story = nil
                 storyCompany = nil
-                large.adoptCompact()
             } else {
                 // 閉じる: 内側で開いていた会社のストーリーを開く。
-                large.prepareForCompact()
-                if let company = large.compactCompany[0] ?? large.compactCompany[1] {
+                if let company = large.fold() {
                     storyCompany = company
                     story = StorySession(companies: [company], index: 0)
                 }
@@ -62,21 +58,6 @@ struct RootView: View {
         }
     }
 
-    private var isRegular: Bool { horizontalSizeClass == .regular }
-
-    /// 大画面はタブ（ホーム・リスト）のまま。左に一覧、右に銘柄画面。
-    private var regularTabs: some View {
-        TabView(selection: $tab) {
-            RegularHomeView(model: large, feed: feedSession, query: $searchQuery)
-                .tabItem { Label("ホーム", systemImage: "house") }
-                .tag(0)
-
-            RegularListView(model: large)
-                .tabItem { Label("リスト", systemImage: "list.bullet") }
-                .tag(1)
-        }
-        .toolbarBackground(.hidden, for: .tabBar)
-        // 下へスクロールするとタブバーを丸く縮めて端へ寄せる。
-        .tabBarMinimizeBehavior(.onScrollDown)
-    }
+    /// 大画面は縦横とも regular のとき（iPhone Duo を開いた内側）。横向きの大きい iPhone は幅が regular でも高さが足りないので、含めない。
+    private var isRegular: Bool { horizontalSizeClass == .regular && verticalSizeClass == .regular }
 }

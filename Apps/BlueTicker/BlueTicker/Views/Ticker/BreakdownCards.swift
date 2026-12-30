@@ -334,7 +334,7 @@ private struct RegionOmittedCard: View {
 }
 
 /// 積み上げ棒（金額）と 100% 積み上げ棒（構成比）の切り替え。
-private enum BarMode: String, CaseIterable, Identifiable {
+enum BarMode: String, CaseIterable, Identifiable {
     case amount = "積み上げ"
     case share = "100%"
 
@@ -349,7 +349,7 @@ private enum BarMode: String, CaseIterable, Identifiable {
     }
 }
 
-private struct BarModePicker: View {
+struct BarModePicker: View {
     @Binding var mode: BarMode
 
     var body: some View {
@@ -419,6 +419,14 @@ private struct RegionCard: View {
     @State private var selected: Int?
     /// 地図があるときは地図から始める（切り替えでグラフ＝年次推移）。
     @State private var showMap: Bool
+    @Environment(\.shortCharts) private var short
+
+    /// 右の欄に出す、選んでいる年の構成比。
+    private var sideItems: [StorySideItem] {
+        BreakdownSummary.columnRows(columns: model.columns, layout: model.layout, index: selectedIndex).map {
+            StorySideItem(title: $0.label, color: BreakdownPalette.color($0.colorIndex), value: shareText($0.share))
+        }
+    }
 
     init(model: RegionCardModel, salesName: String) {
         self.model = model
@@ -451,16 +459,22 @@ private struct RegionCard: View {
     var body: some View {
         AnalysisCard(title: "地域別\(salesName)", accessory: accessory) {
             if showMap, let map = model.map {
+                // 横長の小さい画面は下が空くので、地図を少し下げる。
                 RegionMapPanel(model: map, salesName: salesName)
+                    .padding(.top, short ? 56 : 0)
             } else {
                 StackedBarChart(
                     layout: layout, accessibilityText: "地域別\(salesName)の年次推移",
                     axisRange: (model.layout.axisMin, model.layout.axisMax),
                     selected: selectedIndex, onSelect: { selected = $0 })
-                YearTables(count: model.columns.count, selected: selectedIndex) { index in
-                    RegionYearTable(model: model, salesName: salesName, index: index)
+                if short {
+                    Color.clear.frame(height: 0).preference(key: StorySideItemsKey.self, value: sideItems)
+                } else {
+                    YearTables(count: model.columns.count, selected: selectedIndex) { index in
+                        RegionYearTable(model: model, salesName: salesName, index: index)
+                    }
                 }
-                if model.columns.contains(where: \.isMissingYear) {
+                if !short, model.columns.contains(where: \.isMissingYear) {
                     MissingYearLegend(salesName: salesName)
                 }
             }
@@ -607,7 +621,9 @@ enum BreakdownPalette {
 
     /// 負の番号（単一セグメントの棒）は系列の色を持たず、中立色。
     static func color(_ index: Int) -> Color {
-        index < 0 ? Theme.textMuted.opacity(0.55) : colors[index % colors.count]
+        // 「その他」は地図の一覧と同じ薄い灰色。
+        if index == StackedLayout.othersColorIndex { return Theme.textMuted.opacity(0.35) }
+        return index < 0 ? Theme.textMuted.opacity(0.55) : colors[index % colors.count]
     }
 
     static func markText(_ mark: BreakdownMark) -> String? {
@@ -649,7 +665,7 @@ enum BreakdownFormat {
 
 /// 年次の積み上げ棒。棒と、年の間の帯（サーバーの `reorg_flows`）と、棒の中の印（再編・終了・分割）を `Canvas` で描く。
 /// 配置は `StackedLayout`（`swift test` 済み）が決める。0 の線は太く明るくする。
-private struct StackedBarChart: View {
+struct StackedBarChart: View {
     var layout: BreakdownLayout
     var accessibilityText: String
     /// 金額の縦軸の下端と上端。100% 棒に切り替えてもグラフの幅を変えないために、左の余白はこの金額の目盛りで決める。
@@ -659,20 +675,27 @@ private struct StackedBarChart: View {
     /// 棒（年）をタップしたとき。
     var onSelect: ((Int) -> Void)? = nil
     @State private var width: CGFloat = 0
+    @Environment(\.chartColumnLeading) private var columnLeading
+    @Environment(\.shortCharts) private var short
+    @Environment(\.tightCharts) private var tight
 
-    private let chartHeight: CGFloat = 220
+    private var chartHeight: CGFloat { short ? 250 : (columnLeading == nil ? 220 : (tight ? 110 : 150)) }
+    /// 低いグラフは、いちばん高い棒の上の金額が切れないように上を空ける。
+    private var topBand: CGFloat { tight ? 10 : 0 }
     private let baseLabelBand: CGFloat = 22
     /// 年ラベルの下に「再編」を出す年があるときだけ、下の余白を広げる。
     private var labelBand: CGFloat { layout.columnReorged.contains(true) ? baseLabelBand + 12 : baseLabelBand }
     /// 縦軸の文字を置く左の余白。金額と構成比で同じ幅にする。
     private var axisInset: CGFloat {
+        if let columnLeading { return columnLeading }
         let axis = Format.yenAxis([axisRange.min, axisRange.max])
         return AxisText.width(axis.ticks.map { axis.label($0) } + ["100%"])
     }
 
     var body: some View {
         Canvas { context, size in
-            let plotHeight = size.height - labelBand
+            let plotHeight = size.height - labelBand - topBand
+            context.translateBy(x: 0, y: topBand)
             let plotWidth = size.width - axisInset
             // 100% 棒の縦軸は構成比。棒の上の合計の単位は金額の最大から決める。
             let amountAxis = Format.yenAxis(
@@ -766,11 +789,18 @@ private struct StackedBarChart: View {
                 // 棒の上の数字は区分の合計（マイナスの区分を差し引いた値）。折れ線の点と同じ値。
                 let top = layout.bars[index].filter { $0.value > 0 }.map(\.y).min() ?? layout.zeroY
                 let net = index < layout.columnNets.count ? layout.columnNets[index] : layout.columnTotals[index]
-                context.draw(
-                    context.resolve(
-                        Text(amountAxis.text(net)).font(.caption2.monospacedDigit())
-                            .foregroundStyle(Theme.text)),
-                    at: CGPoint(x: x(center), y: y(top) - 9), anchor: .center)
+                let total = context.resolve(
+                    Text(amountAxis.text(net)).font(.caption2.monospacedDigit())
+                        .foregroundStyle(Theme.text))
+                // 端の棒の数字は、枠の外で切れないよう内側へ寄せる。
+                let half = total.measure(in: size).width / 2
+                // 大画面で金額が隣と詰まる幅のときは、最新の年だけに出す（ほかの年は表にある）。
+                let crowded =
+                    columnLeading != nil && plotWidth / CGFloat(max(layout.columnCenters.count, 1)) < half * 2 + 10
+                if !crowded || index == layout.columnCenters.count - 1 {
+                    context.draw(
+                        total, at: CGPoint(x: min(x(center), size.width - half), y: y(top) - 9), anchor: .center)
+                }
             }
 
             // マイナスの区分がある会社だけ、区分合計の折れ線を重ねる（無いときは棒の上端と同じ高さで重複する）。

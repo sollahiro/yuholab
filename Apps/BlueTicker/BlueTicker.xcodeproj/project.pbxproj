@@ -52,10 +52,9 @@
 		AA0000000000000000000050 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000050 /* AppIcon.icon */; };
 		AA0000000000000000000100 /* LargeScreenModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000100 /* LargeScreenModel.swift */; };
 		AA0000000000000000000101 /* CompanySearchPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000101 /* CompanySearchPanel.swift */; };
-		AA0000000000000000000102 /* RegularTickerPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000102 /* RegularTickerPane.swift */; };
-		AA0000000000000000000103 /* DualTickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000103 /* DualTickerView.swift */; };
+		AA0000000000000000000102 /* RegularCompanyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000102 /* RegularCompanyView.swift */; };
+		AA0000000000000000000103 /* RegularThemePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000103 /* RegularThemePanel.swift */; };
 		AA0000000000000000000104 /* RegularHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000104 /* RegularHomeView.swift */; };
-		AA0000000000000000000105 /* RegularListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000105 /* RegularListView.swift */; };
 		AA0000000000000000000201 /* StoryHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000201 /* StoryHomeView.swift */; };
 		AA0000000000000000000202 /* StoryViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000202 /* StoryViewer.swift */; };
 		AA0000000000000000000203 /* StoryModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000203 /* StoryModels.swift */; };
@@ -112,10 +111,9 @@
 		BB0000000000000000000050 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		BB0000000000000000000100 /* LargeScreenModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LargeScreenModel.swift; sourceTree = "<group>"; };
 		BB0000000000000000000101 /* CompanySearchPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanySearchPanel.swift; sourceTree = "<group>"; };
-		BB0000000000000000000102 /* RegularTickerPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegularTickerPane.swift; sourceTree = "<group>"; };
-		BB0000000000000000000103 /* DualTickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DualTickerView.swift; sourceTree = "<group>"; };
+		BB0000000000000000000102 /* RegularCompanyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegularCompanyView.swift; sourceTree = "<group>"; };
+		BB0000000000000000000103 /* RegularThemePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegularThemePanel.swift; sourceTree = "<group>"; };
 		BB0000000000000000000104 /* RegularHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegularHomeView.swift; sourceTree = "<group>"; };
-		BB0000000000000000000105 /* RegularListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegularListView.swift; sourceTree = "<group>"; };
 		BB0000000000000000000201 /* StoryHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryHomeView.swift; sourceTree = "<group>"; };
 		BB0000000000000000000202 /* StoryViewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryViewer.swift; sourceTree = "<group>"; };
 		BB0000000000000000000203 /* StoryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryModels.swift; sourceTree = "<group>"; };
@@ -303,10 +301,9 @@
 			children = (
 				BB0000000000000000000100 /* LargeScreenModel.swift */,
 				BB0000000000000000000101 /* CompanySearchPanel.swift */,
-				BB0000000000000000000102 /* RegularTickerPane.swift */,
-				BB0000000000000000000103 /* DualTickerView.swift */,
+				BB0000000000000000000102 /* RegularCompanyView.swift */,
+				BB0000000000000000000103 /* RegularThemePanel.swift */,
 				BB0000000000000000000104 /* RegularHomeView.swift */,
-				BB0000000000000000000105 /* RegularListView.swift */,
 			);
 			path = Large;
 			sourceTree = "<group>";
@@ -438,10 +435,9 @@
 				AA0000000000000000000041 /* FeedRSSStore.swift in Sources */,
 				AA0000000000000000000100 /* LargeScreenModel.swift in Sources */,
 				AA0000000000000000000101 /* CompanySearchPanel.swift in Sources */,
-				AA0000000000000000000102 /* RegularTickerPane.swift in Sources */,
-				AA0000000000000000000103 /* DualTickerView.swift in Sources */,
+				AA0000000000000000000102 /* RegularCompanyView.swift in Sources */,
+				AA0000000000000000000103 /* RegularThemePanel.swift in Sources */,
 				AA0000000000000000000104 /* RegularHomeView.swift in Sources */,
-				AA0000000000000000000105 /* RegularListView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
