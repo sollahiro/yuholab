@@ -1177,12 +1177,19 @@ private struct StoryCardFrame: ViewModifier, Animatable {
         }
     }
 
-    /// 描く枠。閉じる先が今の位置より上のときは、上の端を今の高さに保ったまま縮む（丸へはアイコンだけが上がる）。
-    /// 丸へ寄せると、下げて離した直後に枠が上へ跳ね返って見える。枠は丸に着く前に透けて消える。
+    /// 描く枠。下げて離したあと、閉じる先が上の方（レール・リストの一番上の段）のときは、上の端を離した高さに
+    /// 保ったまま縮む（丸へはアイコンだけが動く）。丸へ寄せると、枠が離した直後に上へ跳ね返ったり揺れたりして見える。
+    /// 枠は丸に着く前に透けて消える。
     private var placedRect: CGRect {
-        guard let path, path.to.minY < path.from.minY else { return rect }
-        return rect.offsetBy(dx: 0, dy: max(path.from.minY - rect.minY, 0))
+        // `from.minY` が 0 なのは、閉じるボタンなど全画面から閉じるとき。
+        guard let path, path.from.minY > 0 else { return rect }
+        let screenHeight = screen.height + insets.top + insets.bottom
+        guard path.to.minY < path.from.minY || path.to.midY < screenHeight * Self.holdTopRatio else { return rect }
+        return rect.offsetBy(dx: 0, dy: path.from.minY - rect.minY)
     }
+
+    /// 閉じる先の中心が画面の上からこの割合より上なら、枠の上の端を保つ。
+    private static let holdTopRatio: CGFloat = 0.42
 
     func body(content: Content) -> some View {
         let rect = placedRect
