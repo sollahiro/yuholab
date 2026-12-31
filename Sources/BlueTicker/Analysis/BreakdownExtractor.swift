@@ -718,6 +718,37 @@ enum BreakdownExtractor {
         return false
     }
 
+    private static let perSegmentGeographyCaptionPattern = try! NSRegularExpression(
+        pattern: "事業における(営業収益|売上高|経常収益)(?![のはがをに、。])")
+
+    /// 地域ごとの情報が、全社の表ではなく「〇〇事業における営業収益」のようなセグメントごとの表に
+    /// 分かれているか（7162）。そのうち1つの表は全社の地域別ではない。
+    static func geographyTablesArePerSegment(xbrlDir: URL) -> Bool {
+        for root in XBRLUtils.xbrlSearchRoots(in: xbrlDir) {
+            for file in XBRLUtils.findXbrlFiles(in: root) {
+                guard let data = try? Data(contentsOf: file) else { continue }
+                let collector = TextBlockSAXCollector(targetTags: segmentNoteOmissionTextBlockTags)
+                let parser = XMLParser(data: data)
+                parser.delegate = collector
+                parser.parse()
+                for block in collector.blocks where !(block.contextRef?.contains("Prior") ?? false) {
+                    let text = (try? SwiftSoup.parse(block.content))
+                        .map { bs4Text($0, strip: false) } ?? block.content
+                    if textShowsPerSegmentGeographyTables(text) { return true }
+                }
+            }
+        }
+        return false
+    }
+
+    /// 地域ごとの情報の後ろに、事業を名指しした見出しが2つ以上ある（純関数）。
+    static func textShowsPerSegmentGeographyTables(_ text: String) -> Bool {
+        guard let start = text.range(of: "地域ごとの情報") else { return false }
+        let section = String(text[start.upperBound...])
+        return perSegmentGeographyCaptionPattern.numberOfMatches(
+            in: section, range: NSRange(section.startIndex..., in: section)) >= 2
+    }
+
     private static let geographyRegionNamePattern = try! NSRegularExpression(pattern: "日本|本邦|国内")
     private static let groupedAmountPattern = try! NSRegularExpression(pattern: "[0-9０-９]{1,3}([,，][0-9０-９]{3})+")
     private static let geographySalesSectionPattern = try! NSRegularExpression(

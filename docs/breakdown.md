@@ -197,3 +197,5 @@ v2（`breakdown-interest-bearing-debt-v2`）: 行と合計が変わる変更（�
 - 2026-12-20: `segment` 年次 `/waterfall/segment` と、年のつなぎの取り込み（`company_segment_transitions`、再編の Jev 判定）を廃止した（breaking。`apiSkillsSchemaVersion` 36）。最新年度は `axis=segment`、過去年度は `doc_id` で引く。
 - 2026-12-21: `employees` 軸（従業員数のセグメント別内訳）と、セグメント軸の `employees_join` の算出を廃止した（breaking。`axis=employees` は 404、`apiSkillsSchemaVersion` 39）。従業員数の合計は financials の `employees`。既存の `company_breakdowns` の employees 行は別途削除する。
 - 2026-12-26: `segment` 年次 `/waterfall/segment` を、年のつなぎ表（`company_segment_transitions`）なしで復活した（互換追加）。格納済みの複数年の書類を並べ、同じ `segment_key` の行を `series[]` にまとめるだけ。つなぎ・再編の判定は戻さない。
+
+地域別で分母が表の合計（`llm_table_subtotal`）になり、地域ごとの情報が「〇〇事業における営業収益」のようなセグメントごとの表に分かれている書類は、1事業の表を全社の値にせず `needs_review`（`geography_per_segment_tables`。7162）。
