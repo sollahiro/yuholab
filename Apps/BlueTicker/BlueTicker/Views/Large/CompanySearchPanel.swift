@@ -57,7 +57,7 @@ struct CompanySearchPanel: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(Theme.textMuted)
                 .accessibilityHidden(true)
-            TextField("会社名・銘柄コード", text: $query)
+            TextField("会社名・コード・キーワード", text: $query)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
