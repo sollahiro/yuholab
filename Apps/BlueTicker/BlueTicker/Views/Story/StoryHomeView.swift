@@ -1036,9 +1036,14 @@ private struct StorySearchView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            // `.interactively` は指がキーボードに届くまで閉じない。スクロールを始めたら閉じて、検索バーを下へ収める。
-            .scrollDismissesKeyboard(.immediately)
-            searchBar
+            // スクロールを始めたらキーボードを閉じて、検索バーを下へ収める。`.immediately` は一瞬で消えて見えるので、
+            // エンターと同じくフォーカスを外して OS の閉じる動きに任せる。`.interactively` は指が届くまで閉じない。
+            .scrollDismissesKeyboard(.never)
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting, focused { focused = false }
+            }
+            // 下に帯を作らず、一覧を検索バーとバツの後ろまで続ける（ホームの検索ボタンと同じ）。末尾の余白は自動で空く。
+            .safeAreaInset(edge: .bottom, spacing: 0) { searchBar }
         }
         .background(Theme.shell.ignoresSafeArea())
         .onAppear {
