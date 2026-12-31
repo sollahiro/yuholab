@@ -1036,7 +1036,8 @@ private struct StorySearchView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.interactively)
+            // `.interactively` は指がキーボードに届くまで閉じない。スクロールを始めたら閉じて、検索バーを下へ収める。
+            .scrollDismissesKeyboard(.immediately)
             searchBar
         }
         .background(Theme.shell.ignoresSafeArea())
