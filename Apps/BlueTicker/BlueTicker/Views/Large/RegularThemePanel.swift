@@ -108,23 +108,20 @@ struct RegularThemePanel: View {
         if part == 0 {
             PerformanceSection(years: years, currency: c.currency, salesName: c.salesName)
                 .environment(\.chartPeerYears, other)
-            let scale = rows.commonScale(\.sales, \.netProfit, \.businessProfit)
-            let profit: AnalysisTableRow = rows.showsOperatingProfitOnly
-                ? rows.amount("営業利益", scale: rows.commonScale(\.operatingProfit)) { $0.operatingProfit }
-                : rows.amount(c.isBank ? "業務純益" : "事業利益", scale: scale) { $0.businessProfit }
+            let scale = rows.commonScale(\.sales, \.netProfit, \.operatingProfit)
             AlignedYearTable(
                 years: years, leading: leading,
                 rows: [
                     .init(rows.amount(c.salesName, scale: scale) { $0.sales }, color: ChartStyle.primaryBar),
-                    .init(profit),
+                    .init(rows.amount(c.isBank ? "業務純益" : "営業利益", scale: scale) { $0.operatingProfit }),
                     .init(rows.amount("純利益", scale: scale) { $0.netProfit }, color: ChartStyle.primaryBar),
                 ])
         } else {
-            BusinessProfitSection(years: years, currency: c.currency, isBank: c.isBank)
+            ProfitMarginSection(years: years, currency: c.currency, isBank: c.isBank)
                 .environment(\.chartPeerYears, other)
             AlignedYearTable(
                 years: years, leading: leading,
-                rows: rows.businessProfit(isBank: c.isBank).dropFirst().map { row in
+                rows: rows.operatingProfit(isBank: c.isBank).dropFirst().map { row in
                     AlignedYearTable.Row(row, color: Self.marginColor(row.label))
                 })
         }
@@ -134,7 +131,7 @@ struct RegularThemePanel: View {
     private static func marginColor(_ label: String) -> Color {
         if label.hasPrefix("粗利") || label.hasPrefix("業務粗利") { return ChartStyle.line }
         if label.hasPrefix("純利益") { return Theme.growthTint }
-        return BusinessProfitSection.businessProfitColor
+        return ProfitMarginSection.operatingProfitColor
     }
 
     // MARK: 地域

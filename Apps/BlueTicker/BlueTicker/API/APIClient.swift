@@ -71,16 +71,16 @@ actor APIClient {
     private var lastReconcile: [String: Date] = [:]
     static let reconcileInterval: TimeInterval = 30 * 60
 
-    /// 財務（waterfall）と shares の書類が食い違っているとき、片方の端末キャッシュが古いかもしれないので、
+    /// 財務と shares の書類が食い違っているとき、片方の端末キャッシュが古いかもしれないので、
     /// その会社のその2つだけ古い扱いにして取り直す。間隔内に試し済みなら nil（何もしない）。
     /// 戻り値は取り直した組。取り直しに失敗したら nil（古い応答のまま表示を続ける）。
     func reconcileFinancialsAndShares(code: String) async -> (financials: FinancialsResponse, shares: SharesResponse)? {
         let now = Date()
         if let last = lastReconcile[code], now.timeIntervalSince(last) < Self.reconcileInterval { return nil }
         lastReconcile[code] = now
-        await cache.markStale(containing: "_v1_companies_\(code)_waterfall")
+        await cache.markStale(containing: "_v1_companies_\(code)_financials")
         await cache.markStale(containing: "_v1_companies_\(code)_shares")
-        guard let freshFinancials = try? await waterfall(code: code), let freshShares = try? await shares(code: code) else {
+        guard let freshFinancials = try? await financials(code: code), let freshShares = try? await shares(code: code) else {
             return nil
         }
         return (freshFinancials, freshShares)
@@ -109,20 +109,12 @@ actor APIClient {
         await peek(path("v1/companies/\(code)/financials"))
     }
 
-    func cachedWaterfall(code: String) async -> FinancialsResponse? {
-        await peek(path("v1/companies/\(code)/waterfall"))
-    }
-
     func cachedOverview(code: String) async -> CompanyOverviewResponse? {
         await peek(path("v1/companies/\(code)/overview"))
     }
 
     func financials(code: String) async throws -> FinancialsResponse {
         try await get(path("v1/companies/\(code)/financials"), cacheTTL: ttl(for: code))
-    }
-
-    func waterfall(code: String) async throws -> FinancialsResponse {
-        try await get(path("v1/companies/\(code)/waterfall"), cacheTTL: ttl(for: code))
     }
 
     /// 直近5期の EPS・潜在株式調整後 EPS・BPS・発行済株式総数（`history`、最新年度が先頭）。未取り込みは 404。
@@ -241,12 +233,6 @@ actor APIClient {
             if await prefetchFailedRateLimit({
                 let _: FinancialsResponse = try await get(
                     path("v1/companies/\(code)/financials"),
-                    cacheTTL: ttl(for: code),
-                    hapisClass: .prefetch)
-            }) { return }
-            if await prefetchFailedRateLimit({
-                let _: FinancialsResponse = try await get(
-                    path("v1/companies/\(code)/waterfall"),
                     cacheTTL: ttl(for: code),
                     hapisClass: .prefetch)
             }) { return }

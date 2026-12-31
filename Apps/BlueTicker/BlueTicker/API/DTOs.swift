@@ -52,7 +52,7 @@ struct FirstHalfAmounts: Codable, Hashable {
     }
 }
 
-/// 公開 JSON の手書き。Summary（`/financials`）は水準値、Waterfall（`/waterfall`）はそれに増減分解を足す。
+/// 公開 JSON の手書き（`/financials`）。
 /// Core の内部型はコピーしない。画面が読むキーだけ持つ。
 struct FinancialsYear: Codable, Hashable, Identifiable {
     var fyEnd: String?
@@ -119,20 +119,6 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
     /// 期末の発行済株式総数（自己株式を控除する前）。単位は株。
     var issuedShares: Double?
 
-    var businessProfit: Double?
-    var businessProfitMargin: Double?
-    var businessProfitChange: Double?
-    var salesChangeImpact: Double?
-    var grossMarginChangeImpact: Double?
-    var sgaChangeImpact: Double?
-
-    /// 現金増減のブリッジ（Waterfall のみ）。CF の符号（収入が正、支出が負）。
-    /// cfo + cfi + cff + cfFxEffect + cfOtherCashChange = cfCashChange。
-    var cff: Double?
-    var cfFxEffect: Double?
-    var cfCashChange: Double?
-    var cfOtherCashChange: Double?
-
     var id: String { fyEnd ?? docId ?? financialPeriod ?? "" }
 
     enum CodingKeys: String, CodingKey {
@@ -179,16 +165,6 @@ struct FinancialsYear: Codable, Hashable, Identifiable {
         case netAssets = "net_assets"
         case eps
         case issuedShares = "issued_shares"
-        case businessProfit = "business_profit"
-        case businessProfitMargin = "business_profit_margin"
-        case businessProfitChange = "business_profit_change"
-        case salesChangeImpact = "sales_change_impact"
-        case grossMarginChangeImpact = "gross_margin_change_impact"
-        case sgaChangeImpact = "sga_change_impact"
-        case cff
-        case cfFxEffect = "cf_fx_effect"
-        case cfCashChange = "cf_cash_change"
-        case cfOtherCashChange = "cf_other_cash_change"
     }
 }
 
@@ -281,7 +257,7 @@ struct SharesResponse: Decodable, Sendable {
 
 extension SharesResponse {
     /// 財務の年度別 EPS を、最新有報の主要な経営指標等の推移（`history`）の値だけにする。
-    /// EPS の正本は `/shares` の `history`。`/financials`・`/waterfall` の `eps` は使わない
+    /// EPS の正本は `/shares` の `history`。`/financials` の `eps` は使わない
     /// （サーバーが `eps` を返さなくなっても同じ表示になる）。
     /// 推移表は会社によって一部の年度の分割・併合の遡及修正が抜けるので、純利益・BPS・発行済株式数から
     /// 未補正の年度を見つけて直す（`SplitAdjust`）。直した年度は `epsSplitFactor` に倍率を入れる。
