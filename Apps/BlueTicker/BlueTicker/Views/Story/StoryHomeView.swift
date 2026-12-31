@@ -145,31 +145,23 @@ struct StoryHomeView: View {
                 )
                 .id(story.id)
                 .ignoresSafeArea(.keyboard)
+                // 枠より先に掛ける（移るアイコンは透かさない）。
+                .opacity(cardOpacity)
                 .modifier(
                     StoryCardFrame(
                         rect: currentCardRect, corner: currentCardCorner, screen: screenFrame, insets: screenInsets,
-                        fade: closeFade)
+                        fade: closeFade,
+                        // 移るアイコンは枠と一緒に描く。別の View にすると、閉じ始めに枠より遅れて動き、枠の角から離れる。
+                        hero: hero,
+                        heroHeader: headerIconFrame.offsetBy(dx: screenFrame.minX, dy: screenFrame.minY),
+                        heroProgress: heroProgress,
+                        heroSticksToCard: isClosing,
+                        heroIcon: storyIcon?.code == hero?.company.code ? storyIcon?.icon : nil)
                 )
-                .opacity(cardOpacity)
                 .allowsHitTesting(!isClosing)
                 // 開くとき・閉じるときの動きは枠（StoryCardFrame）で描く。出し入れの瞬間は動かさない。
                 .transition(.identity)
                 .zIndex(2)
-            }
-            if story != nil, let hero {
-                StoryHeroIcon(
-                    company: hero.company,
-                    from: hero.from,
-                    header: headerIconFrame.offsetBy(dx: screenFrame.minX, dy: screenFrame.minY),
-                    card: hero.card ?? currentCardRect,
-                    full: fullCardRect,
-                    origin: screenFrame.origin,
-                    progress: heroProgress,
-                    preloaded: storyIcon?.code == hero.company.code ? storyIcon?.icon : nil
-                )
-                .allowsHitTesting(false)
-                .transition(.identity)
-                .zIndex(3)
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { screenFrame = $0 }
@@ -722,10 +714,10 @@ struct StoryHomeView: View {
             cardCorner = currentCardCorner
             cardRect = currentCardRect
             dismissDrag = .zero
-            // 透けずに縮み、アイコンの大きさに近づいたらほぼ消えている（縮む動きに合わせて透ける）。
+            // 透けずに縮み、アイコンがホームの丸に着く直前に消える（縮む動きに合わせて透ける）。
             let full = fullCardRect.width
             let end = target.width / max(full, 1)
-            closeFade = StoryCardFrame.Fade(upper: max(end + 0.3, 0.45), lower: end + 0.06)
+            closeFade = StoryCardFrame.Fade(upper: end + 0.25, lower: end)
             // 見出しのアイコンはストーリーから離れず、縮んでいくストーリーと同じ動きで、同時にホームのアイコンの位置へ入る。
             hero = iconImageFrame(source: story.source, code: current.code).map {
                 StoryHero(company: current, from: $0)
@@ -735,8 +727,9 @@ struct StoryHomeView: View {
         let duration = reduceMotion ? 0.01 : Self.closeDuration
         // 下へのスワイプで閉じるときは、離した瞬間から丸へ向かって縮み始めるよう、出だしの速い動きにする。
         let shrink: Animation = fromDrag ? .easeOut(duration: duration) : .snappy(duration: duration)
-        // 後ろの黒い幕は縮み始めと同時に薄くなり、すぐにホームが見えてくる（真っ黒のまま縮むコマを作らない）。
-        withAnimation(reduceMotion ? .linear(duration: 0.01) : .easeOut(duration: duration * 0.6)) {
+        // 後ろの黒い幕は縮み始めと同時に薄くなり、縮み終わりまで一定の速さでホームが透けて見えてくる
+        // （出だしの速い動きにすると、1〜2 コマでホームが急に現れて見える）。
+        withAnimation(.linear(duration: duration)) {
             scrimOpacity = 0
         }
         // ストーリーは縮んでいき、最後に透明になる。アイコンだけは透けない。
@@ -1154,12 +1147,25 @@ private struct StoryCardFrame: ViewModifier, Animatable {
     var screen: CGRect
     var insets: EdgeInsets
     var fade: Fade? = nil
+    var hero: StoryHero? = nil
+    /// 全画面のときの見出しのアイコン（グローバル座標）。
+    var heroHeader: CGRect = .zero
+    /// 移るアイコンの進み具合。0 はホームのアイコンの位置、1 はストーリーの見出しの位置。
+    var heroProgress: CGFloat = 1
+    /// `true`（閉じるとき）は、アイコンを終わり際まで枠の左上に付けたままにする。
+    var heroSticksToCard = false
+    var heroIcon: CompanyIcon? = nil
 
-    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat>> {
+    var animatableData:
+        AnimatablePair<
+            AnimatablePair<CGFloat, CGFloat>,
+            AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>>
+        >
+    {
         get {
             AnimatablePair(
                 AnimatablePair(rect.midX, rect.midY),
-                AnimatablePair(AnimatablePair(rect.width, rect.height), corner))
+                AnimatablePair(AnimatablePair(rect.width, rect.height), AnimatablePair(corner, heroProgress)))
         }
         set {
             let width = newValue.second.first.first
@@ -1167,7 +1173,8 @@ private struct StoryCardFrame: ViewModifier, Animatable {
             rect = CGRect(
                 x: newValue.first.first - width / 2, y: newValue.first.second - height / 2,
                 width: width, height: height)
-            corner = newValue.second.second
+            corner = newValue.second.second.first
+            heroProgress = newValue.second.second.second
         }
     }
 
@@ -1192,6 +1199,29 @@ private struct StoryCardFrame: ViewModifier, Animatable {
             .scaleEffect(scale, anchor: anchor)
             .offset(x: rect.midX - full.midX, y: rect.midY - full.midY)
             .opacity(opacity(scale: scale))
+            .overlay {
+                if let hero {
+                    heroView(hero, full: full, scale: scale)
+                        .allowsHitTesting(false)
+                        .transition(.identity)
+                }
+            }
+    }
+
+    /// ホームのアイコンと、枠に合わせて写した見出しのアイコンの間のアイコン。
+    private func heroView(_ hero: StoryHero, full: CGRect, scale: CGFloat) -> some View {
+        let headerX = rect.minX + (heroHeader.midX - full.minX) * scale
+        let headerY = rect.minY + (heroHeader.midY - full.minY) * scale
+        let headerSize = heroHeader.width * scale
+        // 閉じるときは残りの進み具合の 2 乗で丸へ寄せる（はじめは枠の角に付いて動き、終わり際に丸へ入る）。
+        let weight = heroSticksToCard ? 1 - (1 - heroProgress) * (1 - heroProgress) : heroProgress
+        let x = hero.from.midX + (headerX - hero.from.midX) * weight
+        let y = hero.from.midY + (headerY - hero.from.midY) * weight
+        let size = hero.from.width + (headerSize - hero.from.width) * weight
+        let base = max(hero.from.width, heroHeader.width, 1)
+        return StoryCompanyIcon(company: hero.company, size: base, preloaded: heroIcon)
+            .scaleEffect(size / base)
+            .position(x: x - screen.minX, y: y - screen.minY)
     }
 
     private func opacity(scale: CGFloat) -> Double {
@@ -1206,46 +1236,4 @@ private struct StoryHero {
     var company: CompanyRef
     /// ホームのアイコン（縁の内側の丸）の画面上の位置。
     var from: CGRect
-    /// 見出しの位置を写すストーリーの枠を固定するとき。nil なら動いている枠に付いていく。
-    var card: CGRect? = nil
-}
-
-/// ホームのアイコンの位置（progress 0）と、ストーリーの見出しのアイコンの位置（progress 1）の間を移る会社アイコン。
-/// 見出しの位置は、縮んだり指に付いて動いたりしているストーリーの枠（`card`）に合わせて写す。
-private struct StoryHeroIcon: View, Animatable {
-    var company: CompanyRef
-    var from: CGRect
-    /// 全画面のときの見出しのアイコン（グローバル座標）。
-    var header: CGRect
-    var card: CGRect
-    var full: CGRect
-    var origin: CGPoint
-    var progress: CGFloat
-    var preloaded: CompanyIcon?
-
-    var animatableData: AnimatablePair<CGFloat, AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat>> {
-        get { AnimatablePair(progress, AnimatablePair(AnimatablePair(card.midX, card.midY), card.width)) }
-        set {
-            progress = newValue.first
-            let width = newValue.second.second
-            let height = width * full.height / max(full.width, 1)
-            card = CGRect(
-                x: newValue.second.first.first - width / 2, y: newValue.second.first.second - height / 2,
-                width: width, height: height)
-        }
-    }
-
-    var body: some View {
-        let scale = card.width / max(full.width, 1)
-        let headerX = card.minX + (header.midX - full.minX) * scale
-        let headerY = card.minY + (header.midY - full.minY) * scale
-        let headerSize = header.width * scale
-        let x = from.midX + (headerX - from.midX) * progress
-        let y = from.midY + (headerY - from.midY) * progress
-        let size = from.width + (headerSize - from.width) * progress
-        let base = max(from.width, header.width, 1)
-        StoryCompanyIcon(company: company, size: base, preloaded: preloaded)
-            .scaleEffect(size / base)
-            .position(x: x - origin.x, y: y - origin.y)
-    }
 }
