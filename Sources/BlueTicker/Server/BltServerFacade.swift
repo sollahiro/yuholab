@@ -244,8 +244,18 @@ private extension BltServerContext {
 // MARK: - REST Facade
 
 public extension BltServerContext {
-    func searchCompanies(q: String) async -> BltServerResponse {
-        let results = await masterDataManager.search(q, limit: Api.companySearchLimit)
+    /// `overviewEntries` があれば、社名で当たった会社の後ろに会社説明の言葉で当たった会社を足す。
+    func searchCompanies(
+        q: String, overviewEntries: [CompanyOverviewSearch.Entry] = []
+    ) async -> BltServerResponse {
+        var results = await masterDataManager.search(q, limit: Api.companySearchLimit)
+        if results.count < Api.companySearchLimit {
+            let named = Set(results.map(\.code))
+            let codes = CompanyOverviewSearch.match(q, in: overviewEntries)
+                .filter { !named.contains($0) }
+            let described = await masterDataManager.searchResults(forCodes: codes)
+            results += described.prefix(Api.companySearchLimit - results.count)
+        }
         return .ok(results.map(companyJSON))
     }
 

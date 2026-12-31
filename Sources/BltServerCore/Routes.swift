@@ -76,14 +76,21 @@ func registerRoutes(
     let dbAvailable = !app.databases.ids().isEmpty
 
     let iconCache = CompanyIconCache()
+    let overviewIndex = CompanyOverviewIndex()
 
     // GET /v1/companies?q={query}
     // icon_url は company_icons（R2 格納済み）のバッチ lookup で合成する（未格納・R2未設定・
     // DB未接続時は null）。searchCompanies 自体は DB 非依存のファサード（BlueTickerCore）のため、
-    // ここ（BltServerCore・DB 接続を持つ層）で合成する。
+    // ここ（BltServerCore・DB 接続を持つ層）で合成する。会社説明の言葉の検索に使う本文も
+    // ここで読み、プロセス内に持つ（`CompanyOverviewIndex`。DB が無ければ社名だけで探す）。
     v1.get("companies") { req async -> Response in
         let q = req.query[String.self, at: "q"] ?? ""
-        let response = await context.searchCompanies(q: q)
+        var overviewEntries: [CompanyOverviewSearch.Entry] = []
+        if dbAvailable {
+            let db = req.db
+            overviewEntries = await overviewIndex.entries { await fetchOverviewEntries(db: db) }
+        }
+        let response = await context.searchCompanies(q: q, overviewEntries: overviewEntries)
         guard case .ok(let results as [[String: Any]]) = response else {
             return makeResponse(response)
         }

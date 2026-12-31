@@ -144,7 +144,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                     name: "q",
                     location: .query,
                     type: .string,
-                    description: "検索クエリ（銘柄コードまたは企業名）",
+                    description: "検索クエリ（銘柄コード、企業名、読み、英字名、または事業の言葉）",
                     // REST は省略時空文字で受け付ける（400 にはしない）。
                     required: false
                 ),
@@ -152,6 +152,8 @@ public func apiSkillsCatalog() -> [ApiSkill] {
             instructions: """
                 銘柄コードが未知のときに最初に使う。ヒットした `code` を以降の financials / filings 等に渡す。
                 REST の `q` 省略は空検索になる（必須ではない）。実質的な検索には `q` を付ける。
+                社名はひらがな・カタカナ・英字の表記が違っても当たる。事業の言葉（例: 半導体 検査装置）は
+                会社説明に全語を含む会社を、社名の一致の後ろに並べる。
                 例: GET /v1/companies?q=トヨタ
                 """
         ),
