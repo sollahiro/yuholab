@@ -89,6 +89,8 @@ struct StoryViewer: View {
     @State private var cardElapsed: TimeInterval = 0
     /// 今のカードの時間を数え始めた時刻。止めている間は nil。
     @State private var cardRunningSince: Date?
+    /// 上の 2 つがどの会社・カードの時間か。カードを送った直後の 1 コマに、前のカードの経った分を棒に出さないために持つ。
+    @State private var cardTimerKey = ""
 
     struct StoryFrame: Equatable {
         var companies: [CompanyRef]
@@ -148,6 +150,7 @@ struct StoryViewer: View {
             tableToggledInDrag = false
             cardElapsed = 0
             cardRunningSince = autoAdvancePaused ? nil : .now
+            cardTimerKey = autoAdvanceKey(company: company, card: card)
         }
         .onChange(of: isWide) { _, wide in
             if wide { hideTable() }
@@ -274,7 +277,8 @@ struct StoryViewer: View {
             ForEach(Array(cards.enumerated()), id: \.element) { offset, _ in
                 if offset == position {
                     TimelineView(.animation(minimumInterval: 1.0 / 30, paused: cardRunningSince == nil)) { context in
-                        StoryProgressCapsule(fraction: autoAdvanceFraction(at: context.date))
+                        let timed = cardTimerKey == autoAdvanceKey(company: currentCompany, card: current)
+                        StoryProgressCapsule(fraction: timed ? autoAdvanceFraction(at: context.date) : 0)
                     }
                 } else {
                     StoryProgressCapsule(fraction: offset < position ? 1 : 0)
@@ -283,7 +287,8 @@ struct StoryViewer: View {
         }
         .padding(.horizontal, 12)
         .padding(.top, 10)
-        .animation(.snappy(duration: 0.2), value: position)
+        // カードを送ったら棒はすぐ切り替える。動かすと、速く戻るときに前の棒が縮みながら残ってかくついて見える。
+        .animation(nil, value: position)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(current.title(salesName: isBank ? "経常収益" : "売上高"))、\(cards.count)枚中\(position + 1)枚目")
     }
