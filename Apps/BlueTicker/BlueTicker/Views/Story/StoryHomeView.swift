@@ -514,9 +514,12 @@ struct StoryHomeView: View {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
                     .accessibilityHidden(true)
-                Text("会社名・コード・キーワードで検索")
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                // 幅に収まらない端末・文字サイズでは「コード」を省く。
+                ViewThatFits(in: .horizontal) {
+                    Text("会社名・コード・キーワードで検索")
+                    Text("会社名・キーワードで検索")
+                }
+                .lineLimit(1)
                 Spacer(minLength: 0)
             }
             .font(.body)
