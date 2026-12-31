@@ -799,6 +799,13 @@ public extension BltServerContext {
         }
         // 地域ごとの有形固定資産／非流動資産のセル（決定論。表が確定できなければ付けない）。
         var payload = breakdownSnapshotPayload(from: snapshot)
+        // 分母が損益計算書の売上でなく表の合計で、表がセグメントごとなら、1事業の表を全社として出さない。
+        if snapshot.denominatorTag == "llm_table_subtotal",
+           BreakdownExtractor.geographyTablesArePerSegment(xbrlDir: xbrlDir)
+        {
+            payload.needsReview = true
+            payload.warnings.append(breakdownWarningPerSegmentGeographyTables)
+        }
         if let assets = GeographyAssetCells.extract(xbrlDir: xbrlDir) {
             payload = GeographyAssetCells.attach(assets, to: payload)
         }

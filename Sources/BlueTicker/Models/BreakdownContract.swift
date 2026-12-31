@@ -310,6 +310,8 @@ public let breakdownWarningNotAllocatableToSegments = "not_allocatable_to_segmen
 /// タグは信じず当期 facts / 表経路で内訳を残し、`needs_review` を立てる。
 public let breakdownWarningSingleSegmentTagDisagreesWithCurrentYearReportableSegments =
     "single_segment_tag_disagrees_with_current_year_reportable_segments"
+/// 地域ごとの情報がセグメントごとの表に分かれていて、選んだ表が全社の値でない。
+public let breakdownWarningPerSegmentGeographyTables = "geography_per_segment_tables"
 public let breakdownWarningCapexProseRemainder = "capex_prose_remainder"
 public let breakdownWarningCapexProseExclusion = "capex_prose_exclusion"
 /// interest_bearing_debt: 行合計が BS 分母の 95–105% 帯の外。`needs_review` とセット（公開しない）。

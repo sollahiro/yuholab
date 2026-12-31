@@ -38,6 +38,7 @@ EPS・希薄化後 EPS・BPS・発行済株式総数を、有報の記載その�
 - 値の源泉は財務諸表注記取り込み（`company_statement_notes`）の2注記。`per_share_information`（EPS・希薄化後 EPS・BPS）と `issued_shares_and_capital` の期末発行済株式数（`as_of_period_end.issued_shares`、【株式の総数等】→主要な経営指標等の推移のタグ）。書類は 1株当たり情報の行に揃え、別書類の発行済株式は混ぜない。
 - 資本金・資本準備金と「発行済株式総数、資本金等の推移」の表は返さず、取り込みもしない（提出会社単体の値で、連結の分析にほとんど使わないため）。`issued_shares_and_capital` の行は期末の発行済株式総数だけ。`cache_version` は据え置き（期末値の意味は変わらない。旧行が持つ資本金・推移のキーは読まない）。旧表パーサの円単位警告（`issued_shares_unit_unresolved`）だけで要確認の旧行も、発行済株式数は shares が返す。
 - IFRS の継続事業・非継続事業別の EPS（`continuing_*` / `discontinued_*`）は、同じ書類の格納済み statement の損益計算書（`ContinuingOperations*EarningsLossPerShareIFRS` 等、`JPYPerShares` のみ）から取る（`sharesOperationsPerShareItems`）。有報から取り直さない。親の `eps` / `diluted_eps` が無いときは内訳も出さない。label は shares 側の固定文言。
+- 連結を作成せず、単体の日本基準本表に単体の IFRS 本表（参考）を付ける提出者（6532 の 2021/02〜2024/02 期。`StatementAnalyzer.isIfrsReferenceFiler`）は、本表と financials を IFRS の role の行だけから組む。1年の中で会計基準を混ぜない。
 - financials の `eps` / `bps` / `issued_shares` の正本は同じ2注記（`docs/financials-summary-separation.md`）。
 
 非開示は **404** ＋ボディ `reason`（未取り込みは reason 無し）。shares が返す `reason` は `allSharesNotApplicableReasons`（`not_found` のみ）。
