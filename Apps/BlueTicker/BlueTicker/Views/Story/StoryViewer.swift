@@ -67,6 +67,8 @@ struct StoryViewer: View {
     @State private var tableHideHapticPlayed = false
     /// 下へのスワイプで閉じかけている最中か。始まったら、指を離すまで枠が指に付いてくる。
     @State private var dismissing = false
+    /// 枠が動き始めた時点の指の下がり幅。ドラッグと認識されるまでに指が進んだ分で、枠の下がり幅から差し引く。
+    @State private var dismissOrigin: CGFloat = 0
     /// 事業利益の増減要因が横にスライドしている間は、左右のスワイプで会社を送らない。
     @State private var chartScrolls = false
     /// 世界地図を拡大している間（地図のドラッグでカードを動かさない）。
@@ -707,8 +709,12 @@ struct StoryViewer: View {
                     return
                 }
                 if dismissing || (dy > 0 && vertical && scrollAtTop) {
-                    dismissing = true
-                    onDismissDrag(value.translation)
+                    if !dismissing {
+                        dismissing = true
+                        dismissOrigin = dy
+                    }
+                    // 認識までの分をまとめて足すと、枠が 1 コマで下へ飛ぶ。閉じるかどうかは指の下がり幅（`dy`）で決める。
+                    onDismissDrag(CGSize(width: value.translation.width, height: dy - dismissOrigin))
                 } else if dragOffset != .zero {
                     dragOffset = .zero
                 }
