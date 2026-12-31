@@ -115,13 +115,16 @@ struct StoryHomeView: View {
         ZStack {
             home
                 .accessibilityHidden(story != nil || searchPresented)
+            // 検索はストーリーを開いても残す。閉じると、検索語・結果・スクロール位置がそのままの検索に戻る。
             if searchPresented {
                 StorySearchView { companies, index in
-                    searchPresented = false
+                    // 大画面の会社画面へ渡すときは、従来どおり検索を閉じる。
+                    if onOpenCompany != nil { searchPresented = false }
                     open(companies, at: index, fromSearch: true)
                 } onCancel: {
                     searchPresented = false
                 }
+                .accessibilityHidden(story != nil)
                 .transition(.opacity)
                 .zIndex(1)
             }
@@ -1042,6 +1045,8 @@ private struct StorySearchView: View {
             focused = true
         }
         .onChange(of: query) { _, newValue in
+            // 開いた会社から戻ったあとに入力を消したときも、今の履歴を出す。
+            if newValue.isEmpty { history = CompanyHistory.load() }
             schedule(newValue)
         }
         .onDisappear { searchTask?.cancel() }
