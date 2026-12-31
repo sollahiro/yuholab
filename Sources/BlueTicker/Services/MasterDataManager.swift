@@ -3,6 +3,18 @@ import Foundation
 private let edinetCsvFilename = "EdinetcodeDlInfo.csv"
 /// EDINET「提出者種別」のうち、国内上場企業の取り込み対象から除外する値。
 private let foreignFilerType = "外国法人・組合"
+private let searchAliasesFilename = "search/aliases.tsv"
+
+/// `code<TAB>alias` の行を読む（1行目は見出し）。
+func parseSearchAliases(_ content: String) -> [String: [String]] {
+    var aliases: [String: [String]] = [:]
+    for line in content.split(whereSeparator: \.isNewline).dropFirst() {
+        let fields = line.split(separator: "\t").map(String.init)
+        guard fields.count == 2 else { continue }
+        aliases[fields[0], default: []].append(fields[1])
+    }
+    return aliases
+}
 
 func resolveEdinetCSVURL(
     environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -203,6 +215,7 @@ actor MasterDataManager {
         let filerTypeIdx = normalizedCols.firstIndex(of: normalizeHeaderName("提出者種別"))
         let edinetIdx = normalizedCols.firstIndex(of: normalizeHeaderName("ＥＤＩＮＥＴコード"))
 
+        let aliases = loadSearchAliases()
         var loaded: [MasterStock] = []
         var index: [String: MasterStock] = [:]
 
@@ -256,7 +269,9 @@ actor MasterDataManager {
                 code: code,
                 coName: name,
                 coNameUpper: rawName.uppercased(),
-                searchKeys: CompanyNameKeys(name: rawName, reading: reading, english: english),
+                searchKeys: CompanyNameKeys(
+                    name: rawName, reading: reading, english: english,
+                    aliases: aliases[code] ?? []),
                 s33nm: industry,
                 mktNm: market,
                 location: location,
@@ -270,6 +285,17 @@ actor MasterDataManager {
         self.stocks = loaded
         self.codeIndex = index
         self.isLoaded = true
+    }
+
+    /// 略称・通称の辞書（code → 略称）。無ければ空（社名だけで探す）。
+    private func loadSearchAliases() -> [String: [String]] {
+        guard let url = resolveAssetFileURL(filename: searchAliasesFilename),
+            let content = try? String(contentsOf: url, encoding: .utf8)
+        else {
+            printError("[blue-ticker] Warning: \(searchAliasesFilename) が見つかりません。略称では検索できません。\n")
+            return [:]
+        }
+        return parseSearchAliases(content)
     }
 
     private func normalizeHeaderName(_ name: String) -> String {

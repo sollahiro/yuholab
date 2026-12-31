@@ -119,7 +119,7 @@ flowchart LR
 |---|---|
 | `GET /healthz` | ヘルス（認証不要）・`cache_versions` |
 | `GET /v1/skills` · `/v1/skills/{id}` | 能力カタログ |
-| `GET /v1/companies?q=` | 企業検索（JP / EDINET）。社名・読み・英字名の一致（`CompanySearch.swift`）の後ろに、会社説明（`company_overviews`、プロセス内に 24 時間保持）の言葉の一致を並べる |
+| `GET /v1/companies?q=` | 企業検索（JP / EDINET）。社名・読み・英字名・略称（`assets/search/aliases.tsv`。銘柄コードと略称だけを置く）の一致（`CompanySearch.swift`）の後ろに、会社説明（`company_overviews`、プロセス内に 24 時間保持）の言葉の一致を並べる |
 | `GET /v1/companies/{code}/filings` | 提出書類一覧 |
 | `GET /v1/companies/{code}/overview` | 短い会社説明（格納済み。公開コネクタに出す） |
 | `GET /v1/companies/{code}/financials` | Summary（床未満・未格納 404）。`?fields=` で `years[]` の公開キーを射影（不明キー 400） |

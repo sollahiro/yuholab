@@ -50,28 +50,36 @@ struct CompanyNameKeys: Codable {
     /// 英字名の各語から末尾までをつないだもの（語の途中からは当てない）。
     let english: [String]
 
-    init(name: String, reading: String, english: String) {
+    /// 略称・通称（`assets/search/aliases.tsv`）。
+    let aliases: [String]
+
+    init(name: String, reading: String, english: String, aliases: [String] = []) {
         self.name = CompanySearchText.nameKey(name)
         self.reading = CompanySearchText.nameKey(reading)
         let words = CompanySearchText.englishWords(english)
         self.english = words.indices.map { words[$0...].joined() }
+        self.aliases = aliases.map(CompanySearchText.nameKey).filter { !$0.isEmpty }
     }
 
     /// 小さいほど強い一致。当たらなければ nil。`key` は `nameKey` 済み。
     func rank(of key: String) -> Int? {
         guard !key.isEmpty else { return nil }
-        if name == key || reading == key || english.first == key { return 1 }
-        if name.hasPrefix(key) { return 2 }
-        if reading.hasPrefix(key) || english.contains(where: { $0.hasPrefix(key) }) { return 3 }
-        if name.contains(key) { return 4 }
-        if reading.contains(key) { return 5 }
+        // 略称の完全一致は社名より先（「日産」は日産自動車、ほかの「日産…」はその下）。
+        if aliases.contains(key) { return 1 }
+        if name == key || reading == key || english.first == key { return 2 }
+        if name.hasPrefix(key) { return 3 }
+        if reading.hasPrefix(key) || (english + aliases).contains(where: { $0.hasPrefix(key) }) {
+            return 4
+        }
+        if name.contains(key) { return 5 }
+        if reading.contains(key) { return 6 }
         // 漢字の後ろがまだ仮名のまま（「日本せいてつ」「松や」）。漢字は社名の先頭、仮名は読みで照合する。
         let kanji = key.prefix { isKanji($0) }
         let kana = key.dropFirst(kanji.count)
         if !kanji.isEmpty, !kana.isEmpty, kana.allSatisfy(isKatakana),
             name.hasPrefix(kanji), reading.contains(kana)
         {
-            return 6
+            return 7
         }
         return nil
     }
