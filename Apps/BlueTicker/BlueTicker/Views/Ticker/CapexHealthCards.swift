@@ -153,9 +153,11 @@ struct FinancialHealthSection: View {
     /// グラフの指標の説明。
     @ViewBuilder var notes: some View {
         if kind.showsCashFlow, years.contains(where: { $0.freeCashFlow != nil || $0.netCash != nil }) {
-            AnalysisExplainerNote(
-                title: "フリーCF",
-                text: "営業CFから設備投資とリース返済（財務CF）を引いた金額です。")
+            if years.contains(where: { $0.freeCashFlow != nil }) {
+                AnalysisExplainerNote(
+                    title: "フリーCF",
+                    text: "営業CFから設備投資とリース返済（財務CF）を引いた金額です。")
+            }
             if years.contains(where: { $0.netCash != nil }) {
                 AnalysisExplainerNote(
                     title: "ネットキャッシュ",
@@ -168,13 +170,16 @@ struct FinancialHealthSection: View {
     }
 
     private var cashChart: BarLineChart {
+        // フリーCF が 1 年も無い会社は、棒も凡例も出さない（null は 0 と違う）。
         BarLineChart(
             years: years, currency: currency,
-            bars: [.init(title: "フリーCF", color: ChartStyle.line, value: \.freeCashFlow)],
+            bars: years.contains { $0.freeCashFlow != nil }
+                ? [.init(title: "フリーCF", color: ChartStyle.line, value: \.freeCashFlow)] : [],
             line: years.contains { $0.netCash != nil }
                 ? .init(title: "ネットキャッシュ（期末）", color: Theme.growthTint, value: \.netCash)
                 : nil,
-            accessibilityLabel: "フリーCFの棒と、ネットキャッシュの折れ線のグラフ")
+            accessibilityLabel: years.contains { $0.freeCashFlow != nil }
+                ? "フリーCFの棒と、ネットキャッシュの折れ線のグラフ" : "ネットキャッシュの折れ線のグラフ")
     }
 
     // MARK: 銀行
