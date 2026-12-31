@@ -633,4 +633,32 @@ import Testing
         let plain = "| | 小計 |\n| --- | --- |\n| 日本 | 100 |\n| 合計 | 100 |"
         #expect(BreakdownExtractor.narrowingToRegionMarketSection(plain) == plain)
     }
+
+    /// 省略理由が無く表も作れなかった書類のうち、地域別の売上が開示されている形。
+    @Test func disclosedGeographySalesAreDetected() {
+        let disclosed = [
+            // 2388 S100ZR2Z: 表にせず 1 文。
+            "２．地域ごとの情報 (1)売上高 日本1,036,932千円アジア136,056千円合計1,172,988千円 (2)有形固定資産",
+            // 5411 S100YCUD: 収益の注記を参照。
+            "(4)外部顧客への売上収益の地域別情報 「27.売上収益」に記載しております。 (5)非流動資産の地域別情報",
+            // 4519 S100XTBJ: 見出しなしの表。
+            "日本 506,336 海外 571,467 合計 1,077,803 （注）売上収益は顧客の所在地を基礎として分類しております。",
+            // 6481 S100XRWN
+            "地域別のセグメントから構成されており、「日本」、「米州」を報告セグメントとしております。",
+        ]
+        for text in disclosed {
+            #expect(BreakdownExtractor.textShowsGeographySales(text), "\(text)")
+        }
+    }
+
+    @Test func undisclosedGeographySalesAreNotDetected() {
+        let undisclosed = [
+            "２．地域ごとの情報 (1)売上高 該当事項はありません。 (2)有形固定資産 日本 23,102 オーストリア 450,623",
+            "２．地域ごとの情報 (1)事業収益 該当事項はありません。 ３．主要な顧客ごとの情報 日本製薬 1,000,000",
+            "地域ごとの情報 本邦以外の外部顧客への売上高がないため、該当事項はありません。",
+        ]
+        for text in undisclosed {
+            #expect(!BreakdownExtractor.textShowsGeographySales(text), "\(text)")
+        }
+    }
 }

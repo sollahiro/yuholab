@@ -228,9 +228,16 @@ private extension BltServerContext {
     /// 地域別の表が無い理由。辞書で決まらなければ、当期の省略文を意思決定モデルに選ばせる。
     func geographyNotFoundReason(xbrlDir: URL, docID: String) async -> String {
         let reason = BreakdownExtractor.geographyNotFoundReason(xbrlDir: xbrlDir)
-        guard reason == breakdownNotApplicableNotFound, let geographyOmissionDecider else { return reason }
-        let sentences = BreakdownExtractor.geographyOmissionCandidateSentences(xbrlDir: xbrlDir)
-        return await geographyOmissionDecider.classify(sentences: sentences, docID: docID) ?? reason
+        guard reason == breakdownNotApplicableNotFound else { return reason }
+        if let geographyOmissionDecider {
+            let sentences = BreakdownExtractor.geographyOmissionCandidateSentences(xbrlDir: xbrlDir)
+            if let decided = await geographyOmissionDecider.classify(sentences: sentences, docID: docID) {
+                return decided
+            }
+        }
+        // 開示があるのに読めていない書類は `unknown`（要確認）。`not_found` は開示が無い書類だけにする。
+        return BreakdownExtractor.geographySalesDisclosureRemains(xbrlDir: xbrlDir)
+            ? breakdownNotApplicableUnknown : reason
     }
 }
 
@@ -653,7 +660,9 @@ public extension BltServerContext {
                         audit: result.audit.map(llmBreakdownAuditPayload(from:))),
                     xbrlDir: xbrlDir))
         }
-        if pattern.classification == .notDisclosed || reportable.method == "not_found" {
+        // セグメント情報の表・値・注記の文があるのに行を作れなかった書類は `unknown`（要確認）。
+        // `not_found` は注記そのものが無い書類だけ。
+        if reportable.method == "not_found", BreakdownExtractor.segmentNoteSentences(xbrlDir: xbrlDir).isEmpty {
             return attachingPattern(
                 pattern, to: .notApplicable(reason: breakdownNotApplicableNotFound))
         }
