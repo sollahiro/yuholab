@@ -67,8 +67,8 @@ struct StoryViewer: View {
     @State private var tableHideHapticPlayed = false
     /// 下へのスワイプで閉じかけている最中か。始まったら、指を離すまで枠が指に付いてくる。
     @State private var dismissing = false
-    /// 下へ一定以上下ろして、指を離す前に閉じ始めた。このあとの指の動きは無視する。
-    @State private var dismissCommitted = false
+    /// 枠が動き始めた時点の指の下がり幅。ドラッグと認識されるまでに指が進んだ分で、枠の下がり幅から差し引く。
+    @State private var dismissOrigin: CGFloat = 0
     /// 事業利益の増減要因が横にスライドしている間は、左右のスワイプで会社を送らない。
     @State private var chartScrolls = false
     /// 世界地図を拡大している間（地図のドラッグでカードを動かさない）。
@@ -684,17 +684,15 @@ struct StoryViewer: View {
         }
     }
 
-    /// 下へのスワイプで、指を離さなくても閉じ始める距離。
-    private static let autoCloseDistance: CGFloat = 130
     /// 上へのスワイプで、指を離さなくても数値の表を出す距離。
     private static let tableToggleDistance: CGFloat = 60
 
     private var dragGesture: some Gesture {
-        // 下へのスワイプ中はストーリー自体が指に付いて動き縮むので、画面の座標で測る。
+        // 下へのスワイプ中はストーリー自体が指に付いて動くので、画面の座標で測る。
         DragGesture(minimumDistance: 15, coordinateSpace: .global)
             .onChanged { value in
                 guard !mapZoomed else { return }
-                guard !dismissCommitted, !tableToggledInDrag else { return }
+                guard !tableToggledInDrag else { return }
                 let dx = value.translation.width
                 let dy = value.translation.height
                 let vertical = abs(dy) > abs(dx)
@@ -711,25 +709,18 @@ struct StoryViewer: View {
                     return
                 }
                 if dismissing || (dy > 0 && vertical && scrollAtTop) {
-                    dismissing = true
-                    // ある程度まで下ろしたら、指を離すのを待たずにそのまま閉じる。
-                    if dy > Self.autoCloseDistance {
-                        dismissCommitted = true
-                        dismissing = false
-                        onClose()
-                        return
+                    if !dismissing {
+                        dismissing = true
+                        dismissOrigin = dy
                     }
-                    onDismissDrag(value.translation)
+                    // 認識までの分をまとめて足すと、枠が 1 コマで下へ飛ぶ。閉じるかどうかは指の下がり幅（`dy`）で決める。
+                    onDismissDrag(CGSize(width: value.translation.width, height: dy - dismissOrigin))
                 } else if dragOffset != .zero {
                     dragOffset = .zero
                 }
             }
             .onEnded { value in
                 guard !mapZoomed else { return }
-                if dismissCommitted {
-                    dismissCommitted = false
-                    return
-                }
                 if tableToggledInDrag {
                     tableToggledInDrag = false
                     return
