@@ -735,8 +735,9 @@ struct StoryHomeView: View {
         let duration = reduceMotion ? 0.01 : Self.closeDuration
         // 下へのスワイプで閉じるときは、離した瞬間から丸へ向かって縮み始めるよう、出だしの速い動きにする。
         let shrink: Animation = fromDrag ? .easeOut(duration: duration) : .snappy(duration: duration)
-        // 後ろの黒い幕は縮み始めと同時に薄くなり、すぐにホームが見えてくる（真っ黒のまま縮むコマを作らない）。
-        withAnimation(reduceMotion ? .linear(duration: 0.01) : .easeOut(duration: duration * 0.6)) {
+        // 後ろの黒い幕は縮み始めと同時に薄くなり、縮み終わりまで一定の速さでホームが透けて見えてくる
+        // （出だしの速い動きにすると、1〜2 コマでホームが急に現れて見える）。
+        withAnimation(.linear(duration: duration)) {
             scrimOpacity = 0
         }
         // ストーリーは縮んでいき、最後に透明になる。アイコンだけは透けない。
