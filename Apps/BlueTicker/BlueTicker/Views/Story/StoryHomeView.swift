@@ -714,10 +714,11 @@ struct StoryHomeView: View {
             cardRect = currentCardRect
             closePath = StoryCardFrame.ClosePath(from: currentCardRect, to: target)
             dismissDrag = .zero
-            // 透けずに縮み、アイコンがホームの丸に着く直前に消える（縮む動きに合わせて透ける）。
+            // 縮み始めと同時に透け始め、アイコンがホームの丸に着くときに消える（縮む動きに合わせて透ける）。
+            // 途中まで濃いままにすると、消えるまでが長く見える。
             let full = fullCardRect.width
             let end = target.width / max(full, 1)
-            closeFade = StoryCardFrame.Fade(upper: end + 0.25, lower: end)
+            closeFade = StoryCardFrame.Fade(upper: currentCardRect.width / max(full, 1), lower: end)
             // 後ろの黒い幕は縮み始めと同時に薄くなり、枠が縮み切る少し前に消える。時間で薄くすると、
             // 薄くなり切る前に閉じ終わって、一覧が 1 コマで明るくなる。
             scrimFade = StoryCardFrame.Fade(
@@ -1204,12 +1205,6 @@ private struct StoryCardFrame: ViewModifier, Animatable {
         return path.to.minY < path.from.minY || path.to.midY < screenHeight * Self.holdTopRatio
     }
 
-    /// 上の端を保つときは、アイコンが枠から離れていくので、枠を早めに透かし始める。
-    private var shownFade: Fade? {
-        guard let fade, holdsTop else { return fade }
-        return Fade(upper: fade.lower + 0.45, lower: fade.lower)
-    }
-
     /// 閉じる先の中心が画面の上からこの割合より上なら、枠の上の端を保つ。
     private static let holdTopRatio: CGFloat = 0.42
 
@@ -1234,7 +1229,7 @@ private struct StoryCardFrame: ViewModifier, Animatable {
             }
             .scaleEffect(scale, anchor: anchor)
             .offset(x: rect.midX - full.midX, y: rect.midY - full.midY)
-            .opacity(Self.opacity(shownFade, scale: scale))
+            .opacity(Self.opacity(fade, scale: scale))
             .background {
                 Color.black
                     .frame(width: full.width, height: full.height)
