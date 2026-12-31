@@ -37,7 +37,7 @@ final class StoryIconFrames {
 /// ストーリーのカード（9 枚）。並びは銘柄ページの縦の並びと同じ。
 enum StoryCardKind: Int, CaseIterable, Identifiable {
     case performance
-    case businessProfit
+    case profitMargin
     case segment
     case region
     case efficiency
@@ -54,7 +54,7 @@ enum StoryCardKind: Int, CaseIterable, Identifiable {
         case .performance: "\(salesName)・純利益"
         case .segment: "セグメント別売上高"
         case .region: "地域別\(salesName)"
-        case .businessProfit: "利益率"
+        case .profitMargin: "利益率"
         case .efficiency: "資本効率とEPS"
         case .health: "財務の健全性"
         case .productivity: "従業員数"
@@ -168,7 +168,7 @@ enum StoryRail {
     }
 }
 
-/// ストーリーで開いた会社のデータ。財務（Waterfall）・内訳・Overview を会社ごとに 1 度だけ取りにいく。
+/// ストーリーで開いた会社のデータ。財務・内訳・Overview を会社ごとに 1 度だけ取りにいく。
 /// 次の会社の分も先に取り始め、送ったときに読み込み中を見せないようにする。
 @MainActor
 @Observable
@@ -196,7 +196,7 @@ final class StoryCompanyData {
                 false
             case .region:
                 !breakdownFinished || RegionSection.hasContent(breakdown)
-            case .performance, .businessProfit, .productivity:
+            case .performance, .profitMargin, .productivity:
                 hasFinancialContent(kind)
             default:
                 true
@@ -213,8 +213,8 @@ final class StoryCompanyData {
         case .performance:
             let shown = PerformanceSection.shownYears(response.years, latestH1: response.latestH1, currency: currency)
             return PerformanceSection(years: shown, currency: currency).hasContent
-        case .businessProfit:
-            return BusinessProfitSection(years: years, currency: currency).hasContent
+        case .profitMargin:
+            return ProfitMarginSection(years: years, currency: currency).hasContent
         case .productivity:
             return ProductivitySection(years: years, currency: currency).hasContent
         default:
@@ -231,12 +231,12 @@ final class StoryCompanyData {
     }
 
     private func loadFinancials() async {
-        if let cached = await APIClient.shared.cachedWaterfall(code: code) {
+        if let cached = await APIClient.shared.cachedFinancials(code: code) {
             response = cached
             errorMessage = nil
         }
         do {
-            let loaded = try await APIClient.shared.waterfall(code: code)
+            let loaded = try await APIClient.shared.financials(code: code)
             response = await loaded.withHistoryEps()
             errorMessage = nil
         } catch APIClientError.http(let status, let message) where status == 404 {
@@ -311,7 +311,7 @@ final class StoryPrefetcher {
     func prefetch(code: String) {
         guard !code.isEmpty, requested.insert(code).inserted else { return }
         APIClient.$isAhead.withValue(true) {
-            Task(priority: .utility) { _ = try? await APIClient.shared.waterfall(code: code) }
+            Task(priority: .utility) { _ = try? await APIClient.shared.financials(code: code) }
             Task(priority: .utility) { _ = try? await APIClient.shared.overview(code: code) }
         }
     }

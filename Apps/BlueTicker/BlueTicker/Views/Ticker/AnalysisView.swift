@@ -31,24 +31,10 @@ struct AnalysisTableRows {
         ]
     }
 
-    /// 売上原価・販管費を開示しない会社（NTT など）は事業利益を作れないので、営業利益の推移だけを出す。
-    var showsOperatingProfitOnly: Bool {
-        !years.contains { $0.businessProfit != nil } && years.contains { $0.operatingProfit != nil }
-    }
-
-    /// 利益率。粗利率・事業利益率・純利益率（売上高に対する割合）と事業利益の金額。
-    /// 事業利益を作れない会社は営業利益・営業利益率・純利益率にする。
-    /// 銀行の事業利益は業務純益、粗利は業務粗利益、売上高は経常収益なので、その名前で出す。
-    func businessProfit(isBank: Bool) -> [AnalysisTableRow] {
-        if showsOperatingProfitOnly {
-            let scale = commonScale(\.operatingProfit)
-            return [
-                amount("営業利益", scale: scale) { $0.operatingProfit },
-                percent("営業利益率") { Format.operatingProfitMargin($0) },
-                percent("純利益率") { Format.netProfitMargin($0) },
-            ]
-        }
-        var rows = [amount(isBank ? "業務純益" : "事業利益") { $0.businessProfit }]
+    /// 利益率。粗利率・営業利益率・純利益率（売上高に対する割合）と営業利益の金額。
+    /// 銀行の営業利益は業務純益、粗利は業務粗利益、売上高は経常収益なので、その名前で出す。
+    func operatingProfit(isBank: Bool) -> [AnalysisTableRow] {
+        var rows = [amount(isBank ? "業務純益" : "営業利益") { $0.operatingProfit }]
         // 銀行の率は名前が長いので、表では分母を単位の行に分ける。
         func margin(_ label: String, _ bankLabel: String, _ value: @escaping (FinancialsYear) -> Double?) -> AnalysisTableRow {
             guard isBank else { return percent(label, value) }
@@ -57,7 +43,7 @@ struct AnalysisTableRows {
         if years.contains(where: { $0.grossProfitMargin != nil }) {
             rows.append(margin("粗利率", "業務粗利益") { $0.grossProfitMargin })
         }
-        rows.append(margin("事業利益率", "業務純益") { $0.businessProfitMargin })
+        rows.append(margin("営業利益率", "業務純益") { Format.operatingProfitMargin($0) })
         rows.append(margin("純利益率", "純利益") { Format.netProfitMargin($0) })
         return rows
     }
@@ -1093,10 +1079,9 @@ struct HalfStackLegend: View {
 
 // MARK: - 利益率
 
-/// 売上高に対する粗利率・事業利益率・純利益率の推移。面は積み上げず、0 からそれぞれ重ねて描く
-/// （奥から粗利率 → 事業利益率 → 純利益率）。年をタップするとその年を選び、凡例に値を添える。
-/// 売上原価・販管費を開示しない会社（NTT など）は事業利益を作れないので、営業利益率と純利益率の 2 層にする。
-struct BusinessProfitSection: View {
+/// 売上高に対する粗利率・営業利益率・純利益率の推移。面は積み上げず、0 からそれぞれ重ねて描く
+/// （奥から粗利率 → 営業利益率 → 純利益率）。年をタップするとその年を選び、凡例に値を添える。
+struct ProfitMarginSection: View {
     var years: [FinancialsYear]
     var currency: String?
     /// 銀行は凡例を業務粗利益・業務純益（÷経常収益）にする。
@@ -1114,21 +1099,17 @@ struct BusinessProfitSection: View {
         var value: (FinancialsYear) -> Double?
     }
 
-    static let businessProfitColor = Color(red: 0.28, green: 0.78, blue: 0.66)
+    static let operatingProfitColor = Color(red: 0.28, green: 0.78, blue: 0.66)
 
     /// 出す層。値が 1 年度でもあるものだけ。
     private var series: [MarginSeries] {
-        let hasBusinessProfit = years.contains { $0.businessProfit != nil }
         var result: [MarginSeries] = []
-        if years.contains(where: { $0.grossProfitMargin != nil }) && hasBusinessProfit {
+        if years.contains(where: { $0.grossProfitMargin != nil }) {
             result.append(MarginSeries(id: "gross", title: isBank ? "業務粗利益÷経常収益" : "粗利率", color: ChartStyle.line) { $0.grossProfitMargin })
         }
-        if hasBusinessProfit {
+        if years.contains(where: { Format.operatingProfitMargin($0) != nil }) {
             result.append(
-                MarginSeries(id: "business", title: isBank ? "業務純益÷経常収益" : "事業利益率", color: Self.businessProfitColor) { $0.businessProfitMargin })
-        } else if years.contains(where: { Format.operatingProfitMargin($0) != nil }) {
-            result.append(
-                MarginSeries(id: "business", title: "営業利益率", color: Self.businessProfitColor) {
+                MarginSeries(id: "operating", title: isBank ? "業務純益÷経常収益" : "営業利益率", color: Self.operatingProfitColor) {
                     Format.operatingProfitMargin($0)
                 })
         }

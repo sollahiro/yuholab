@@ -880,8 +880,8 @@ private struct StoryCardContent: View {
         case .performance:
             PerformanceSection(
                 years: context.performanceYears, currency: context.currency, salesName: context.salesName)
-        case .businessProfit:
-            BusinessProfitSection(years: context.years, currency: context.currency, isBank: context.healthKind == .bank)
+        case .profitMargin:
+            ProfitMarginSection(years: context.years, currency: context.currency, isBank: context.healthKind == .bank)
         case .efficiency:
             EfficiencyEpsSection(years: context.years, currency: context.currency, ratioName: context.ratioName)
         case .health:
@@ -953,8 +953,8 @@ private struct StoryNumberTableCard: View {
                 rows: AnalysisTableRows(years: performanceYears, currency: context.currency)
                     .performance(salesName: context.salesName),
                 limit: performanceYears.count)
-        case .businessProfit:
-            YearValueTable(years: context.years, rows: rows.businessProfit(isBank: context.healthKind == .bank))
+        case .profitMargin:
+            YearValueTable(years: context.years, rows: rows.operatingProfit(isBank: context.healthKind == .bank))
         case .efficiency:
             YearValueTable(years: context.years, rows: rows.efficiencyEps(ratioName: context.ratioName))
         case .health:
