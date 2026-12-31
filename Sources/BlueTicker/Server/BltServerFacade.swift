@@ -728,7 +728,10 @@ public extension BltServerContext {
         let financials = StatementFinancialsResolver.resolve(xbrlDir: xbrlDir)
         let consolidatedSales = financials?.sales
         if consolidatedSales == nil || consolidatedSales == 0 {
-            return .notApplicable(reason: breakdownNotApplicableNotFound)
+            // 提出会社の売上が無くても、地域別の開示がある書類は要確認（543A: 子会社の財務諸表の注記に表がある）。
+            return .notApplicable(
+                reason: BreakdownExtractor.geographySalesDisclosureRemains(xbrlDir: xbrlDir)
+                    ? breakdownNotApplicableUnknown : breakdownNotApplicableNotFound)
         }
         let geography = BreakdownExtractor.extractGeographyInfo(xbrlDir: xbrlDir)
         if geography.method == "not_found" {
