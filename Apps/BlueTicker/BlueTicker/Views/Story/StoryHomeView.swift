@@ -694,7 +694,6 @@ struct StoryHomeView: View {
         let current = storyCompany ?? story.companies[min(max(story.index, 0), story.companies.count - 1)]
         let target = iconCardRect(source: story.source, code: current.code) ?? fallbackCardRect(scale: 0.14)
         isClosing = true
-        let fromDrag = dismissDrag != .zero
         // 指で下げた位置を起点に固定してから縮める（いったん全画面へ戻さない）。
         var transaction = Transaction()
         transaction.disablesAnimations = true
@@ -718,9 +717,8 @@ struct StoryHomeView: View {
             heroProgress = 1
         }
         let duration = reduceMotion ? 0.01 : Self.closeDuration
-        // 下へのスワイプで閉じるときは、離した瞬間から丸へ向かって縮み始めるよう、出だしの速い動きにする。
-        // どちらも行き過ぎて戻らない動きにする。
-        let shrink: Animation = fromDrag ? .easeOut(duration: duration) : .smooth(duration: duration)
+        // 一定の速さで縮める。出だしの速い動きにすると、下の段の丸へ閉じるときに枠が 1 コマで大きく飛ぶ。
+        let shrink: Animation = .linear(duration: duration)
         // ストーリーは縮んでいき、最後に透明になる。アイコンだけは透けない。
         withAnimation(shrink) {
             cardRect = target
@@ -1184,7 +1182,7 @@ private struct StoryCardFrame: ViewModifier, Animatable {
     private var placedRect: CGRect {
         guard let path, path.from.width > path.to.width, path.to.minY < path.from.minY else { return rect }
         let progress = min(max((path.from.width - rect.width) / (path.from.width - path.to.width), 0), 1)
-        return rect.offsetBy(dx: 0, dy: (path.to.minY - path.from.minY) * (progress * progress * progress - progress))
+        return rect.offsetBy(dx: 0, dy: (path.to.minY - path.from.minY) * (progress * progress - progress))
     }
 
     func body(content: Content) -> some View {
