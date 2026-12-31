@@ -1187,7 +1187,7 @@ private struct StoryCardFrame: ViewModifier, Animatable {
 
     private var holdsTop: Bool {
         // `from.minY` が 0 なのは、閉じるボタンなど全画面から閉じるとき。
-        guard let path, path.from.minY > 0 else { return false }
+        guard let path, path.from.minY > 0.5 else { return false }
         let screenHeight = screen.height + insets.top + insets.bottom
         return path.to.minY < path.from.minY || path.to.midY < screenHeight * Self.holdTopRatio
     }
