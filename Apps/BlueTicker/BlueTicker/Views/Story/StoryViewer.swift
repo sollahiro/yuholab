@@ -67,8 +67,6 @@ struct StoryViewer: View {
     @State private var tableHideHapticPlayed = false
     /// 下へのスワイプで閉じかけている最中か。始まったら、指を離すまで枠が指に付いてくる。
     @State private var dismissing = false
-    /// 下へ一定以上下ろして、指を離す前に閉じ始めた。このあとの指の動きは無視する。
-    @State private var dismissCommitted = false
     /// 事業利益の増減要因が横にスライドしている間は、左右のスワイプで会社を送らない。
     @State private var chartScrolls = false
     /// 世界地図を拡大している間（地図のドラッグでカードを動かさない）。
@@ -684,8 +682,6 @@ struct StoryViewer: View {
         }
     }
 
-    /// 下へのスワイプで、指を離さなくても閉じ始める距離。
-    private static let autoCloseDistance: CGFloat = 130
     /// 上へのスワイプで、指を離さなくても数値の表を出す距離。
     private static let tableToggleDistance: CGFloat = 60
 
@@ -694,7 +690,7 @@ struct StoryViewer: View {
         DragGesture(minimumDistance: 15, coordinateSpace: .global)
             .onChanged { value in
                 guard !mapZoomed else { return }
-                guard !dismissCommitted, !tableToggledInDrag else { return }
+                guard !tableToggledInDrag else { return }
                 let dx = value.translation.width
                 let dy = value.translation.height
                 let vertical = abs(dy) > abs(dx)
@@ -712,13 +708,6 @@ struct StoryViewer: View {
                 }
                 if dismissing || (dy > 0 && vertical && scrollAtTop) {
                     dismissing = true
-                    // ある程度まで下ろしたら、指を離すのを待たずにそのまま閉じる。
-                    if dy > Self.autoCloseDistance {
-                        dismissCommitted = true
-                        dismissing = false
-                        onClose()
-                        return
-                    }
                     onDismissDrag(value.translation)
                 } else if dragOffset != .zero {
                     dragOffset = .zero
@@ -726,10 +715,6 @@ struct StoryViewer: View {
             }
             .onEnded { value in
                 guard !mapZoomed else { return }
-                if dismissCommitted {
-                    dismissCommitted = false
-                    return
-                }
                 if tableToggledInDrag {
                     tableToggledInDrag = false
                     return
