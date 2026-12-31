@@ -58,8 +58,9 @@ enum Format {
 
     static func yenAxis(_ values: [Double], count: Int = 4, currency: String? = nil) -> YenAxis {
         let axis = AmountScale.axis(lower: values.min() ?? 0, upper: values.max() ?? 0, count: count)
+        // 値がすべて 0 のときも、0 のグラフを描けるように 1 万までの軸を持たせる。
         return YenAxis(
-            ticks: axis.ticks, scale: yenScale(axis.scale, currency: currency),
+            ticks: axis.ticks.count > 1 ? axis.ticks : [0, 10_000], scale: yenScale(axis.scale, currency: currency),
             unit: axis.scale.unit, currency: currency)
     }
 
@@ -131,10 +132,28 @@ enum Format {
             .max { $0.fyEnd! < $1.fyEnd! }
     }
 
+    /// 1 万%以上の比率は、金額と同じ万・億・兆で書く（-40,758,261,600% → -408億%）。
     static func percent(_ value: Double?, digits: Int = 1, includeUnit: Bool = true) -> String {
         guard let value else { return "—" }
-        let number = String(format: "%.\(digits)f", value)
+        let number: String
+        if abs(value) >= 10_000 {
+            let scale = AmountScale.scale(for: value)
+            number = groupedNumber(value / scale.divisor, fractionDigits: scale.fractionDigits) + scale.unit.name
+        } else {
+            number = String(format: "%.\(digits)f", value)
+        }
         return includeUnit ? number + "%" : number
+    }
+
+    /// 1 株あたり金額がこの大きさ以上なら、金額と同じ万・億・兆で書く（通常の EPS は小数 2 桁のまま）。
+    static let largePerShare: Double = 1_000_000
+
+    /// 1 株あたり金額。`includeUnit` が false なら通貨名を付けない（単位を見出しに出す表）。
+    static func perShare(_ value: Double, currency: String? = nil, includeUnit: Bool = true) -> String {
+        let name = includeUnit ? currencyName(currency) : ""
+        guard abs(value) >= largePerShare else { return groupedNumber(value, fractionDigits: 2) + name }
+        let scale = AmountScale.scale(for: value)
+        return groupedNumber(value / scale.divisor, fractionDigits: scale.fractionDigits) + scale.unit.name + name
     }
 
     /// 株数を億株・万株で短く表す（例: 157.9億株、1,250万株）。

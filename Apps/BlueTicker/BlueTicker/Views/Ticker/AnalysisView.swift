@@ -55,7 +55,7 @@ struct AnalysisTableRows {
         }
         return ratios + [
             .init("EPS", unit: Format.currencyName(currency)) { year in
-                year.eps.map { Format.groupedNumber($0, fractionDigits: 2) } ?? "—"
+                year.eps.map { Format.perShare($0, includeUnit: false) } ?? "—"
             },
             amount("純利益") { $0.netProfit },
         ]
@@ -1304,7 +1304,9 @@ struct EfficiencyEpsSection: View {
 
     /// 値はグラフに注記せず、凡例に直近値を添える。
     private var legendItems: [LegendItem] {
-        var items: [LegendItem] = shownSeries.map { series -> LegendItem in
+        // 値の無い指標は、凡例にも出さない。
+        let valued = shownSeries.filter { series in years.contains { series.value($0) != nil } }
+        var items: [LegendItem] = valued.map { series -> LegendItem in
             LegendItem(
                 title: series.title(ratioName),
                 color: series.color,
@@ -1313,7 +1315,7 @@ struct EfficiencyEpsSection: View {
         }
         if years.contains(where: { $0.eps != nil }) {
             let detail = LegendItem.latestDetail(years, value: \.eps) { eps in
-                Format.groupedNumber(eps, fractionDigits: 2) + Format.currencyName(currency)
+                Format.perShare(eps, currency: currency)
             }
             items.append(LegendItem(title: "EPS", color: ChartStyle.secondaryBar, shape: .bar, detail: detail))
         }
@@ -1394,16 +1396,21 @@ private struct EfficiencyEpsChart: View {
         func number(_ value: Double) -> String {
             Format.groupedNumber(value, fractionDigits: value == value.rounded() ? 0 : 1)
         }
+        // EPS が大きいときは、軸の目盛りも万・億・兆にする。
+        let epsValues = scaleYears.compactMap(\.eps)
+        let large = epsValues.contains { abs($0) >= Format.largePerShare }
+        let axis = large ? Format.yenAxis(epsValues, count: 3, currency: currency) : nil
+        let barTicks = axis?.ticks
+            ?? ChartMath.niceTicks(lower: epsValues.min() ?? 0, upper: epsValues.max() ?? 0, count: 3)
         return TwoPanelChart(
             years: years,
             lines: series.map { item in TwoPanelChart.Line(values: years.map { item.value($0) }, color: item.color) },
             lineTicks: ChartMath.niceTicks(lower: ratioValues.min() ?? 0, upper: ratioValues.max() ?? 0, count: 3),
-            lineLabel: { number($0) + "%" },
+            lineLabel: { abs($0) >= 10_000 ? Format.percent($0) : number($0) + "%" },
             bars: years.map(\.eps),
             barColor: ChartStyle.secondaryBar,
-            barTicks: ChartMath.niceTicks(
-                lower: scaleYears.compactMap(\.eps).min() ?? 0, upper: scaleYears.compactMap(\.eps).max() ?? 0, count: 3),
-            barLabel: { number($0) + unit },
+            barTicks: barTicks,
+            barLabel: { axis?.label($0) ?? number($0) + unit },
             marksSplitAdjustment: true
         )
         .accessibilityElement()
@@ -1421,7 +1428,7 @@ private struct EfficiencyEpsChart: View {
             }
             if let eps = year.eps {
                 let adjusted: String = year.epsSplitFactor != nil ? "（分割補正済み）" : ""
-                parts.append("EPS \(Format.groupedNumber(eps, fractionDigits: 2))\(Format.currencyName(currency))\(adjusted)")
+                parts.append("EPS \(Format.perShare(eps, currency: currency))\(adjusted)")
             }
             guard !parts.isEmpty else { return nil }
             return "\(Format.fy(year.fyEnd)) " + parts.joined(separator: "、")
@@ -1452,8 +1459,10 @@ private struct TwoPanelChart: View {
     @Environment(\.chartColumnLeading) private var columnLeading
     @Environment(\.shortCharts) private var short
 
-    private var lineHeight: CGFloat { short ? 90 : (columnLeading == nil ? 92 : 60) }
-    private var gap: CGFloat { short ? 30 : (columnLeading == nil ? 38 : 22) }
+    /// 率が 1 年も無いときは、上の段の高さを取らない。
+    private var hasLines: Bool { lines.contains { $0.values.contains { $0 != nil } } }
+    private var lineHeight: CGFloat { !hasLines ? 0 : short ? 90 : (columnLeading == nil ? 92 : 60) }
+    private var gap: CGFloat { !hasLines ? 0 : short ? 30 : (columnLeading == nil ? 38 : 22) }
     private var barHeight: CGFloat { short ? 120 : (columnLeading == nil ? 132 : 76) }
 
     private static let inset: CGFloat = 8
@@ -1481,9 +1490,9 @@ private struct TwoPanelChart: View {
         // 表にそろえるときは、左端を表の項目名の列に合わせ、上の段の軸も左に置く。
         let columnLeading = self.columnLeading
         let leftWidth = columnLeading ?? AxisText.width(bottomTicks.map(barLabel))
-        let rightWidth = columnLeading == nil ? AxisText.width(topTicks.map(lineLabel)) : 0
+        let hasLines = self.hasLines
+        let rightWidth = columnLeading == nil && hasLines ? AxisText.width(topTicks.map(lineLabel)) : 0
         let (lineHeight, gap, barHeight) = (self.lineHeight, self.gap, self.barHeight)
-        let hasLines = lines.contains { $0.values.contains { $0 != nil } }
         let hasBars = bars.contains { $0 != nil }
         return Canvas { context, size in
             let left = leftWidth
