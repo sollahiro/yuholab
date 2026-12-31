@@ -71,6 +71,8 @@ struct StoryHomeView: View {
     @State private var isClosing = false
     /// 閉じるとき、枠がこの幅の比（全画面に対する）まで縮んだら透け始め、`upper`〜`lower` の間で消える。
     @State private var closeFade: StoryCardFrame.Fade?
+    /// 閉じるとき、枠が `upper` から `lower` へ縮む間に黒い幕が消える。
+    @State private var scrimFade: StoryCardFrame.Fade?
 
     /// 開閉の間だけ、ホームのアイコンが縁から抜け出して、ストーリーの見出しのアイコンへ移る（閉じるときは逆）。
     @State private var hero: StoryHero?
@@ -123,15 +125,6 @@ struct StoryHomeView: View {
                 .transition(.opacity)
                 .zIndex(1)
             }
-            if story != nil {
-                // ストーリーの後ろのホームを隠す黒い幕。開く途中は出さず、閉じるときに薄くなってホームが見えてくる。
-                Color.black
-                    .opacity(scrimOpacity)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-                    .transition(.identity)
-                    .zIndex(1.5)
-            }
             if let story {
                 StoryViewer(
                     session: story,
@@ -151,6 +144,9 @@ struct StoryHomeView: View {
                     StoryCardFrame(
                         rect: currentCardRect, corner: currentCardCorner, screen: screenFrame, insets: screenInsets,
                         fade: closeFade,
+                        // 後ろのホームを隠す黒い幕も枠と一緒に描き、閉じるときの濃さは枠の大きさで決める。
+                        scrim: scrimOpacity,
+                        scrimFade: scrimFade,
                         // 移るアイコンは枠と一緒に描く。別の View にすると、閉じ始めに枠より遅れて動き、枠の角から離れる。
                         hero: hero,
                         heroHeader: headerIconFrame.offsetBy(dx: screenFrame.minX, dy: screenFrame.minY),
@@ -718,6 +714,10 @@ struct StoryHomeView: View {
             let full = fullCardRect.width
             let end = target.width / max(full, 1)
             closeFade = StoryCardFrame.Fade(upper: end + 0.25, lower: end)
+            // 後ろの黒い幕は縮み始めと同時に薄くなり、枠が縮み切る少し前に消える。時間で薄くすると、
+            // 薄くなり切る前に閉じ終わって、一覧が 1 コマで明るくなる。
+            scrimFade = StoryCardFrame.Fade(
+                upper: currentCardRect.width / max(full, 1), lower: end + 0.1)
             // 見出しのアイコンはストーリーから離れず、縮んでいくストーリーと同じ動きで、同時にホームのアイコンの位置へ入る。
             hero = iconImageFrame(source: story.source, code: current.code).map {
                 StoryHero(company: current, from: $0)
@@ -727,11 +727,6 @@ struct StoryHomeView: View {
         let duration = reduceMotion ? 0.01 : Self.closeDuration
         // 下へのスワイプで閉じるときは、離した瞬間から丸へ向かって縮み始めるよう、出だしの速い動きにする。
         let shrink: Animation = fromDrag ? .easeOut(duration: duration) : .snappy(duration: duration)
-        // 後ろの黒い幕は縮み始めと同時に薄くなり、縮み終わりまで一定の速さでホームが透けて見えてくる
-        // （出だしの速い動きにすると、1〜2 コマでホームが急に現れて見える）。
-        withAnimation(.linear(duration: duration)) {
-            scrimOpacity = 0
-        }
         // ストーリーは縮んでいき、最後に透明になる。アイコンだけは透けない。
         withAnimation(shrink) {
             cardRect = target
@@ -749,6 +744,7 @@ struct StoryHomeView: View {
                 cardOpacity = 1
                 scrimOpacity = 0
                 closeFade = nil
+                scrimFade = nil
                 isClosing = false
             }
             storyCompany = nil
@@ -1147,6 +1143,9 @@ private struct StoryCardFrame: ViewModifier, Animatable {
     var screen: CGRect
     var insets: EdgeInsets
     var fade: Fade? = nil
+    /// 後ろの黒い幕の濃さ。
+    var scrim: Double = 0
+    var scrimFade: Fade? = nil
     var hero: StoryHero? = nil
     /// 全画面のときの見出しのアイコン（グローバル座標）。
     var heroHeader: CGRect = .zero
@@ -1198,7 +1197,14 @@ private struct StoryCardFrame: ViewModifier, Animatable {
             }
             .scaleEffect(scale, anchor: anchor)
             .offset(x: rect.midX - full.midX, y: rect.midY - full.midY)
-            .opacity(opacity(scale: scale))
+            .opacity(Self.opacity(fade, scale: scale))
+            .background {
+                Color.black
+                    .frame(width: full.width, height: full.height)
+                    .position(x: full.midX - screen.minX, y: full.midY - screen.minY)
+                    .opacity(scrim * Self.opacity(scrimFade, scale: scale))
+                    .allowsHitTesting(false)
+            }
             .overlay {
                 if let hero {
                     heroView(hero, full: full, scale: scale)
@@ -1224,7 +1230,7 @@ private struct StoryCardFrame: ViewModifier, Animatable {
             .position(x: x - screen.minX, y: y - screen.minY)
     }
 
-    private func opacity(scale: CGFloat) -> Double {
+    private static func opacity(_ fade: Fade?, scale: CGFloat) -> Double {
         guard let fade, fade.upper > fade.lower else { return 1 }
         let value = (scale - fade.lower) / (fade.upper - fade.lower)
         return Double(min(max(value, 0), 1))
