@@ -1181,11 +1181,21 @@ private struct StoryCardFrame: ViewModifier, Animatable {
     /// 保ったまま縮む（丸へはアイコンだけが動く）。丸へ寄せると、枠が離した直後に上へ跳ね返ったり揺れたりして見える。
     /// 枠は丸に着く前に透けて消える。
     private var placedRect: CGRect {
-        // `from.minY` が 0 なのは、閉じるボタンなど全画面から閉じるとき。
-        guard let path, path.from.minY > 0 else { return rect }
-        let screenHeight = screen.height + insets.top + insets.bottom
-        guard path.to.minY < path.from.minY || path.to.midY < screenHeight * Self.holdTopRatio else { return rect }
+        guard let path, holdsTop else { return rect }
         return rect.offsetBy(dx: 0, dy: path.from.minY - rect.minY)
+    }
+
+    private var holdsTop: Bool {
+        // `from.minY` が 0 なのは、閉じるボタンなど全画面から閉じるとき。
+        guard let path, path.from.minY > 0 else { return false }
+        let screenHeight = screen.height + insets.top + insets.bottom
+        return path.to.minY < path.from.minY || path.to.midY < screenHeight * Self.holdTopRatio
+    }
+
+    /// 上の端を保つときは、アイコンが枠から離れていくので、枠を早めに透かし始める。
+    private var shownFade: Fade? {
+        guard let fade, holdsTop else { return fade }
+        return Fade(upper: fade.lower + 0.45, lower: fade.lower)
     }
 
     /// 閉じる先の中心が画面の上からこの割合より上なら、枠の上の端を保つ。
@@ -1212,7 +1222,7 @@ private struct StoryCardFrame: ViewModifier, Animatable {
             }
             .scaleEffect(scale, anchor: anchor)
             .offset(x: rect.midX - full.midX, y: rect.midY - full.midY)
-            .opacity(Self.opacity(fade, scale: scale))
+            .opacity(Self.opacity(shownFade, scale: scale))
             .background {
                 Color.black
                     .frame(width: full.width, height: full.height)
@@ -1234,8 +1244,9 @@ private struct StoryCardFrame: ViewModifier, Animatable {
         let headerX = rect.minX + (heroHeader.midX - full.minX) * scale
         let headerY = rect.minY + (heroHeader.midY - full.minY) * scale
         let headerSize = heroHeader.width * scale
-        // 閉じるときは残りの進み具合の 2 乗で丸へ寄せる（はじめは枠の角に付いて動き、終わり際に丸へ入る）。
-        let weight = heroSticksToCard ? 1 - (1 - heroProgress) * (1 - heroProgress) : heroProgress
+        // 閉じるときは残りの進み具合の 2 乗（上の端を保つときは 3 乗）で丸へ寄せる
+        // （はじめは枠の角に付いて動き、終わり際に丸へ入る）。
+        let weight = heroSticksToCard ? 1 - pow(1 - heroProgress, holdsTop ? 3 : 2) : heroProgress
         let x = hero.from.midX + (headerX - hero.from.midX) * weight
         let y = hero.from.midY + (headerY - hero.from.midY) * weight
         let size = hero.from.width + (headerSize - hero.from.width) * weight
