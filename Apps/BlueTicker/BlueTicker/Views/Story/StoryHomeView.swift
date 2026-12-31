@@ -626,22 +626,10 @@ struct StoryHomeView: View {
             height: frame.height + screenInsets.top + screenInsets.bottom)
     }
 
-    /// 下へのスワイプ中の枠。指に付いて動き、下げるほど小さくなる（最小 0.5 倍）。
+    /// 下へのスワイプ中の枠。大きさは変えず、指と同じだけ下へ動く（縮むのは指を離して閉じるときから）。
+    /// 横と、引き始めより上へは動かさない（枠の外に黒いすき間を出さない）。
     private var dragCardRect: CGRect {
-        let full = fullCardRect
-        let scale = dragScale
-        let width = full.width * scale
-        let height = full.height * scale
-        return CGRect(
-            x: full.midX + dismissDrag.width - width / 2,
-            y: full.midY + dismissDrag.height * 0.9 - height / 2,
-            width: width, height: height)
-    }
-
-    private var dragScale: CGFloat {
-        let full = fullCardRect
-        let progress = min(max(dismissDrag.height, 0) / max(full.height, 1), 1)
-        return 1 - progress * 0.5
+        fullCardRect.offsetBy(dx: 0, dy: max(dismissDrag.height, 0))
     }
 
     private var currentCardRect: CGRect {
@@ -651,7 +639,8 @@ struct StoryHomeView: View {
 
     private var currentCardCorner: CGFloat {
         if cardRect != nil { return cardCorner }
-        return dismissDrag == .zero ? 0 : min(1, (1 - dragScale) * 8) * 22
+        // 下げ始めから角を丸くする（画面の高さの 4 分の 1 で最大）。
+        return min(1, max(dismissDrag.height, 0) / max(fullCardRect.height, 1) * 4) * 22
     }
 
     /// アイコンの位置に重なる小さな枠（縦長のまま、幅をアイコンの直径にそろえる）。

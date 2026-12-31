@@ -690,7 +690,7 @@ struct StoryViewer: View {
     private static let tableToggleDistance: CGFloat = 60
 
     private var dragGesture: some Gesture {
-        // 下へのスワイプ中はストーリー自体が指に付いて動き縮むので、画面の座標で測る。
+        // 下へのスワイプ中はストーリー自体が指に付いて動くので、画面の座標で測る。
         DragGesture(minimumDistance: 15, coordinateSpace: .global)
             .onChanged { value in
                 guard !mapZoomed else { return }
