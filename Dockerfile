@@ -22,10 +22,11 @@ FROM swift:6.1-slim
 
 WORKDIR /app
 
-# サーバーバイナリと EDINET コード CSV のみコピーする。
+# サーバーバイナリと EDINET コード CSV、検索の略称辞書のみコピーする。
 # assets/taxonomy（約 105MB）はソース未参照のため含めない。
 COPY --from=build /build/.build/release/blt-server ./blt-server
 COPY assets/EdinetcodeDlInfo.csv ./assets/EdinetcodeDlInfo.csv
+COPY assets/search/aliases.tsv ./assets/search/aliases.tsv
 
 # cloudflared サイドカー（Cloudflare Access 方式A・エッジ信頼。.agents/skills/deploy/SKILL.md 参照）。
 # CLOUDFLARE_TUNNEL_TOKEN 未設定時は entrypoint.sh が起動をスキップするため self-host 互換は保たれる。
