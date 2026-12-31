@@ -752,6 +752,20 @@ public extension BltServerContext {
         // カバー判定と share の分母は PL トップライン（売上高の上の合計行など）。無ければ Summary 売上。
         // 注記ゲートの決定論スナップショット（clean 判定）も同じ分母で照らす。
         let coverageSales = financials?.geographyCoverageSales ?? consolidatedSales
+        // セグメントごとの表に分かれる書類は、表の合計から全社の地域別を組む（Jev に表を1つ選ばせない）。
+        if let sales = coverageSales,
+           let section = BreakdownExtractor.perSegmentGeographySection(xbrlDir: xbrlDir),
+           let composed = PerSegmentGeographyComposer.compose(
+               tables: geography.tables, section: section, sales: sales)
+        {
+            return breakdownByRecordingOverlayRegressions(
+                .resolved(
+                    payload: breakdownSnapshotPayload(from: composed),
+                    source: GeographyBreakdownSource.geographyLLM.rawValue,
+                    contentHash: breakdownContentHash(extracted: geography, consolidatedSales: sales),
+                    audit: nil),
+                xbrlDir: xbrlDir)
+        }
         let gate = await segmentsAfterNoteDecision(
             axis: .geography, docID: docID, extracted: geography, xbrlDir: xbrlDir,
             consolidatedSales: coverageSales, labelsByTag: labelsByTag)

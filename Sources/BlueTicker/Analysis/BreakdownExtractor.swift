@@ -724,6 +724,12 @@ enum BreakdownExtractor {
     /// 地域ごとの情報が、全社の表ではなく「〇〇事業における営業収益」のようなセグメントごとの表に
     /// 分かれているか（7162）。そのうち1つの表は全社の地域別ではない。
     static func geographyTablesArePerSegment(xbrlDir: URL) -> Bool {
+        perSegmentGeographySection(xbrlDir: xbrlDir) != nil
+    }
+
+    /// セグメントごとの表に分かれる書類の、当期の地域ごとの情報の本文（最後の「地域ごとの情報」から
+    /// 有形固定資産の手前まで）。分かれていなければ nil。
+    static func perSegmentGeographySection(xbrlDir: URL) -> String? {
         for root in XBRLUtils.xbrlSearchRoots(in: xbrlDir) {
             for file in XBRLUtils.findXbrlFiles(in: root) {
                 guard let data = try? Data(contentsOf: file) else { continue }
@@ -734,11 +740,16 @@ enum BreakdownExtractor {
                 for block in collector.blocks where !(block.contextRef?.contains("Prior") ?? false) {
                     let text = (try? SwiftSoup.parse(block.content))
                         .map { bs4Text($0, strip: false) } ?? block.content
-                    if textShowsPerSegmentGeographyTables(text) { return true }
+                    guard textShowsPerSegmentGeographyTables(text),
+                          let start = text.range(of: "地域ごとの情報", options: .backwards)
+                    else { continue }
+                    let tail = text[start.lowerBound...]
+                    let end = tail.range(of: "有形固定資産")?.lowerBound ?? tail.endIndex
+                    return String(tail[..<end])
                 }
             }
         }
-        return false
+        return nil
     }
 
     /// 地域ごとの情報の後ろに、事業を名指しした見出しが2つ以上ある（純関数）。
