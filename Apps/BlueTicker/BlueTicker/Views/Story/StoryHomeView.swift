@@ -73,8 +73,6 @@ struct StoryHomeView: View {
     @State private var closeFade: StoryCardFrame.Fade?
     /// 閉じるとき、枠が `upper` から `lower` へ縮む間に黒い幕が消える。
     @State private var scrimFade: StoryCardFrame.Fade?
-    /// 閉じるときの、枠の始めと終わり。
-    @State private var closePath: StoryCardFrame.ClosePath?
 
     /// 開閉の間だけ、ホームのアイコンが縁から抜け出して、ストーリーの見出しのアイコンへ移る（閉じるときは逆）。
     @State private var hero: StoryHero?
@@ -146,7 +144,6 @@ struct StoryHomeView: View {
                     StoryCardFrame(
                         rect: currentCardRect, corner: currentCardCorner, screen: screenFrame, insets: screenInsets,
                         fade: closeFade,
-                        path: closePath,
                         // 後ろのホームを隠す黒い幕も枠と一緒に描き、閉じるときの濃さは枠の大きさで決める。
                         scrim: scrimOpacity,
                         scrimFade: scrimFade,
@@ -629,11 +626,23 @@ struct StoryHomeView: View {
             height: frame.height + screenInsets.top + screenInsets.bottom)
     }
 
-    /// 下へのスワイプ中の枠。大きさは変えず、指と同じだけ下へ動く（縮むのは指を離して閉じるときから）。
+    /// 下へのスワイプ中の枠。大きさは変えずに下へ動く（縮むのは指を離して閉じるときから）。
     /// 横と、引き始めより上へは動かさない（枠の外に黒いすき間を出さない）。
     private var dragCardRect: CGRect {
-        fullCardRect.offsetBy(dx: 0, dy: max(dismissDrag.height, 0))
+        fullCardRect.offsetBy(dx: 0, dy: dragDrop)
     }
+
+    /// 指で下げている枠の下がり幅。`dragFollowLimit` までは指と同じだけ動き、その先はだんだん重くなって
+    /// `dragDropLimit` を超えない。閉じるかどうかは指の下がり幅で決める（`StoryViewer`）。
+    private var dragDrop: CGFloat {
+        let drag = max(dismissDrag.height, 0)
+        guard drag > Self.dragFollowLimit else { return drag }
+        let room = Self.dragDropLimit - Self.dragFollowLimit
+        return Self.dragFollowLimit + room * (1 - exp(-(drag - Self.dragFollowLimit) / room))
+    }
+
+    private static let dragFollowLimit: CGFloat = 80
+    private static let dragDropLimit: CGFloat = 130
 
     private var currentCardRect: CGRect {
         if let cardRect { return cardRect }
@@ -642,8 +651,8 @@ struct StoryHomeView: View {
 
     private var currentCardCorner: CGFloat {
         if cardRect != nil { return cardCorner }
-        // 下げ始めから角を丸くする（画面の高さの 4 分の 1 で最大）。
-        return min(1, max(dismissDrag.height, 0) / max(fullCardRect.height, 1) * 4) * 22
+        // 下げ始めから角を丸くする（指と同じだけ動く範囲の終わりで最大）。
+        return min(1, dragDrop / Self.dragFollowLimit) * 22
     }
 
     /// アイコンの位置に重なる小さな枠（縦長のまま、幅をアイコンの直径にそろえる）。
@@ -654,6 +663,19 @@ struct StoryHomeView: View {
         let width = icon.width
         let height = width * full.height / max(full.width, 1)
         return CGRect(x: icon.midX - width / 2, y: icon.midY - height / 2, width: width, height: height)
+    }
+
+    /// `card` と同じ大きさで、見出しのアイコンがホームの丸（`icon`）に重なる枠。
+    private func landingCardRect(_ card: CGRect, icon: CGRect?) -> CGRect {
+        guard let icon else { return card }
+        let full = fullCardRect
+        let scale = card.width / max(full.width, 1)
+        // `headerIconFrame` はストーリーの座標。全画面の枠の左上からの位置へ直す。
+        let headerX = headerIconFrame.midX + screenInsets.leading
+        let headerY = headerIconFrame.midY + screenInsets.top
+        return CGRect(
+            x: icon.midX - headerX * scale, y: icon.midY - headerY * scale,
+            width: card.width, height: card.height)
     }
 
     private func fallbackCardRect(scale: CGFloat) -> CGRect {
@@ -692,7 +714,12 @@ struct StoryHomeView: View {
     private func closeStory() {
         guard let story, !isClosing else { return }
         let current = storyCompany ?? story.companies[min(max(story.index, 0), story.companies.count - 1)]
-        let target = iconCardRect(source: story.source, code: current.code) ?? fallbackCardRect(scale: 0.14)
+        let image = iconImageFrame(source: story.source, code: current.code)
+        // 丸があるときは、縮み切った枠の見出しのアイコンが丸に重なる位置へ縮める。アイコンは枠の角に付いたまま丸に着き、
+        // 下げて離した枠が丸へ向かうときに上へ跳ね返らない（Instagram の閉じ方に合わせる）。
+        let target =
+            iconCardRect(source: story.source, code: current.code).map { landingCardRect($0, icon: image) }
+            ?? fallbackCardRect(scale: 0.14)
         isClosing = true
         // 指で下げた位置を起点に固定してから縮める（いったん全画面へ戻さない）。
         var transaction = Transaction()
@@ -700,20 +727,18 @@ struct StoryHomeView: View {
         withTransaction(transaction) {
             cardCorner = currentCardCorner
             cardRect = currentCardRect
-            closePath = StoryCardFrame.ClosePath(from: currentCardRect, to: target)
             dismissDrag = .zero
-            // 透けずに縮み、アイコンがホームの丸に着く直前に消える（縮む動きに合わせて透ける）。
+            // 縮み始めと同時に透け始め、アイコンがホームの丸に着くときに消える（縮む動きに合わせて透ける）。
+            // 途中まで濃いままにすると、消えるまでが長く見える。
             let full = fullCardRect.width
             let end = target.width / max(full, 1)
-            closeFade = StoryCardFrame.Fade(upper: end + 0.25, lower: end)
+            closeFade = StoryCardFrame.Fade(upper: currentCardRect.width / max(full, 1), lower: end)
             // 後ろの黒い幕は縮み始めと同時に薄くなり、枠が縮み切る少し前に消える。時間で薄くすると、
             // 薄くなり切る前に閉じ終わって、一覧が 1 コマで明るくなる。
             scrimFade = StoryCardFrame.Fade(
                 upper: currentCardRect.width / max(full, 1), lower: end + 0.1)
             // 見出しのアイコンはストーリーから離れず、縮んでいくストーリーと同じ動きで、同時にホームのアイコンの位置へ入る。
-            hero = iconImageFrame(source: story.source, code: current.code).map {
-                StoryHero(company: current, from: $0)
-            }
+            hero = image.map { StoryHero(company: current, from: $0) }
             heroProgress = 1
         }
         let duration = reduceMotion ? 0.01 : Self.closeDuration
@@ -722,7 +747,8 @@ struct StoryHomeView: View {
         // ストーリーは縮んでいき、最後に透明になる。アイコンだけは透けない。
         withAnimation(shrink) {
             cardRect = target
-            cardCorner = target.width / 2
+            // 丸くしすぎると、角に付いたアイコンが枠の外に浮いて見える。
+            cardCorner = min(target.width / 2, 12)
             heroProgress = 0
         } completion: {
             var transaction = Transaction()
@@ -737,7 +763,6 @@ struct StoryHomeView: View {
                 scrimOpacity = 0
                 closeFade = nil
                 scrimFade = nil
-                closePath = nil
                 isClosing = false
             }
             storyCompany = nil
@@ -1131,18 +1156,11 @@ private struct StoryCardFrame: ViewModifier, Animatable {
         var lower: CGFloat
     }
 
-    /// 閉じるときの、枠の始めと終わり。
-    struct ClosePath: Equatable {
-        var from: CGRect
-        var to: CGRect
-    }
-
     var rect: CGRect
     var corner: CGFloat
     var screen: CGRect
     var insets: EdgeInsets
     var fade: Fade? = nil
-    var path: ClosePath? = nil
     /// 後ろの黒い幕の濃さ。
     var scrim: Double = 0
     var scrimFade: Fade? = nil
@@ -1151,7 +1169,7 @@ private struct StoryCardFrame: ViewModifier, Animatable {
     var heroHeader: CGRect = .zero
     /// 移るアイコンの進み具合。0 はホームのアイコンの位置、1 はストーリーの見出しの位置。
     var heroProgress: CGFloat = 1
-    /// `true`（閉じるとき）は、アイコンを終わり際まで枠の左上に付けたままにする。
+    /// `true`（閉じるとき）は、アイコンを枠の見出しの位置に付けたまま、大きさだけを丸のアイコンへ変える。
     var heroSticksToCard = false
     var heroIcon: CompanyIcon? = nil
 
@@ -1177,32 +1195,7 @@ private struct StoryCardFrame: ViewModifier, Animatable {
         }
     }
 
-    /// 描く枠。下げて離したあと、閉じる先が上の方（レール・リストの一番上の段）のときは、上の端を離した高さに
-    /// 保ったまま縮む（丸へはアイコンだけが動く）。丸へ寄せると、枠が離した直後に上へ跳ね返ったり揺れたりして見える。
-    /// 枠は丸に着く前に透けて消える。
-    private var placedRect: CGRect {
-        guard let path, holdsTop else { return rect }
-        return rect.offsetBy(dx: 0, dy: path.from.minY - rect.minY)
-    }
-
-    private var holdsTop: Bool {
-        // `from.minY` が 0 なのは、閉じるボタンなど全画面から閉じるとき。
-        guard let path, path.from.minY > 0.5 else { return false }
-        let screenHeight = screen.height + insets.top + insets.bottom
-        return path.to.minY < path.from.minY || path.to.midY < screenHeight * Self.holdTopRatio
-    }
-
-    /// 上の端を保つときは、アイコンが枠から離れていくので、枠を早めに透かし始める。
-    private var shownFade: Fade? {
-        guard let fade, holdsTop else { return fade }
-        return Fade(upper: fade.lower + 0.45, lower: fade.lower)
-    }
-
-    /// 閉じる先の中心が画面の上からこの割合より上なら、枠の上の端を保つ。
-    private static let holdTopRatio: CGFloat = 0.42
-
     func body(content: Content) -> some View {
-        let rect = placedRect
         let full = CGRect(
             x: screen.minX - insets.leading, y: screen.minY - insets.top,
             width: max(screen.width + insets.leading + insets.trailing, 1),
@@ -1222,7 +1215,7 @@ private struct StoryCardFrame: ViewModifier, Animatable {
             }
             .scaleEffect(scale, anchor: anchor)
             .offset(x: rect.midX - full.midX, y: rect.midY - full.midY)
-            .opacity(Self.opacity(shownFade, scale: scale))
+            .opacity(Self.opacity(fade, scale: scale))
             .background {
                 Color.black
                     .frame(width: full.width, height: full.height)
@@ -1232,7 +1225,7 @@ private struct StoryCardFrame: ViewModifier, Animatable {
             }
             .overlay {
                 if let hero {
-                    heroView(hero, rect: rect, full: full, scale: scale)
+                    heroView(hero, full: full, scale: scale)
                         .allowsHitTesting(false)
                         .transition(.identity)
                 }
@@ -1240,16 +1233,19 @@ private struct StoryCardFrame: ViewModifier, Animatable {
     }
 
     /// ホームのアイコンと、枠に合わせて写した見出しのアイコンの間のアイコン。
-    private func heroView(_ hero: StoryHero, rect: CGRect, full: CGRect, scale: CGFloat) -> some View {
+    private func heroView(_ hero: StoryHero, full: CGRect, scale: CGFloat) -> some View {
         let headerX = rect.minX + (heroHeader.midX - full.minX) * scale
         let headerY = rect.minY + (heroHeader.midY - full.minY) * scale
         let headerSize = heroHeader.width * scale
-        // 閉じるときは残りの進み具合の 2 乗（上の端を保つときは 3 乗）で丸へ寄せる
-        // （はじめは枠の角に付いて動き、終わり際に丸へ入る）。
-        let weight = heroSticksToCard ? 1 - pow(1 - heroProgress, holdsTop ? 3 : 2) : heroProgress
+        // 閉じるときは位置は枠の見出し、大きさは丸のアイコンへ一定の速さで変える（枠と一緒には小さくしない）。
+        // 開くときは丸の位置と見出しの位置の間を移る。
+        let weight = heroSticksToCard ? 1 : heroProgress
         let x = hero.from.midX + (headerX - hero.from.midX) * weight
         let y = hero.from.midY + (headerY - hero.from.midY) * weight
-        let size = hero.from.width + (headerSize - hero.from.width) * weight
+        let size =
+            heroSticksToCard
+            ? hero.from.width + (heroHeader.width - hero.from.width) * heroProgress
+            : hero.from.width + (headerSize - hero.from.width) * heroProgress
         let base = max(hero.from.width, heroHeader.width, 1)
         return StoryCompanyIcon(company: hero.company, size: base, preloaded: heroIcon)
             .scaleEffect(size / base)
