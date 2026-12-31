@@ -16,6 +16,9 @@
 app = "blt-server"             # グローバル一意。重複時は fly launch で変更する
 primary_region = "nrt"
 
+# 256MB で足りない瞬間の逃げ先（OOM で落とさないため）。
+swap_size_mb = 256
+
 [build]
   dockerfile = "Dockerfile"
   # このファイルは deploy.yml のパス判定対象。Depot が deadline_exceeded したときは
@@ -28,4 +31,5 @@ primary_region = "nrt"
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "512mb"             # serving 実測 RSS ~60MB。ingest はローカル（#34）
+  # 月 5 ドル以内に収める（定価の試算: nrt 常時稼働 + 1GB Volume で月約 3 ドル）。
+  memory = "256mb"             # serving 実測 RSS ~60MB。ingest はローカル（#34）
