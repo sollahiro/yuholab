@@ -33,8 +33,8 @@ struct StoryViewer: View {
     /// 操作の説明を出したか。最初の 1 回だけ出す。
 
     @State private var frame: StoryFrame
-    /// 別の会社へは左右のスワイプでだけ移る（`StorySession.swipeOnlyBetweenCompanies`）。
-    private let swipeOnlyBetweenCompanies: Bool
+    /// 検索候補から開いた（`StorySession.fromSearch`）。自動送りと左タップは会社をまたがない。
+    private let fromSearch: Bool
     @State private var cache = StoryDataCache()
     /// 横長の画面で右の欄に出す値（カードのグラフが凡例の代わりに知らせる）。
     @State private var sideItems: [StorySideItem] = []
@@ -115,7 +115,7 @@ struct StoryViewer: View {
         self.onDismissDrag = onDismissDrag
         self.hideHeaderIcon = hideHeaderIcon
         self.onHeaderIconFrame = onHeaderIconFrame
-        swipeOnlyBetweenCompanies = session.swipeOnlyBetweenCompanies
+        fromSearch = session.fromSearch
         let index = min(max(session.index, 0), max(session.companies.count - 1, 0))
         _frame = State(initialValue: StoryFrame(companies: session.companies, index: index, card: .performance))
     }
@@ -327,11 +327,11 @@ struct StoryViewer: View {
         return min(max((cardElapsed + running) / Self.autoAdvanceSeconds, 0), 1)
     }
 
-    /// 時間が来たら次のカードへ。次の会社へ自動で進めないときは、最後のカードで止まる。
+    /// 時間が来たら次のカードへ。次の会社へ自動で進めないとき（次が無い・検索から開いた）は、最後のカードで止まる。
     private func autoAdvance() {
         let cards = currentCards
         let isLastCard = effectiveCard(in: cards) == cards.last
-        if isLastCard, !advancesToNextCompany { return }
+        if isLastCard, fromSearch || !hasNextCompany { return }
         next()
     }
 
@@ -595,15 +595,14 @@ struct StoryViewer: View {
             .ignoresSafeArea(.container, edges: isWide ? [] : .bottom)
     }
 
-    /// タップと自動送りで、最後のカードから次の会社へ進むか。
-    private var advancesToNextCompany: Bool {
-        !swipeOnlyBetweenCompanies && frame.index + 1 < frame.companies.count
+    private var hasNextCompany: Bool {
+        frame.index + 1 < frame.companies.count
     }
 
     /// カードの下の小さな案内。右をタップすると閉じる最後のカードでだけ、閉じ方を出す（次の会社へ進むときは何も出さない）。
     private func hint(card: StoryCardKind, data: StoryCompanyData) -> String {
         guard card == data.availableCards.last else { return "" }
-        if advancesToNextCompany { return "" }
+        if hasNextCompany { return "" }
         return "右をタップで閉じる"
     }
 
@@ -763,7 +762,7 @@ struct StoryViewer: View {
             frame.card = cards[index + 1]
             return
         }
-        if advancesToNextCompany {
+        if hasNextCompany {
             moveCompany(by: 1)
         } else {
             onClose()
@@ -777,7 +776,7 @@ struct StoryViewer: View {
             frame.card = cards[index - 1]
             return
         }
-        if frame.index > 0, !swipeOnlyBetweenCompanies {
+        if frame.index > 0, !fromSearch {
             moveCompany(by: -1)
         }
     }
