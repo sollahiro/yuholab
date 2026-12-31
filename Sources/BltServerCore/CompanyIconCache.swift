@@ -76,7 +76,7 @@ actor CompanyIconCache {
     }
 
     /// すべての task の完了か `duration` の経過の早いほうまで待つ（task 自体は止めない）。
-    private static func wait(for tasks: [Task<Void, Never>], upTo duration: Duration) async {
+    static func wait(for tasks: [Task<Void, Never>], upTo duration: Duration) async {
         guard !tasks.isEmpty else { return }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             let once = Once(continuation)

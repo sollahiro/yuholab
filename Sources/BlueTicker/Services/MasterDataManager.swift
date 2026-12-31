@@ -57,25 +57,44 @@ actor MasterDataManager {
         await loadCSV(from: url)
     }
 
+    /// 社名・コードの検索。一致の強い順、同じ強さなら上場会社・短い社名の順。
     func search(_ query: String, limit: Int = 50) async -> [StockSearchResult] {
         await loadIfNeeded()
-        let q = normalizeForSearch(query)
-        if q.isEmpty { return [] }
+        let code = query.precomposedStringWithCompatibilityMapping
+            .trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let key = CompanySearchText.nameKey(query)
+        if code.isEmpty { return [] }
 
-        var results: [StockSearchResult] = []
+        var hits: [(rank: Int, unlisted: Int, length: Int, stock: MasterStock)] = []
         for stock in stocks {
-            if stock.code == q || stock.coNameNormalized.contains(q) || stock.coName.contains(query) {
-                results.append(StockSearchResult(
-                    code: stock.code,
-                    name: stock.coName,
-                    sector: stock.s33nm,
-                    market: stock.mktNm,
-                    location: stock.location
-                ))
-                if results.count >= limit { break }
+            guard let rank = stock.code == code ? 0 : stock.searchKeys.rank(of: key) else {
+                continue
             }
+            hits.append((rank, stock.mktNm == "上場" ? 0 : 1, stock.searchKeys.name.count, stock))
         }
-        return results
+        return hits
+            .sorted {
+                ($0.rank, $0.unlisted, $0.length, $0.stock.code)
+                    < ($1.rank, $1.unlisted, $1.length, $1.stock.code)
+            }
+            .prefix(limit)
+            .map { searchResult($0.stock) }
+    }
+
+    /// 指定した code の検索結果（指定順）。CSV に無い code は落とす。
+    func searchResults(forCodes codes: [String]) async -> [StockSearchResult] {
+        await loadIfNeeded()
+        return codes.compactMap { codeIndex[$0].map(searchResult) }
+    }
+
+    private func searchResult(_ stock: MasterStock) -> StockSearchResult {
+        StockSearchResult(
+            code: stock.code,
+            name: stock.coName,
+            sector: stock.s33nm,
+            market: stock.mktNm,
+            location: stock.location
+        )
     }
 
     func getByCode(_ code: String) async -> MasterStock? {
@@ -178,6 +197,8 @@ actor MasterDataManager {
         }
         let industryIdx = normalizedCols.firstIndex(of: normalizeHeaderName("提出者業種"))
         let listingIdx = normalizedCols.firstIndex(of: normalizeHeaderName("上場区分"))
+        let readingIdx = normalizedCols.firstIndex(of: normalizeHeaderName("提出者名（ヨミ）"))
+        let englishIdx = normalizedCols.firstIndex(of: normalizeHeaderName("提出者名（英字）"))
         let locationIdx = normalizedCols.firstIndex(of: normalizeHeaderName("所在地"))
         let filerTypeIdx = normalizedCols.firstIndex(of: normalizeHeaderName("提出者種別"))
         let edinetIdx = normalizedCols.firstIndex(of: normalizeHeaderName("ＥＤＩＮＥＴコード"))
@@ -214,6 +235,8 @@ actor MasterDataManager {
             } else {
                 location = ""
             }
+            let reading = readingIdx.flatMap { $0 < fields.count ? fields[$0] : nil } ?? ""
+            let english = englishIdx.flatMap { $0 < fields.count ? fields[$0] : nil } ?? ""
             let filerType: String
             if let idx = filerTypeIdx, idx < fields.count {
                 filerType = fields[idx].trimmingCharacters(in: CharacterSet.whitespaces)
@@ -233,7 +256,7 @@ actor MasterDataManager {
                 code: code,
                 coName: name,
                 coNameUpper: rawName.uppercased(),
-                coNameNormalized: normalizeForSearch(rawName),
+                searchKeys: CompanyNameKeys(name: rawName, reading: reading, english: english),
                 s33nm: industry,
                 mktNm: market,
                 location: location,
@@ -247,15 +270,6 @@ actor MasterDataManager {
         self.stocks = loaded
         self.codeIndex = index
         self.isLoaded = true
-    }
-
-    private func normalizeForSearch(_ name: String) -> String {
-        // NFKC 正規化 + 大文字 + 中点除去 + スペース除去
-        let nfkc = name.precomposedStringWithCompatibilityMapping.uppercased()
-        return nfkc
-            .replacingOccurrences(of: "・", with: "")
-            .replacingOccurrences(of: "･", with: "")
-            .components(separatedBy: .whitespaces).joined()
     }
 
     private func normalizeHeaderName(_ name: String) -> String {

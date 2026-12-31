@@ -10,13 +10,13 @@
       "path": "/v1/companies",
       "operation_id": "search-companies",
       "summary": "Search companies",
-      "description": "Search listed issuers by ticker code or company name. Returns code, name, market, sector and location for each match.",
+      "description": "Search listed issuers by ticker code, company name (Japanese, kana reading or English) or words describing the business (in Japanese). Company-name matches come first, then companies whose short business description contains all the words. Returns code, name, market, sector and location for each match.",
       "parameters": [
         {
           "name": "q",
           "in": "query",
           "required": false,
-          "description": "Search query (ticker code or company name).",
+          "description": "Ticker code, company name, or Japanese words describing the business, separated by spaces.",
           "schema": { "type": "string" }
         }
       ]

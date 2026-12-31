@@ -2,7 +2,8 @@ struct MasterStock: Codable {
     let code: String
     let coName: String
     let coNameUpper: String
-    let coNameNormalized: String
+    /// 社名・読み・英字名の照合キー（`CompanySearch.swift`）。
+    let searchKeys: CompanyNameKeys
     let s33nm: String
     let mktNm: String
     let location: String
@@ -18,7 +19,7 @@ struct MasterStock: Codable {
         case code      = "Code"
         case coName    = "CoName"
         case coNameUpper       = "CoNameUpper"
-        case coNameNormalized  = "CoNameNormalized"
+        case searchKeys = "SearchKeys"
         case s33nm     = "S33Nm"
         case mktNm     = "MktNm"
         case location  = "Location"
