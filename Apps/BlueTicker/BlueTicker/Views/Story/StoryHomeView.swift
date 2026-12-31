@@ -751,24 +751,35 @@ struct StoryHomeView: View {
             cardCorner = min(target.width / 2, 12)
             heroProgress = 0
         } completion: {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                self.story = nil
-                hero = nil
-                heroProgress = 1
-                cardRect = nil
-                cardCorner = 0
-                cardOpacity = 1
-                scrimOpacity = 0
-                closeFade = nil
-                scrimFade = nil
-                isClosing = false
+            // 縮み切った絵が画面に出てから片付ける。すぐ片付けると、片付けで画面の更新が止まる間（約 3 コマ）、
+            // アイコンがホームの丸の少し手前に残り、そのあと丸へ跳んで見える。
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.closeSettle) {
+                finishClosing()
             }
-            storyCompany = nil
-            // 見終わった（既読になった）会社をレールの後ろへ。
-            withAnimation(.snappy(duration: 0.3)) { rebuildRail() }
         }
+    }
+
+    private static let closeSettle: TimeInterval = 0.05
+
+    /// 閉じ終わったストーリーを片付ける。
+    private func finishClosing() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            story = nil
+            hero = nil
+            heroProgress = 1
+            cardRect = nil
+            cardCorner = 0
+            cardOpacity = 1
+            scrimOpacity = 0
+            closeFade = nil
+            scrimFade = nil
+            isClosing = false
+        }
+        storyCompany = nil
+        // 見終わった（既読になった）会社をレールの後ろへ。
+        withAnimation(.snappy(duration: 0.3)) { rebuildRail() }
     }
 
     // MARK: - 並べ替え
