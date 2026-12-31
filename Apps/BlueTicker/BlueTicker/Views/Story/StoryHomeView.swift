@@ -1177,12 +1177,11 @@ private struct StoryCardFrame: ViewModifier, Animatable {
         }
     }
 
-    /// 描く枠。閉じる先が今の位置より上のときは、はじめは高さを保って縮み、終わりにかけて上へ寄せる
-    /// （大きさと同じ速さで寄せると、下げて離した直後に枠が上へ跳ね返って見える）。
+    /// 描く枠。閉じる先が今の位置より上のときは、上の端を今の高さに保ったまま縮む（丸へはアイコンだけが上がる）。
+    /// 丸へ寄せると、下げて離した直後に枠が上へ跳ね返って見える。枠は丸に着く前に透けて消える。
     private var placedRect: CGRect {
-        guard let path, path.from.width > path.to.width, path.to.minY < path.from.minY else { return rect }
-        let progress = min(max((path.from.width - rect.width) / (path.from.width - path.to.width), 0), 1)
-        return rect.offsetBy(dx: 0, dy: (path.to.minY - path.from.minY) * (progress * progress - progress))
+        guard let path, path.to.minY < path.from.minY else { return rect }
+        return rect.offsetBy(dx: 0, dy: max(path.from.minY - rect.minY, 0))
     }
 
     func body(content: Content) -> some View {
