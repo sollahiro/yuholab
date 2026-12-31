@@ -519,20 +519,34 @@ JOBS = ("unit_tests", "golden", "macos", "ios")
 ALL_JOBS = frozenset(JOBS)
 # The ingest executable is the one thing only macOS builds (it runs from launchd on a Mac).
 MACOS_TARGETS = frozenset({"BltIngest"})
-# Paths no Swift or iOS job reads. static-checks (always on) covers workers/ and fly.toml.
-SKIP_PREFIXES = ("docs/", ".agents/", "workers/", "scripts/jp/", "scripts/taxonomy/")
+# Paths no Swift or iOS job reads. static-checks (always on) covers workers/, hapis/,
+# fly.toml and the check scripts listed below. assets/blt-icon/ is the old icon's source
+# art, and scripts/geo/ are local generators whose output is committed under Sources/ and Apps/.
+SKIP_PREFIXES = (
+    "docs/", ".agents/", "workers/", "hapis/", "assets/blt-icon/",
+    "scripts/jp/", "scripts/taxonomy/", "scripts/geo/",
+)
 SKIP_FILES = frozenset({
     "README.md", "AGENTS.md", "LICENSE", ".gitignore", ".env.example",
     "Dockerfile", ".dockerignore", "fly.toml",
     ".github/CODEOWNERS", ".github/FUNDING.yml",
     ".github/workflows/deploy.yml", ".github/workflows/edge-security-smoke.yml",
     ".github/workflows/legal-worker.yml", ".github/workflows/ci-rerun.yml",
-    "scripts/entrypoint.sh", "scripts/check-yuholab.sh",
+    ".github/workflows/hapis-sync.yml",
+    "scripts/entrypoint.sh", "scripts/check-yuholab.sh", "scripts/hapis-sync-catalog.sh",
+    # Run by static-checks only. cichecks.py and golden-suite.sh decide which tests run,
+    # so they stay under TEST_PREFIXES.
+    "scripts/ci/catalog.py", "scripts/ci/flags.sh", "scripts/ci/flags-baseline.tsv",
+    "scripts/ci/golden-rules.sh", "scripts/ci/golden-renames.tsv", "scripts/ci/worker-tests.sh",
+    "scripts/ci/tests/selftest.sh",
 })
 # Paths that change what every job builds or how it runs.
 ALL_FILES = frozenset({"Package.swift", "Package.resolved", ".github/workflows/ci.yml"})
 # Test inputs and the golden/test runner scripts: the Linux test jobs only.
 TEST_PREFIXES = ("smoke/", "assets/", "scripts/ci/")
+# Inputs that only non-golden Swift tests read: the company search dictionary, and the
+# Worker fixture that FeedRssParityFixtureTests compares Swift against.
+UNIT_TEST_PREFIXES = ("assets/search/", "workers/feed-rss/test-fixtures/")
 IOS_PREFIX = "Apps/BlueTicker/"
 
 TARGET_DECL = re.compile(r"\.(target|executableTarget|testTarget)\(")
@@ -609,6 +623,8 @@ def plan_for_paths(paths: list[str], targets: dict[str, dict], golden_targets: s
             jobs |= ALL_JOBS; why.append((p, "all (package / workflow)")); continue
         if p.startswith(IOS_PREFIX):
             jobs.add("ios"); why.append((p, "ios")); continue
+        if p.startswith(UNIT_TEST_PREFIXES):
+            jobs.add("unit_tests"); why.append((p, "unit_tests (test inputs)")); continue
         if p in SKIP_FILES or p.startswith(SKIP_PREFIXES) or (p.endswith(".md") and "/" not in p):
             why.append((p, "none")); continue
         if p.startswith(TEST_PREFIXES):

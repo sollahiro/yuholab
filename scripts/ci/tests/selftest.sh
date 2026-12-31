@@ -214,6 +214,14 @@ plan package          tttt Package.resolved
 plan workflow         tttt .github/workflows/ci.yml
 plan deploy-workflow  ffff .github/workflows/deploy.yml
 plan unknown-path     tttt newdir/thing.txt
+plan hapis-catalog    ffff hapis/catalog.json
+plan hapis-sync       ffff .github/workflows/hapis-sync.yml scripts/hapis-sync-catalog.sh
+plan geo-scripts      ffff scripts/geo/Seed.py
+plan feed-fixture     tfff workers/feed-rss/test-fixtures/feed-parity.json
+plan search-aliases   tfff assets/search/aliases.tsv
+plan geo-assets       ttff assets/geo/master.json
+plan old-icon         ffff assets/blt-icon/Seed.json
+plan static-scripts   ffff scripts/ci/catalog.py scripts/ci/flags.sh scripts/ci/tests/selftest.sh
 plan ios-and-store    tftt Apps/BlueTicker/Seed.swift Sources/BltStoreCore/Seed.swift
 # a real-XBRL suite in another test target pulls golden-suite in for that target
 git checkout -q -B c-xbrl "$CB"
