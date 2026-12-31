@@ -629,11 +629,23 @@ struct StoryHomeView: View {
             height: frame.height + screenInsets.top + screenInsets.bottom)
     }
 
-    /// 下へのスワイプ中の枠。大きさは変えず、指と同じだけ下へ動く（縮むのは指を離して閉じるときから）。
+    /// 下へのスワイプ中の枠。大きさは変えずに下へ動く（縮むのは指を離して閉じるときから）。
     /// 横と、引き始めより上へは動かさない（枠の外に黒いすき間を出さない）。
     private var dragCardRect: CGRect {
-        fullCardRect.offsetBy(dx: 0, dy: max(dismissDrag.height, 0))
+        fullCardRect.offsetBy(dx: 0, dy: dragDrop)
     }
+
+    /// 指で下げている枠の下がり幅。`dragFollowLimit` までは指と同じだけ動き、その先はだんだん重くなって
+    /// `dragDropLimit` を超えない。閉じるかどうかは指の下がり幅で決める（`StoryViewer`）。
+    private var dragDrop: CGFloat {
+        let drag = max(dismissDrag.height, 0)
+        guard drag > Self.dragFollowLimit else { return drag }
+        let room = Self.dragDropLimit - Self.dragFollowLimit
+        return Self.dragFollowLimit + room * (1 - exp(-(drag - Self.dragFollowLimit) / room))
+    }
+
+    private static let dragFollowLimit: CGFloat = 80
+    private static let dragDropLimit: CGFloat = 130
 
     private var currentCardRect: CGRect {
         if let cardRect { return cardRect }
@@ -642,8 +654,8 @@ struct StoryHomeView: View {
 
     private var currentCardCorner: CGFloat {
         if cardRect != nil { return cardCorner }
-        // 下げ始めから角を丸くする（画面の高さの 4 分の 1 で最大）。
-        return min(1, max(dismissDrag.height, 0) / max(fullCardRect.height, 1) * 4) * 22
+        // 下げ始めから角を丸くする（指と同じだけ動く範囲の終わりで最大）。
+        return min(1, dragDrop / Self.dragFollowLimit) * 22
     }
 
     /// アイコンの位置に重なる小さな枠（縦長のまま、幅をアイコンの直径にそろえる）。
