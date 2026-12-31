@@ -514,7 +514,12 @@ struct StoryHomeView: View {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
                     .accessibilityHidden(true)
-                Text("会社名・銘柄コードで検索")
+                // 幅に収まらない端末・文字サイズでは「コード」を省く。
+                ViewThatFits(in: .horizontal) {
+                    Text("会社名・コード・キーワードで検索")
+                    Text("会社名・キーワードで検索")
+                }
+                .lineLimit(1)
                 Spacer(minLength: 0)
             }
             .font(.body)
@@ -998,7 +1003,7 @@ private struct StorySearchView: View {
                 if trimmed.isEmpty {
                     if history.isEmpty {
                         Section {
-                            Text("会社名か銘柄コードを入れてください")
+                            Text("会社名・コード・キーワードを入れてください")
                                 .font(.footnote)
                                 .foregroundStyle(Theme.textMuted)
                         }
@@ -1078,7 +1083,7 @@ private struct StorySearchView: View {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(Theme.textMuted)
                     .accessibilityHidden(true)
-                TextField("会社名・銘柄コード", text: $query)
+                TextField("会社名・コード・キーワード", text: $query)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
