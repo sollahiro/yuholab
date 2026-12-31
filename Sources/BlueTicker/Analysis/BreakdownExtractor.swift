@@ -695,6 +695,58 @@ enum BreakdownExtractor {
             ?? breakdownNotApplicableNotFound
     }
 
+    /// 当期の注記に、地域ごとの売上が開示されている形跡があるか。省略理由がどれにも当たらず表も作れなかった書類で、
+    /// 「開示なし」（`not_found`）と「開示があるのに読めていない」（`unknown`）を分けるために使う。
+    static func geographySalesDisclosureRemains(xbrlDir: URL) -> Bool {
+        if reportableSegmentsAreGeographic(xbrlDir: xbrlDir) { return true }
+        for root in XBRLUtils.xbrlSearchRoots(in: xbrlDir) {
+            for file in XBRLUtils.findXbrlFiles(in: root) {
+                guard let data = try? Data(contentsOf: file) else { continue }
+                // 持株会社移行の年は、子会社の財務諸表を載せる「その他」の注記に地域別の表がある（543A）。
+                let collector = TextBlockSAXCollector(
+                    targetTags: segmentNoteOmissionTextBlockTags.union(["OtherInformationFinancialStatementsEtcTextBlock"]))
+                let parser = XMLParser(data: data)
+                parser.delegate = collector
+                parser.parse()
+                for block in collector.blocks where !(block.contextRef?.contains("Prior") ?? false) {
+                    let text = (try? SwiftSoup.parse(block.content))
+                        .map { bs4Text($0, strip: false) } ?? block.content
+                    if textShowsGeographySales(text) { return true }
+                }
+            }
+        }
+        return false
+    }
+
+    private static let geographyRegionNamePattern = try! NSRegularExpression(pattern: "日本|本邦|国内")
+    private static let groupedAmountPattern = try! NSRegularExpression(pattern: "[0-9０-９]{1,3}([,，][0-9０-９]{3})+")
+    private static let geographySalesSectionPattern = try! NSRegularExpression(
+        pattern: "地域(ごと|毎|別)の?情報(.{0,1500}?)(?=有形固定資産|非流動資産|主要な顧客|主要顧客|減損|$)")
+    private static let geographyNoteReferencePattern = try! NSRegularExpression(
+        pattern: "「[^」]{0,30}(売上|収益)[^」]{0,30}」[^。]{0,20}(記載|参照)")
+
+    /// 1 つの TextBlock の本文（表のセルを含む）に地域ごとの売上があるか（純関数）。
+    /// 次のどれか: 地域ごとの情報の売上の欄に地域名と金額がある（2388 の 1 文、543A の表）、同じ欄が収益の注記を
+    /// 参照している（5411）、顧客の所在地で分類した地域名と金額がある（4519 の見出しなしの表）、
+    /// 報告セグメントが地域別だと述べている（6481）。
+    static func textShowsGeographySales(_ text: String) -> Bool {
+        let s = text.filter { !$0.isWhitespace }
+        func matches(_ regex: NSRegularExpression, _ value: String) -> Bool {
+            regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
+        }
+        func hasRegionAmounts(_ value: String) -> Bool {
+            matches(geographyRegionNamePattern, value) && matches(groupedAmountPattern, value)
+        }
+        for match in geographySalesSectionPattern.matches(in: s, range: NSRange(s.startIndex..., in: s)) {
+            guard let range = Range(match.range(at: 2), in: s) else { continue }
+            let section = String(s[range])
+            if hasRegionAmounts(section) || matches(geographyNoteReferencePattern, section) { return true }
+        }
+        // 報告セグメントが地域区分だと文で述べる書類（6481。member 名の誤字で区分からは判定できない）。
+        if s.contains("地域別のセグメント") { return true }
+        return (s.contains("顧客の所在地を基礎") || s.contains("顧客の所在地に基づ")) && hasRegionAmounts(s)
+    }
+
     /// 注記の TextBlock ごとの文を文書順で返す。重複排除しない（当期の文が前期と同じでも当期側に残す）。
     /// `isPriorContext` は TextBlock の contextRef が前期（Prior*）のもの。前期の見出しが本文に無くても前期の文として扱える。
     static func segmentNoteSentenceBlocks(xbrlDir: URL) -> [(sentences: [String], isPriorContext: Bool)] {
