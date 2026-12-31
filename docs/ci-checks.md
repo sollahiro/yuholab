@@ -75,15 +75,17 @@ Other paths:
 |---|---|
 | `Package.swift`, `Package.resolved`, `.github/workflows/ci.yml` | everything |
 | `Apps/BlueTicker/` | `ios` |
-| `smoke/`, `assets/`, `scripts/ci/` | `unit_tests`, `golden` |
-| `docs/`, `.agents/`, `workers/`, top-level `*.md`, other workflows, deploy files (`Dockerfile`, `fly.toml` …), ops scripts | nothing beyond the always-on jobs |
+| `smoke/`, `assets/`, `scripts/ci/` (except the rows below) | `unit_tests`, `golden` |
+| `assets/search/`, `workers/feed-rss/test-fixtures/` (read by non-golden Swift tests) | `unit_tests` |
+| `docs/`, `.agents/`, `workers/`, `hapis/`, `assets/blt-icon/`, `scripts/geo/`, top-level `*.md`, other workflows, deploy files (`Dockerfile`, `fly.toml` …), ops scripts, the `scripts/ci/` checks that only `static-checks` runs | nothing beyond the always-on jobs |
 | anything else | everything |
 
 The last row is deliberate: the code lists the paths that are safe to skip, so a new
 directory runs too much rather than too little. If the base cannot be read or `Package.swift`
 cannot be parsed, every job runs. `scripts/ci/tests/selftest.sh` pins the plan for the
 representative cases (iOS only, server only, `BltStoreCore`, `BltIngestCore`, Core, golden
-fixtures, package files, unknown paths) and every `ci-gate` outcome.
+fixtures, package files, HAPIS catalog, check scripts, test inputs outside golden, unknown
+paths) and every `ci-gate` outcome.
 
 `ReadOnlyRolePostgresTests` applies every migration as the owner, then serves the DB-backed
 `/v1` routes with a role that only has `SELECT` and `default_transaction_read_only = on`
