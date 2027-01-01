@@ -284,6 +284,18 @@ private struct StubIBDDecider: InterestBearingDebtDeciding {
         #expect(payload.rows.last?.closing == 13_479_863_000_000)
     }
 
+    // 銀行・証券・保険の /financials は有利子負債を出さない。FPG（7148）とその他金融業は出す。
+    @Test func financialIndustriesDoNotPublishDebt() {
+        for industry in ["銀行業", "証券、商品先物取引業", "保険業"] {
+            #expect(
+                IndividualAnalyzer.publishedInterestBearingDebt(1, industry: industry, issuerCode: "7172") == nil)
+        }
+        for (industry, code) in [("証券、商品先物取引業", "7148"), ("その他金融業", "8591")] {
+            #expect(
+                IndividualAnalyzer.publishedInterestBearingDebt(1, industry: industry, issuerCode: code) == 1)
+        }
+    }
+
     @Test func scheduleWithinBandResolvesWithoutReview() async throws {
         let inputs = IBDInputs(
             consolidated: true,
