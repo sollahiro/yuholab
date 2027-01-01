@@ -29,6 +29,8 @@ struct IndividualAnalyzer {
     var edinetIndustry: String? = nil
     /// Summary `sga` の Jev フォールバック。キー未設定なら nil（タグ経路が空のまま）。
     var sgaLineDecider: (any SgaLineDeciding)? = nil
+    /// 有利子負債の行の Jev 区分。breakdown 軸と同じ decider を渡し、合計をそろえる。
+    var interestBearingDebtDecider: (any InterestBearingDebtDeciding)? = nil
     /// 資金配分の財務CF行の Jev 区分。キー未設定なら nil（決定論で区分できない行があれば内訳は null）。
 
     // MARK: - Public Entry Point
@@ -146,7 +148,8 @@ struct IndividualAnalyzer {
             xbrlDir: xbrlDir, edinetIndustry: edinetIndustry,
             sgaLineDecider: sgaLineDecider)
         let ibd = await BreakdownFinancialsResolver.financialsCanonicalInterestBearingDebt(
-            xbrlDir: xbrlDir, edinetIndustry: edinetIndustry)
+            xbrlDir: xbrlDir, edinetIndustry: edinetIndustry,
+            decider: interestBearingDebtDecider)
         let interestExpense = statementMain?.interestExpense
             ?? StatementNotesResolver.financialsCanonicalInterestExpense(xbrlDir: xbrlDir)
 

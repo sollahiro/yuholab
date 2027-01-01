@@ -22,7 +22,8 @@ public extension BltServerContext {
         let stock = await masterDataManager.getByCode(code)
         let analyzer = IndividualAnalyzer(
             edinetClient: edinetClient, cacheManager: cacheManager,
-            edinetIndustry: stock?.s33nm, sgaLineDecider: sgaLineDecider)
+            edinetIndustry: stock?.s33nm, sgaLineDecider: sgaLineDecider,
+            interestBearingDebtDecider: interestBearingDebtDecider)
         switch await analyzer.appendNewYears(code: code, analysisYears: years, stored: stored.years) {
         case .fullRebuild(let reason):
             return .needsFullRebuild(reason: reason)

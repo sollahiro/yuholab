@@ -282,7 +282,8 @@ public extension BltServerContext {
         let stock = await masterDataManager.getByCode(code)
         let analyzer = IndividualAnalyzer(
             edinetClient: edinetClient, cacheManager: cacheManager,
-            edinetIndustry: stock?.s33nm, sgaLineDecider: sgaLineDecider)
+            edinetIndustry: stock?.s33nm, sgaLineDecider: sgaLineDecider,
+            interestBearingDebtDecider: interestBearingDebtDecider)
         // Ingest は derived `individual_analysis_*` を使わない。そのキーは
         // `blueTickerVersion` であり `companyFinancialsCacheVersion`（fin-vN）ではない。
         // 既定 `useCache: true` のままだと fin-vN ingest が古 IBD/ROIC を現行として書く。
