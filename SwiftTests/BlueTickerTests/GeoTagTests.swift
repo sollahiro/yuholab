@@ -112,7 +112,7 @@ import Testing
 
     /// 国の一覧だけの変更では版が変わらない。ラベルの読み方を変えたら、この期待値を更新する（全行の付け直しが走る）。
     @Test func versionIsKeptForStoredTags() {
-        #expect(GeoTags.seedFingerprint == "c42a2463")
+        #expect(GeoTags.seedFingerprint == "c7837859")
     }
 
     @Test func expansionToCountries() {
