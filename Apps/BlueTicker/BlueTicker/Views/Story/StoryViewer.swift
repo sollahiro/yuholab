@@ -33,7 +33,7 @@ struct StoryViewer: View {
     /// 操作の説明を出したか。最初の 1 回だけ出す。
 
     @State private var frame: StoryFrame
-    /// 検索候補から開いた（`StorySession.fromSearch`）。自動送りと左タップは会社をまたがない。
+    /// 検索候補から開いた（`StorySession.fromSearch`）。自動送りは会社をまたがない。
     private let fromSearch: Bool
     @State private var cache = StoryDataCache()
     /// 横長の画面で右の欄に出す値（カードのグラフが凡例の代わりに知らせる）。
@@ -776,8 +776,10 @@ struct StoryViewer: View {
             frame.card = cards[index - 1]
             return
         }
-        if frame.index > 0, !fromSearch {
-            moveCompany(by: -1)
+        if frame.index > 0 {
+            // 戻るときは、前の会社の最後のカードから続けて戻れるようにする。
+            let code = frame.companies[frame.index - 1].code
+            moveCompany(by: -1, startingAt: cache.data(for: code).availableCards.last)
         }
     }
 
@@ -795,13 +797,13 @@ struct StoryViewer: View {
     }
 
     /// 会社を送る。`restoringCard` は左右のスライドのとき（その会社で最後に見ていたカードへ戻る）。
-    /// カードをタップして最後のカードから次の会社へ進むときは、最初のカードから見る。
-    private func moveCompany(by delta: Int, restoringCard: Bool = false) {
+    /// タップと自動送りでは `startingAt` のカードから見る（省くと最初のカード）。
+    private func moveCompany(by delta: Int, restoringCard: Bool = false, startingAt card: StoryCardKind? = nil) {
         direction = delta > 0 ? .trailing : .leading
         lastCards[currentCompany.code] = effectiveCard(in: currentCards)
         withAnimation(.snappy(duration: 0.28)) {
             frame.index += delta
-            frame.card = restoringCard ? (lastCards[currentCompany.code] ?? .performance) : .performance
+            frame.card = restoringCard ? (lastCards[currentCompany.code] ?? .performance) : (card ?? .performance)
         }
     }
 
