@@ -209,7 +209,7 @@ enum SegmentBreakdownResolver {
             label = tagged.label
         } else if classification == .singleSegment, !othersOmitted,
                   let named = pattern?.evidenceSentence.flatMap({
-                      SegmentNotePatternClassifier.lastBusinessName(in: $0)
+                      SegmentNotePatternClassifier.singleSegmentBusinessName(from: $0)
                   })
         {
             member = nil
