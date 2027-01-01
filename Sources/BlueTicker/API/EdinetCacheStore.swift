@@ -16,15 +16,21 @@ final class EdinetCacheStore: Sendable {
     private let searchPastTTLDays: Int
     private let searchTodayTTLHours: Int
     private let maxXbrlBytes: Int64?
+    /// 非 nil なら、解析した年次書類インデックスをファイルが変わるまで持ち回る。
+    private let documentIndexMemo: DocumentIndexMemo?
 
+    /// `retainsDocumentIndexes` は全社を続けて処理する取り込み用。1社ごとに年次インデックス
+    /// （1年分で数十MB超）を読み直さない代わりに、解析結果をプロセスが終わるまで保持する。
     init(
         cacheDir: URL,
         searchEmptyTTLDays: Int = Api.searchEmptyTTLDays,
         searchHitTTLDays: Int = Api.searchHitTTLDays,
         searchPastTTLDays: Int = Api.searchPastTTLDays,
         searchTodayTTLHours: Int = Api.searchTodayTTLHours,
-        maxXbrlBytes: Int64? = Api.xbrlMaxBytes
+        maxXbrlBytes: Int64? = Api.xbrlMaxBytes,
+        retainsDocumentIndexes: Bool = false
     ) {
+        self.documentIndexMemo = retainsDocumentIndexes ? DocumentIndexMemo() : nil
         self.cacheDir = cacheDir
         self.documentsByDateDir = cacheDir.appendingPathComponent("documents_by_date", isDirectory: true)
         self.documentIndexesDir = cacheDir.appendingPathComponent("document_indexes", isDirectory: true)
@@ -81,18 +87,30 @@ final class EdinetCacheStore: Sendable {
 
     func loadDocumentIndexInfo(_ year: Int, requiredThrough: String? = nil, allowStale: Bool = false) -> [String: Any]? {
         let file = documentIndexesDir.appendingPathComponent(documentIndexCacheKey(year))
-        guard fm.fileExists(atPath: file.path),
-              let data = try? Data(contentsOf: file),
-              let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return nil }
-        guard (payload["_cache_version"] as? String) == Api.documentIndexVersion,
-              (payload["year"] as? Int) == year
-        else { return nil }
+        guard let payload = documentIndexPayload(year, file: file) else { return nil }
         if !allowStale, let req = requiredThrough {
             guard let built = payload["built_through"] as? String, built >= req else { return nil }
         }
-        guard payload["documents"] is [[String: Any]] else { return nil }
-        return payload.filter { $0.key != "_cache_version" }
+        return payload
+    }
+
+    /// 版と年を確かめた年次インデックス（`_cache_version` は除く）。保持中でファイルが同じなら読み直さない。
+    private func documentIndexPayload(_ year: Int, file: URL) -> [String: Any]? {
+        let stamp = documentIndexMemo == nil ? nil : DocumentIndexMemo.Stamp(path: file.path)
+        if let stamp, let memo = documentIndexMemo?.payload(year: year, stamp: stamp) { return memo }
+        guard fm.fileExists(atPath: file.path),
+              let data = try? Data(contentsOf: file),
+              var payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        guard (payload["_cache_version"] as? String) == Api.documentIndexVersion,
+              (payload["year"] as? Int) == year,
+              let documents = payload["documents"] as? [[String: Any]]
+        else { return nil }
+        payload["_cache_version"] = nil
+        // 変換済みの配列で持ち、取り出すたびの型変換を避ける。
+        payload["documents"] = documents
+        if let stamp { documentIndexMemo?.store(payload, year: year, stamp: stamp) }
+        return payload
     }
 
     func saveDocumentIndex(_ year: Int, documents: [[String: Any]], builtThrough: String) {
@@ -365,4 +383,40 @@ enum XbrlZipError: Error, Equatable {
     case invalidDocID
     /// シンボリックリンクや内部予約ファイル名など、展開してはならないエントリを含む。
     case unsafeEntry(path: String)
+}
+
+/// 解析済みの年次書類インデックスを年ごとに1つ持つ。ファイルが置き換わったら使わない。
+private final class DocumentIndexMemo: @unchecked Sendable {
+    struct Stamp: Equatable {
+        let modified: Date
+        let size: Int
+        let fileNumber: Int
+
+        init?(path: String) {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+                  let modified = attributes[.modificationDate] as? Date,
+                  let size = attributes[.size] as? Int,
+                  let fileNumber = attributes[.systemFileNumber] as? Int
+            else { return nil }
+            self.modified = modified
+            self.size = size
+            self.fileNumber = fileNumber
+        }
+    }
+
+    private let lock = NSLock()
+    private var entries: [Int: (stamp: Stamp, payload: [String: Any])] = [:]
+
+    func payload(year: Int, stamp: Stamp) -> [String: Any]? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let entry = entries[year], entry.stamp == stamp else { return nil }
+        return entry.payload
+    }
+
+    func store(_ payload: [String: Any], year: Int, stamp: Stamp) {
+        lock.lock()
+        defer { lock.unlock() }
+        entries[year] = (stamp, payload)
+    }
 }

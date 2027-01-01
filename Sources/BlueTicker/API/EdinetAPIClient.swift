@@ -163,17 +163,23 @@ actor EdinetAPIClient {
 
     // MARK: - 日付範囲
 
+    /// `isIncluded` は返す書類を絞る。索引から読むときは日付の解析より先に適用する。
     nonisolated func getDocumentsForDateRange(
         start: Date,
         end: Date,
-        useIndex: Bool = true
+        useIndex: Bool = true,
+        where isIncluded: @escaping @Sendable ([String: Any]) -> Bool = { _ in true }
     ) async -> sending [String: [[String: Any]]?] {
         guard start <= end else { return [:] }
         let days = utcCalendar.dateComponents([.day], from: start, to: end).day! + 1
         if useIndex && days >= Api.documentIndexMinRangeDays {
-            return await getDocumentsFromIndex(start: start, end: end)
+            return await getDocumentsFromIndex(start: start, end: end, where: isIncluded)
         }
-        return await getDocumentsDaily(start: start, end: end)
+        var daily = await getDocumentsDaily(start: start, end: end)
+        for (date, docs) in daily {
+            if let docs { daily.updateValue(docs.filter(isIncluded), forKey: date) }
+        }
+        return daily
     }
 
     // MARK: - XBRL ダウンロード
@@ -382,7 +388,9 @@ actor EdinetAPIClient {
         return hadFailure ? nil : documents
     }
 
-    private nonisolated func getDocumentsFromIndex(start: Date, end: Date) async -> sending [String: [[String: Any]]?] {
+    private nonisolated func getDocumentsFromIndex(
+        start: Date, end: Date, where isIncluded: @escaping @Sendable ([String: Any]) -> Bool
+    ) async -> sending [String: [[String: Any]]?] {
         var result = emptyDateRange(start: start, end: end)
         // actor 隔離メソッドの await 結果を直接 result へ取り込むと、古いコンパイラ
         // （Swift 6.0/6.1）が docs を self-isolated と判定し sending 返却を拒否する。
@@ -391,7 +399,9 @@ actor EdinetAPIClient {
         // 同一日付バケットの docs は単一年からのみ来る（出力は逐次処理時と等価）。
         let yearDocs = await withTaskGroup(of: YearDocsResult.self, returning: [YearDocsResult].self) { group in
             for year in yearRange(start: start, end: end) {
-                group.addTask { YearDocsResult(docs: await self.catchupDocumentIndexForYear(year)) }
+                group.addTask {
+                    YearDocsResult(docs: await self.catchupDocumentIndexForYear(year).filter(isIncluded))
+                }
             }
             var results: [YearDocsResult] = []
             for await r in group { results.append(r) }

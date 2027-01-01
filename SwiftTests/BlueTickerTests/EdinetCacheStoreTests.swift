@@ -484,3 +484,56 @@ private func makeZipWithEntryCount(_ count: Int) throws -> Data {
         #expect(!FileManager.default.fileExists(atPath: escaped.path))
     }
 }
+
+@Suite final class EdinetDocumentIndexRetentionTests {
+    private let tmpDir: URL
+
+    init() throws {
+        tmpDir = try ServiceTestSupport.makeTempDir()
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: tmpDir)
+    }
+
+    private func documentIDs(_ store: EdinetCacheStore, requiredThrough: String? = nil) -> [String]? {
+        store.loadDocumentIndex(2024, requiredThrough: requiredThrough)?.compactMap { $0["docID"] as? String }
+    }
+
+    @Test func retainedIndexFollowsFileChanges() throws {
+        let store = EdinetCacheStore(cacheDir: tmpDir, retainsDocumentIndexes: true)
+        // 別プロセスの書き換えは、保持しない別のストアで再現する。
+        let writer = EdinetCacheStore(cacheDir: tmpDir)
+        writer.saveDocumentIndex(2024, documents: [["docID": "A"]], builtThrough: "2024-06-30")
+        #expect(documentIDs(store) == ["A"])
+        #expect(documentIDs(store) == ["A"])
+        // 保持中でも built_through の鮮度判定は効く。
+        #expect(documentIDs(store, requiredThrough: "2024-12-31") == nil)
+
+        writer.saveDocumentIndex(2024, documents: [["docID": "A"], ["docID": "B"]], builtThrough: "2024-12-31")
+        #expect(documentIDs(store, requiredThrough: "2024-12-31") == ["A", "B"])
+
+        writer.clearDocumentIndex(2024)
+        #expect(documentIDs(store) == nil)
+    }
+
+    @Test func dateRangeFilterMatchesIndexAndDailyPaths() async throws {
+        let store = EdinetCacheStore(cacheDir: tmpDir, retainsDocumentIndexes: true)
+        let client = EdinetAPIClient(apiKey: nil, cacheStore: store)
+        let documents = ["KEEP", "DROP"].map {
+            ["docID": $0, "_edinet_list_date": "2024-06-24"]
+        }
+        store.saveDocumentIndex(2024, documents: documents, builtThrough: "2024-12-31")
+        store.saveSearchCache(store.searchCacheKey("2024-06-24"), data: documents)
+        let day = try #require(ServiceTestSupport.utcCalendar.date(
+            from: DateComponents(year: 2024, month: 6, day: 24)))
+
+        for (end, useIndex) in [(ServiceTestSupport.addDays(day, 100), true), (day, false)] {
+            let byDate = await client.getDocumentsForDateRange(start: day, end: end, useIndex: useIndex) {
+                $0["docID"] as? String == "KEEP"
+            }
+            let found = (byDate["2024-06-24"] ?? nil)?.compactMap { $0["docID"] as? String }
+            #expect(found == ["KEEP"])
+        }
+    }
+}
