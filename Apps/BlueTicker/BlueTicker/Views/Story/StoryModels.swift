@@ -13,7 +13,7 @@ struct StorySession: Identifiable, Equatable {
     var companies: [CompanyRef]
     var index: Int
     var source: Source = .other
-    /// 検索候補から開いた。右タップと左右のスワイプは別の会社へ移るが、自動送りと左タップはその会社の中に留まる。
+    /// 検索候補から開いた。タップと左右のスワイプは別の会社へ移るが、自動送りはその会社の中に留まる。
     var fromSearch = false
 }
 
