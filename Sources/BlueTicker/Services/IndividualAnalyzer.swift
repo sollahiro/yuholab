@@ -277,7 +277,10 @@ struct IndividualAnalyzer {
         raw.equityRatio = EquityRatioResolver.resolve(xbrlDir: xbrlDir)
         if ibd.isBank || edinetIndustry == Xbrl.bankEdinetIndustry {
             let capital = BankRiskWeightedAssets.capital(xbrlDir: xbrlDir)
-            calc.roic = Self.rora(netProfitMillion: raw.np, riskWeightedAssetsYen: capital?.riskWeightedAssets)
+            // 傘下に銀行がある保険・証券（8729 など）は預金があり RWA も読めるが、`roic` は null のまま。
+            if Self.publishesRora(industry: edinetIndustry, issuerCode: issuerCode) {
+                calc.roic = Self.rora(netProfitMillion: raw.np, riskWeightedAssetsYen: capital?.riskWeightedAssets)
+            }
             raw.cet1Ratio = capital?.cet1Ratio
             raw.domesticCapitalRatio = capital?.domesticCapitalRatio
             let balances = BankLoanDepositResolver.resolve(xbrlDir: xbrlDir)
@@ -359,6 +362,13 @@ func individualCacheIsReusable(_ cached: [String: Any]?, cacheVersion: String, r
 }
 
 extension IndividualAnalyzer {
+    /// 銀行判定（預金あり、または提出者業種＝銀行業）に当たる会社のうち、`roic` に RORA を入れる会社か。
+    /// 証券・保険の提出者業種は入れない（2026-12-06 決定）。
+    static func publishesRora(industry: String?, issuerCode: String) -> Bool {
+        industry == Xbrl.bankEdinetIndustry
+            || !Xbrl.suppressesInterestBearingDebtRatios(industry: industry, issuerCode: issuerCode)
+    }
+
     /// RORA（％）。`netProfitMillion` は百万円、`riskWeightedAssetsYen` は円。どちらかが無い、または RWA が 0 以下なら nil。
     static func rora(netProfitMillion: Double?, riskWeightedAssetsYen: Double?) -> Double? {
         guard let np = netProfitMillion, let rwa = riskWeightedAssetsYen, rwa > 0 else { return nil }

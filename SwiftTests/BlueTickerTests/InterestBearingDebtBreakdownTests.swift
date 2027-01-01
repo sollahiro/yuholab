@@ -296,6 +296,16 @@ private struct StubIBDDecider: InterestBearingDebtDeciding {
         }
     }
 
+    // 傘下に銀行がある保険・証券は、預金があっても `roic` に RORA を入れない。
+    @Test func securitiesAndInsuranceDoNotPublishRora() {
+        for industry in ["証券、商品先物取引業", "保険業"] {
+            #expect(!IndividualAnalyzer.publishesRora(industry: industry, issuerCode: "8729"))
+        }
+        for industry in ["銀行業", "その他金融業"] {
+            #expect(IndividualAnalyzer.publishesRora(industry: industry, issuerCode: "8591"))
+        }
+    }
+
     @Test func scheduleWithinBandResolvesWithoutReview() async throws {
         let inputs = IBDInputs(
             consolidated: true,
