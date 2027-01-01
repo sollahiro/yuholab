@@ -850,6 +850,7 @@ enum Xbrl {
         "BondsAndBorrowingsCLIFRS",
         "BondsBorrowingsAndLeaseLiabilitiesCLIFRS",
         "ShortTermDebtCLIFRS",
+        "FinancingLiabilitiesCLIFRS",  // 資金調達に係る債務（本田）
     ]
 
     static let ibdIFRSNCLTags: [String] = [
@@ -857,6 +858,7 @@ enum Xbrl {
         "BondsAndBorrowingsNCLIFRS",
         "BondsBorrowingsAndLeaseLiabilitiesNCLIFRS",
         "LongTermDebtIFRSNCLIFRS",
+        "FinancingLiabilitiesNCLIFRS",
     ]
 
     /// 連結附属明細表「借入金等明細表」TextBlock タグ。

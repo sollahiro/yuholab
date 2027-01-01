@@ -393,7 +393,7 @@ enum InterestBearingDebtBreakdown {
                 // 標準要素は Jev。会社拡張要素と US-GAAP の BS（HTML 表の行に振った仮想タグ
                 // USGAAP_HTML_*）は明細表と同じラベル規則（決まらなければ Jev）。US-GAAP は
                 // 「短期債務」「長期債務 －１年以内期限到来分」（小松 6301）のように「借入」を含まない
-                // 債務科目があるため、ラベル規則で確定させる（financials は decider 無しで Jev に行けない）。
+                // 債務科目があるため、ラベル規則で確定させる（decider が無い環境でも financials が確定できるように）。
                 if standardLabels[tag] == nil {
                     (preset, excludedReason) = balanceSheetExtensionPreset(label)
                 } else {

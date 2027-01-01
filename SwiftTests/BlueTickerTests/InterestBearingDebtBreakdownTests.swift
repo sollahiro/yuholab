@@ -268,6 +268,22 @@ private struct StubIBDDecider: InterestBearingDebtDeciding {
         #expect(audit.sentences.contains("bank_components"))
     }
 
+    // 本田 S100YDD9: 資金調達に係る債務（会社拡張タグ）は decider なしでも有利子負債。
+    @Test func financingLiabilitiesAreDebtWithoutDecider() async throws {
+        let inputs = IBDInputs(
+            consolidated: true,
+            balanceSheet: [
+                bs("資金調達に係る債務", tag: "FinancingLiabilitiesCLIFRS", closing: 5_004_712_000_000),
+                bs("資金調達に係る債務", tag: "FinancingLiabilitiesNCLIFRS", closing: 8_475_151_000_000),
+            ],
+            schedule: [],
+            leaseNote: nil)
+        let payload = try resolved(
+            await InterestBearingDebtBreakdown.resolve(inputs: inputs, decider: nil))
+        #expect(payload.needsReview == false)
+        #expect(payload.rows.last?.closing == 13_479_863_000_000)
+    }
+
     @Test func scheduleWithinBandResolvesWithoutReview() async throws {
         let inputs = IBDInputs(
             consolidated: true,
