@@ -75,6 +75,34 @@ import Foundation
         docs.filter { $0["_is_amendment"] as? Bool == true }
     }
 
+    // MARK: - fieldPatchDocuments
+
+    @Test func fieldPatchDocumentsAddsStoredYearsOutsideScanWindow() async throws {
+        // 今年から6年前より古い年次一覧にある格納年度の有報と、その訂正を補う
+        let edinetCode = "E12345"
+        let year = support.currentEdinetYear()
+        let recent = makeAnnualDoc(
+            docID: "S100NEW1", edinetCode: edinetCode, periodStart: nil,
+            periodEnd: "\(year - 1)-12-31", submit: "\(support.iso(support.edinetToday())) 10:00")
+        let old = makeAnnualDoc(
+            docID: "S100OLD1", edinetCode: edinetCode, periodStart: nil,
+            periodEnd: "\(year - 7)-09-30", submit: "\(year - 7)-12-21 10:00")
+        let oldAmendment = makeAmendmentDoc(
+            docID: "S100AMD1", edinetCode: edinetCode, parentID: "S100OLD1",
+            submit: "\(year - 7)-12-25 10:00")
+        seedIndexes((year - 8)...year, [year: [recent], year - 7: [old, oldAmendment]])
+        var newest = FinancialsYear()
+        newest.docId = "S100NEW1"
+        var oldest = FinancialsYear()
+        oldest.docId = "S100OLD1"
+
+        let (all, targets) = await fieldPatchDocuments(
+            code: "9843", client: client, analysisYears: 6, stored: [newest, oldest])
+
+        #expect(targets.compactMap { $0["docID"] as? String } == ["S100NEW1", "S100OLD1"])
+        #expect(amendmentDocs(all).compactMap { $0["docID"] as? String } == ["S100AMD1"])
+    }
+
     // MARK: - buildDocumentIndexForCode
 
     @Test func testBuildDocumentIndexFindsDocsAcrossFiscalYearChange() async throws {
