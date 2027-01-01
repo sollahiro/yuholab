@@ -205,6 +205,59 @@ enum SegmentNotePatternClassifier {
         return lastBusinessName(in: trimmed)
     }
 
+    /// 単一セグメントの文から事業名を取る。`lastBusinessName` が文の途中から切れた名前や、
+    /// 後から始めた別の事業（324A「当事業年度より施設再生・リセール事業」）を返すときは、「単一セグメント」の
+    /// 直前の句を使う。それも名前にならなければ nil（名前は作らず会社全体の行にする）。
+    static func singleSegmentBusinessName(from sentence: String) -> String? {
+        guard var name = lastBusinessName(in: sentence) else { return nil }
+        // 開きかぎ括弧だけが残る（「集約した「人材育成事業」）。括弧の中が名前。
+        if !name.contains("」"), let open = name.lastIndex(of: "「") {
+            name = String(name[name.index(after: open)...])
+        }
+        if !isBrokenBusinessName(name), startsAtWordBoundary(name, in: sentence) { return name }
+        guard let phrase = phraseBeforeSingleSegment(in: sentence), !isBrokenBusinessName(phrase)
+        else { return nil }
+        return phrase
+    }
+
+    /// 「する事業」「した物販事業」「当事業年度より…事業」は事業名ではない。
+    private static func isBrokenBusinessName(_ name: String) -> Bool {
+        if name == "事業" || name.contains("年度") { return true }
+        if ["これ", "その", "当事業", "前事業"].contains(where: name.hasPrefix) { return true }
+        return name.range(of: "^[^、]{0,3}(する|した|して|れた)", options: .regularExpression) != nil
+    }
+
+    /// 名前が語の途中や修飾句の途中から始まっていないか（「ム開発…」「き棒鋼…」「製造及び販売事業」）。
+    private static func startsAtWordBoundary(_ name: String, in sentence: String) -> Bool {
+        guard let range = sentence.range(of: name, options: .backwards),
+              range.lowerBound > sentence.startIndex
+        else { return true }
+        let head = sentence[..<range.lowerBound]
+        if let last = head.last, "、。は「『（(】） 　\n".contains(last) { return true }
+        return ["当社の", "グループの", "当行の", "当社は", "集団の"].contains(where: head.hasSuffix)
+    }
+
+    /// 「…は、X事業の単一セグメント」の X事業。主語（当社は・事業セグメントは）は落とす。
+    private static func phraseBeforeSingleSegment(in sentence: String) -> String? {
+        guard let single = sentence.range(of: "単一") else { return nil }
+        var head = String(sentence[..<single.lowerBound])
+        for suffix in ["という", "のみの", "のみ", "の", "」"] where head.hasSuffix(suffix) {
+            head.removeLast(suffix.count)
+        }
+        guard head.hasSuffix("事業") else { return nil }
+        if let cut = head.lastIndex(where: { "、。".contains($0) }) {
+            head = String(head[head.index(after: cut)...])
+        }
+        let subject = "^(当(社|行|グループ|企業集団)[^はの]{0,20}?(は|の)|(事業|報告)?セグメント(は|の)、?|事業内容は、?)"
+        while let range = head.range(of: subject, options: .regularExpression) {
+            head.removeSubrange(range)
+        }
+        if !head.contains("」"), let open = head.lastIndex(of: "「") {
+            head = String(head[head.index(after: open)...])
+        }
+        return head.count <= 40 ? head : nil
+    }
+
     static func lastBusinessName(in text: String) -> String? {
         let stripped = text.replacingOccurrences(
             of: #"【[^】]*】"#, with: "", options: .regularExpression)
