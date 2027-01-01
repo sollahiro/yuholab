@@ -45,7 +45,12 @@ enum EdinetDiscovery {
         var allDocs: [[String: Any]] = []
         await withTaskGroup(of: YearDocs.self) { group in
             for year in scanStartYear...todayYear {
-                group.addTask { YearDocs(docs: await client.catchupDocumentIndexForYear(year)) }
+                group.addTask {
+                    // 全提出者の一覧は大きいので、連結する前にこの会社の分だけにする。
+                    YearDocs(docs: await client.catchupDocumentIndexForYear(year).filter {
+                        $0["edinetCode"] as? String == edinetCode
+                    })
+                }
             }
             for await r in group {
                 allDocs.append(contentsOf: r.docs)
@@ -176,10 +181,11 @@ enum EdinetDiscovery {
         let today = edinetToday()
         let scanStart = addDays(today, -(scanDays - 1))
 
-        let docsByDate = await client.getDocumentsForDateRange(start: scanStart, end: today)
+        let docsByDate = await client.getDocumentsForDateRange(start: scanStart, end: today) { doc in
+            matchesListedIssuer(doc, code4: code4, listedEdinetCode: listedEdinet)
+        }
         for dateStr in docsByDate.keys.sorted(by: >) {
             for doc in (docsByDate[dateStr] ?? []) ?? [] {
-                guard matchesListedIssuer(doc, code4: code4, listedEdinetCode: listedEdinet) else { continue }
                 guard let docType = doc["docTypeCode"] as? String, seedDocTypes.contains(docType) else { continue }
                 // 会社開示府令のみ（信託受益証券等の 120 で edinetCode を拾わない）
                 guard Api.isCompanyDisclosureOrdinance(doc["ordinanceCode"] as? String) else { continue }

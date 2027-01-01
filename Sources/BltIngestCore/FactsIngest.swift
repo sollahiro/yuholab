@@ -64,7 +64,7 @@ public func runFactsIngestCommand(
     } else {
         patchFieldSet = nil
     }
-    guard let context = await makeBltServerContext() else {
+    guard let context = await makeBltServerContext(retainsDocumentIndexes: true) else {
         throw DocumentSyncError.apiKeyMissing
     }
     guard let urlString = bltEnvironmentValue("DATABASE_URL"), !urlString.isEmpty else {

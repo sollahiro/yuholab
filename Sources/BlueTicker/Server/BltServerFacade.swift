@@ -69,10 +69,12 @@ public struct BltServerContext: Sendable {
         sgaLineDecider: (any SgaLineDeciding)? = nil,
         segmentMemberRoleDecider: (any SegmentMemberRoleDeciding)? = nil,
         segmentProfitDecider: (any SegmentProfitDeciding)? = nil,
-        geographyOmissionDecider: (any GeographyOmissionDeciding)? = nil
+        geographyOmissionDecider: (any GeographyOmissionDeciding)? = nil,
+        retainsDocumentIndexes: Bool = false
     ) {
         self.cacheDir = cacheDir
-        let store = EdinetCacheStore(cacheDir: edinetCacheDir(cacheDir))
+        let store = EdinetCacheStore(
+            cacheDir: edinetCacheDir(cacheDir), retainsDocumentIndexes: retainsDocumentIndexes)
         let xbrlObjectStore: (any XbrlObjectStoring)? =
             R2StorageConfig.resolveXbrlFromEnvironment().map { R2XbrlObjectStore(config: $0) }
         self.edinetClient = EdinetAPIClient(
@@ -167,7 +169,8 @@ func resolveOverviewLLMEndpoint(
 /// EDINET API キー（env 優先）と設定から BltServerContext を構築する。
 /// EDINET API キーが未設定なら nil を返す（呼び出し元がユーザー向けメッセージを出す）。
 /// Decisions キー未設定でも 内訳取り込み の xbrl_facts 経路は動く（html_table の Jev 列選択のみに影響）。
-public func makeBltServerContext() async -> BltServerContext? {
+/// `retainsDocumentIndexes` は取り込み用（`EdinetCacheStore.init` を参照）。配信は持たない。
+public func makeBltServerContext(retainsDocumentIndexes: Bool = false) async -> BltServerContext? {
     let env = ProcessInfo.processInfo.environment
     guard let key = await resolveEdinetApiKey() else {
         return nil
@@ -221,7 +224,8 @@ public func makeBltServerContext() async -> BltServerContext? {
         sgaLineDecider: sgaLineDecider,
         segmentMemberRoleDecider: segmentMemberRoleDecider,
         segmentProfitDecider: segmentProfitDecider,
-        geographyOmissionDecider: geographyOmissionDecider)
+        geographyOmissionDecider: geographyOmissionDecider,
+        retainsDocumentIndexes: retainsDocumentIndexes)
 }
 
 private extension BltServerContext {
