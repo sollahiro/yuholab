@@ -201,7 +201,8 @@ struct IndividualAnalyzer {
         calc.netAssets = statementMain?.netAssets.map { $0 / millionYen }
         calc.balanceSheetAccountingStandard = accountingStandard
 
-        calc.interestBearingDebt = ibd.total.map { $0 / millionYen }
+        calc.interestBearingDebt = Self.publishedInterestBearingDebt(
+            ibd.total.map { $0 / millionYen }, industry: edinetIndustry, issuerCode: issuerCode)
         calc.ibdAccountingStandard = ibd.accountingStandard
 
         if let e = BreakdownFinancialsResolver.financialsCanonicalEmployees(xbrlDir: xbrlDir) {
@@ -291,6 +292,15 @@ struct IndividualAnalyzer {
 
     // MARK: - Helpers
 
+    /// /financials の `interest_bearing_debt`。銀行・証券・保険（EDINET 提出者業種。例外の FPG を除く）は
+    /// 資金の受け入れが事業そのもので、事業会社と同じ意味の有利子負債にならないので出さない（2027-01-01 決定）。
+    /// breakdown 軸 `interest_bearing_debt` の内訳は残す。
+    static func publishedInterestBearingDebt(
+        _ total: Double?, industry: String?, issuerCode: String
+    ) -> Double? {
+        Xbrl.suppressesInterestBearingDebtRatios(industry: industry, issuerCode: issuerCode) ? nil : total
+    }
+
     private func formatFinancialPeriod(fyEnd: String, perType: String) -> String {
         let (year, month) = extractYearMonth(fyEnd)
         var period = ""
@@ -356,7 +366,6 @@ extension IndividualAnalyzer {
     /// EDINET 提出者業種が銀行業。
     /// IBD を bank components で出す判定と同じ）と、証券・保険（呼び出し側が `isBank` に
     /// 含めて渡す）は、これらの比率が意味を持たない。値を出さずに null のままにする（Maintainer 判断 2026-10-12。キーは増やさない）。
-    /// `interest_bearing_debt` 自体（預金を除く）は呼び出し側で残す。
     static func applyInterestBearingDebtRatios(to calc: inout CalculatedData, raw: RawData, isBank: Bool) {
         guard !isBank else { return }
 

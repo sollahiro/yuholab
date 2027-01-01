@@ -126,7 +126,7 @@ public func isFieldPatchableFinancialsAssemblyFingerprint(
 // | dividend_ss | statement SS 行（US-GAAP も HTML SS 合計列。減少額は負 → キャッシュアウト正） | StatementFinancialsResolver（#5c） | done |
 // | employees | 有報の従業員数（連結。連結の当期が空のときは提出会社の非連結の当期値）。breakdown は経由しない（`employees` 軸は 2026-12 に廃止） | BreakdownFinancialsResolver.financialsCanonicalEmployees → EmployeesExtractor | done |
 // | rd | breakdown `research_and_development` 分母 | BreakdownFinancialsResolver.financialsCanonicalRd | done |
-// | interest_bearing_debt | breakdown `interest_bearing_debt` 軸の合計（軸と同じ decider。銀行は bank components 行）。軸が needs_review / not_found / 解決不能なら既存 IBDExtractor.extractCanonical 値をそのまま使い、内部 method `legacy_ibd_extractor_fallback` と warnings に理由を残す（公開フィールドは増やさない。null へ退行させない）。無借金の 0 は旧 Extractor の zero_debt のまま | BreakdownFinancialsResolver.financialsCanonicalInterestBearingDebt | done |
+// | interest_bearing_debt | breakdown `interest_bearing_debt` 軸の合計（軸と同じ decider。銀行は bank components 行）。軸が needs_review / not_found / 解決不能なら既存 IBDExtractor.extractCanonical 値をそのまま使い、内部 method `legacy_ibd_extractor_fallback` と warnings に理由を残す（公開フィールドは増やさない。null へ退行させない）。無借金の 0 は旧 Extractor の zero_debt のまま。銀行・証券・保険（提出者業種。例外 7148）は null | BreakdownFinancialsResolver.financialsCanonicalInterestBearingDebt | done |
 // | interest_expense | statement PL 行（US-GAAP は △ を絶対値）。無ければ IFRS notes の支払利息タグ / TextBlock（PL の FinanceCostsIFRS は使わない） | StatementFinancialsResolver / StatementNotesResolver.financialsCanonicalInterestExpense | done |
 // | buyback_ss | statement SS 行（US-GAAP は HTML の取得行。△ はキャッシュアウト正。CF へは落とさない） | StatementFinancialsResolver | done |
 // | buyback_cf | statement CF 行（標準タグ → 財務CFの行見出し。キャッシュアウト正） | StatementFinancialsResolver | done |

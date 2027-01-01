@@ -56,7 +56,9 @@ import Foundation
 /// v33（2026-12-15）: financials の `years[]` に `esr`（保険会社の連結規制ESR、％。手入力。追加のみ）を足した。
 /// v41（2026-12-30）: financials の `years[]` に銀行の `loans` / `deposits`（貸出金・預金と譲渡性預金）を足した（追加のみ）。
 /// v32（2026-12-15）: financials の `years[]` に `equity_ratio` / `cet1_ratio` / `domestic_capital_ratio` を足した（追加のみ）。
-public let apiSkillsSchemaVersion = 41
+/// v42（2027-01-01）: 銀行・証券・保険の financials / waterfall の `interest_bearing_debt` を null にした
+/// （キーは残す。breakdown 軸は変えない）。
+public let apiSkillsSchemaVersion = 42
 
 /// パラメータの置き場所（REST パス変数 / クエリ）。
 public enum ApiSkillParameterLocation: String, Sendable {
@@ -220,8 +222,9 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 通貨は years[].currency（ISO 4217。外貨建て開示の会社は USD など）。percent は %（1 = 1%）、
                 percentage_points は % ポイント、times は倍、days は日、currency_per_share は1株当たり、shares は株、persons は人です。
                 トップの currency は全年度が同じ通貨のときだけ値があり、混在すると null です。
-                銀行業は有利子負債に預金を含めないため、net_cash / net_de / nopat_margin /
-                invested_capital_turnover は null です（interest_bearing_debt は返します）。
+                銀行業・証券・保険は interest_bearing_debt / net_cash / net_de / nopat_margin /
+                invested_capital_turnover が null です（一部の例外銘柄を除く）。有利子負債の内訳は
+                get-breakdown の axis=interest_bearing_debt で返します。
                 銀行業の roic は ROIC ではなく RORA（親会社株主に帰属する当期純利益 ÷ 期末リスク・アセット、%）です。
                 リスク・アセットを有報から読めない年は null です。
                 営業利益行の無い銀行業は operating_profit が業務純益（業務粗利益 − 営業経費、op_label「業務純益」）、
@@ -300,7 +303,7 @@ public func apiSkillsCatalog() -> [ApiSkill] {
                 percentage_points は % ポイント、times は倍、days は日、currency_per_share は1株当たり、shares は株、persons は人です。
                 トップの currency は全年度が同じ通貨のときだけ値があり、混在すると null です。
                 要因（*_impact / *_effect）は和が親の前年差に一致する向きの符号です（買掛金・DPO・有利子負債は前期 − 当期）。
-                銀行業・証券・保険は net_cash / net_de / nopat_margin / invested_capital_turnover と、
+                銀行業・証券・保険は interest_bearing_debt / net_cash / net_de / nopat_margin / invested_capital_turnover と、
                 ネットキャッシュ前年差（net_cash_change / debt_change_impact）が null です。
                 roic は証券・保険で null、銀行業では RORA です。
                 ROE・ROIC の前年差の要因分解は持ちません。
