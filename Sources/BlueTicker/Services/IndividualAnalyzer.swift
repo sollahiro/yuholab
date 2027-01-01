@@ -266,6 +266,11 @@ struct IndividualAnalyzer {
             isBank: ibd.isBank
                 || Xbrl.suppressesInterestBearingDebtRatios(industry: edinetIndustry, issuerCode: issuerCode))
 
+        // NOPAT は ROIC 系指標の材料なので、指標を出さない業種では値も出さない（2027-01-01 決定）。
+        if Xbrl.suppressesInterestBearingDebtRatios(industry: edinetIndustry, issuerCode: issuerCode) {
+            calc.nopat = nil
+        }
+
         // 銀行だけ、`roic` の枠に RORA（親会社株主に帰属する当期純利益 ÷ 期末リスク・アセット）を入れる。
         // 証券・保険は RWA が定義できないので null のまま（Maintainer 判断 2026-12-06）。
         // 規制比率（CET1 / 国内基準の連結自己資本比率）は RWA と同じ表から読む。
