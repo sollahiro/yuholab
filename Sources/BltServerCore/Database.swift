@@ -6,7 +6,7 @@
 // 配信サーバーは読み取りロール（blt_reader）で動く（.agents/skills/production-ingest/SKILL.md「出荷順」）。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import Fluent
 import Vapor
 

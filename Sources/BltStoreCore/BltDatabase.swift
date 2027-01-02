@@ -5,7 +5,7 @@
 // クエリ（例: `?sslmode=require`）から解決される（Neon は TLS 必須）。マイグレーションはここでは
 // 適用しない（BltIngestCore の `migrateBltSchema` だけが DDL を出す）。
 
-import BlueTickerCore
+import BltCore
 import FluentKit
 import FluentPostgresDriver
 import Foundation

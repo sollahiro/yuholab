@@ -1,12 +1,12 @@
 // 書類同期: EDINET 書類一覧を DB（edinet_documents）へ取り込み、
 // 同期高水位（edinet_sync_state.synced_through）を進める。
-// 取得・正規化は BlueTickerCore のファサード（fetchDocumentsForSync）に委譲し、
+// 取得・正規化は BltCore のファサード（fetchDocumentsForSync）に委譲し、
 // ここでは DB への upsert と高水位更新のみを担う。
 // 外国法人・組合は master の提出者種別（`foreignFilerCodes()`）で fetch / apply から落とし、
 // 既存行は sync 時に `edinet_documents` から削除する。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import FluentKit
 import FluentSQL
 import Foundation

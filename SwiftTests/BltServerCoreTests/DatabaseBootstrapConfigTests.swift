@@ -1,7 +1,7 @@
 // Neon cold start 向けの接続設定が、プール待ちと操作タイムアウトの大小関係を
 // 崩さないことを回帰として固定する。
 
-import BlueTickerCore
+import BltCore
 import Testing
 
 @Suite struct DatabaseBootstrapConfigTests {

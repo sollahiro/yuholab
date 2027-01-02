@@ -16,8 +16,8 @@ Neon write・訂正有報は `.agents/skills/production-ingest/SKILL.md`。リ�
 | 変数 | 役割 |
 |---|---|
 | `BLT_HOST` / `BLT_PORT` | bind（既定 `0.0.0.0:8080`） |
-| `BLUE_TICKER_ASSETS_PATH` | assets（既定 `/app/assets`） |
-| `BLUE_TICKER_USER_DATA_PATH` | キャッシュ永続先（既定 `/data`） |
+| `BLT_ASSETS_PATH` | assets（既定 `/app/assets`） |
+| `BLT_USER_DATA_PATH` | キャッシュ永続先（既定 `/data`） |
 | `BLT_EDINET_API_KEY` | EDINET（**secret・必須**） |
 | `CF_ACCESS_TEAM_DOMAIN` | 設定時 Access モード（エッジ信頼）。非 loopback ではこれか `BLT_ALLOW_UNAUTHENTICATED=1` が必須 |
 | `BLT_ALLOW_UNAUTHENTICATED` | `1` のときだけ非 loopback の無認証起動を許可（手元 `0.0.0.0` / 段階 B HAPIS 背後）。詳細は `docs/api-auth.md` |
@@ -115,7 +115,7 @@ curl -sS -H "X-HAPIS-Smoke-Token: $TOKEN" "$GATEWAY_BASE_URL/v1/companies?q=7203
 
 `assets/EdinetcodeDlInfo.csv` と Neon（`master-data-upload`）を**同時更新**。Neon に行があると Neon 優先（git だけ更新するとポーリングで巻き戻る）。
 
-**提出者名の括弧書き**: 提出者名に末尾の括弧書き（例: 「パーク二四株式会社（定款上の商号　パーク２４株式会社）」）が入る会社がある。表示は `displayFilerName`（`Sources/BlueTicker/Utils/FilerDisplayName.swift` / `workers/feed-rss/src/query.js`、fixture は `feed-parity.json` の `filerDisplayNames`）が読む側で整える。保存データは書き換えない。銘柄ごとの上書き表は持たない。
+**提出者名の括弧書き**: 提出者名に末尾の括弧書き（例: 「パーク二四株式会社（定款上の商号　パーク２４株式会社）」）が入る会社がある。表示は `displayFilerName`（`Sources/BltCore/Utils/FilerDisplayName.swift` / `workers/feed-rss/src/query.js`、fixture は `feed-parity.json` の `filerDisplayNames`）が読む側で整える。保存データは書き換えない。銘柄ごとの上書き表は持たない。
 - 差し替え前後で、上場会社（証券コードあり）の括弧付きの提出者名を比べる。括弧が「定款上の商号」「商号」「称号」で始まる、または英数字だけなら自動で整う。それ以外の括弧書きは元のまま表示されるので、新しく増えた分は規則と fixture に足すか、そのままでよいか判断する。
 - 規則を変えるときは Swift と JS を同時に直す（`FeedRssParityFixtureTests` と `parity.test.js` が同じ fixture で検証する）。
 - 関係の名前解決（`edinetFilerNames`）は元の提出者名のまま使う。整えた名前を渡さない。

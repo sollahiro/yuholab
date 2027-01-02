@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Required CI checks for blue-ticker as plain, locally runnable scripts.
+"""Required CI checks for BLT as plain, locally runnable scripts.
 
 Subcommands (wrapped by scripts/ci/*.sh):
   golden-files            list golden paths tracked at HEAD
@@ -39,8 +39,8 @@ GOLDEN_GLOBS = (
     "smoke/breakdown_*_expected.json",
     "smoke/breakdown_expected.json",
     "smoke/statement_notes_*_expected.json",
-    "SwiftTests/BlueTickerTests/*GoldenTests.swift",
-    "SwiftTests/BlueTickerTests/Spec/Oracle/**",
+    "SwiftTests/BltCoreTests/*GoldenTests.swift",
+    "SwiftTests/BltCoreTests/Spec/Oracle/**",
 )
 NOT_GOLDEN_PREFIXES = ("workers/feed-rss/test-fixtures/",)
 
@@ -448,6 +448,20 @@ def rename_only(base: str, head: str, old_path: str, new_path: str, renames: dic
     return re.sub(rf"\b(?:{names})\b", lambda m: renames[m.group(0)], before) == after
 
 
+def import_only(base: str, head: str, old_path: str, new_path: str) -> bool:
+    """True when a Swift file differs only in `import` lines and the cache directory name."""
+    if not new_path.endswith(".swift"):
+        return False
+    before, after = show(base, old_path), show(head, new_path)
+    if before is None or after is None:
+        return False
+
+    def body(text: str) -> list[str]:
+        return [ln for ln in text.split("\n") if not re.fullmatch(r"(@testable )?import \w+", ln)]
+
+    return body(before.replace(".config/blue-ticker/", ".config/blt/")) == body(after)
+
+
 def cmd_golden_rules(ns) -> int:
     base, head = resolve_range(ns)
     touched = [(s, o, n) for s, o, n in changed_files(base, head) if is_golden(n) or is_golden(o)]
@@ -481,7 +495,7 @@ def cmd_golden_rules(ns) -> int:
         # 行を消すだけの変更（ファイルごとの削除と同じく、新しい値を入れていない）は出典メモを求めない。
         # 件数の上限と checksums は下で見る。
         deletion_only = s == "M" and not added.get(n)
-        if not (deletion_only or rename_only(base, head, o, n, renames) or n in notes_in_commits or has_source_note("\n".join(added.get(n, [])))):
+        if not (deletion_only or rename_only(base, head, o, n, renames) or import_only(base, head, o, n) or n in notes_in_commits or has_source_note("\n".join(added.get(n, [])))):
             failures.append(f"{n}: no source note (code=, fy_end=, doc_id=S100…, page=, field=) next to the change or in a commit message touching it")
         if is_golden_data(n):
             a, d = diff_counts(base, head, o, n)
@@ -547,7 +561,7 @@ TEST_PREFIXES = ("smoke/", "assets/", "scripts/ci/")
 # Inputs that only non-golden Swift tests read: the company search dictionary, and the
 # Worker fixture that FeedRssParityFixtureTests compares Swift against.
 UNIT_TEST_PREFIXES = ("assets/search/", "workers/feed-rss/test-fixtures/")
-IOS_PREFIX = "Apps/BlueTicker/"
+IOS_PREFIX = "Apps/YuhoLAB/"
 
 TARGET_DECL = re.compile(r"\.(target|executableTarget|testTarget)\(")
 

@@ -1,5 +1,5 @@
 // Feed RSS の抽出条件。`/v1/feed/updates`（Sources/BltServerCore/FeedServe.swift と
-// Sources/BlueTicker/Server/FeedAssembly.swift）の listed 判定と揃える。
+// Sources/BltCore/Server/FeedAssembly.swift）の listed 判定と揃える。
 // 違いは 2 つ。RSS に載せる書類種別は有報（120）と半期報告書（160）だけ（RSS_DOC_TYPES）で、
 // 同日過多の安定サンプリングもしない（RSS は窓内を時系列で全部出す）。
 
@@ -92,7 +92,7 @@ export function docTypeLabel(code, docDescription) {
   return DOC_TYPE_LABELS[code] ?? docDescription;
 }
 
-// EDINET 提出者名の表示用整形。Swift の `displayFilerName`（Sources/BlueTicker/Utils/FilerDisplayName.swift）と
+// EDINET 提出者名の表示用整形。Swift の `displayFilerName`（Sources/BltCore/Utils/FilerDisplayName.swift）と
 // 同じ結果を返す（fixture の `filerDisplayNames`）。末尾の括弧が「定款上の商号」「商号」「称号」で始まる、
 // または英数字だけのときだけ括弧内の名前を使う。それ以外は触らない。保存データは書き換えず、読む側で適用する。
 const FILER_NAME_BRACKET_LABELS = ["定款上の商号", "商号", "称号"];

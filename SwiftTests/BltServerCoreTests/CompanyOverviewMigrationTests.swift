@@ -2,7 +2,7 @@
 // インメモリ SQLite に migration を実走させ、company_overviews のスキーマがモデルと整合し、
 // 行が round-trip することを確認する（本番は Postgres）。
 
-import BlueTickerCore
+import BltCore
 import Fluent
 import FluentSQLiteDriver
 import Testing

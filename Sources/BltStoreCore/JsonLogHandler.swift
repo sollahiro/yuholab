@@ -6,7 +6,7 @@
 // チェックに通らないため、FileHandle.standardError / standardOutput に寄せる
 //（Utils/StandardError.swift・`.agents/rules/data-handling.md` と同じ方針）。
 
-import BlueTickerCore
+import BltCore
 import Foundation
 import Logging
 

@@ -3,11 +3,11 @@
 // REST の financials read 経路は EDINET 取得・XBRL パースなしで返せるようにする（OOM 回避）。
 //
 // 財務取り込み derived（計算結果）。cache_version は companyFinancialsCacheVersion
-// （blueTickerVersion 非連動）に連動する。計算ロジック変更時のみバンプし、
+// （bltVersion 非連動）に連動する。計算ロジック変更時のみバンプし、
 // 月内 Micro バンプで全社再計算を強制しない。
 // 公開契約は response の中身（FinancialsResponse）側であり、本テーブルはサーバー内部スキーマ。
 
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 

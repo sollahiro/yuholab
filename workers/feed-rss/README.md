@@ -44,14 +44,14 @@ RSS は窓内を時系列で全部出すフィードなので、同日の絞り�
 抽出条件・item マッピングは REST `/v1/feed/updates` の Swift 実装と揃える。対応関係:
 
 - listed 抽出 SQL: `feedListedQuery` + `loadFeedListedRows`（Sources/BltServerCore/FeedServe.swift）
-- item 組み立て: `feedFilingItem`、`listedTickerCode(fromSecCode:)`、`feedInclusiveCutoffDateString`（Sources/BlueTicker/Server/FeedAssembly.swift）
-- ラベル・辞書形: `filingDict`、`docTypeLabel`（Sources/BlueTicker/Server/BltServerFacade.swift）
-- 対象書類種別・府令: `Api.documentSyncDocTypes` / `feedAllowedDocTypes`、`Api.ordinanceCompanyDisclosure`（Sources/BlueTicker/Constants/Api.swift）
+- item 組み立て: `feedFilingItem`、`listedTickerCode(fromSecCode:)`、`feedInclusiveCutoffDateString`（Sources/BltCore/Server/FeedAssembly.swift）
+- ラベル・辞書形: `filingDict`、`docTypeLabel`（Sources/BltCore/Server/BltServerFacade.swift）
+- 対象書類種別・府令: `Api.documentSyncDocTypes` / `feedAllowedDocTypes`、`Api.ordinanceCompanyDisclosure`（Sources/BltCore/Constants/Api.swift）
 
 共有 fixture `test-fixtures/feed-parity.json` を正本に、両側のテストでドリフトを検知する。fixture の `feedDocTypes` は同期対象の種別で、RSS の種別（`RSS_DOC_TYPES`）はその部分集合であることだけを確かめる:
 
 - JS: `src/parity.test.js`（`node --test src/*.test.js` に含まれる。Swift ソースも直接パースして定数・ラベル・生 SQL を照合する）
-- Swift: `SwiftTests/BlueTickerTests/FeedRssParityFixtureTests.swift`
+- Swift: `SwiftTests/BltCoreTests/FeedRssParityFixtureTests.swift`
 
 Swift 側のラベル・対象種別・listed 判定を変えたら fixture も一緒に更新すること。
 

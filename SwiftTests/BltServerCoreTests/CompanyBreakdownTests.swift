@@ -2,7 +2,7 @@
 // docs/breakdown.md参照。モデル・マイグレーション・
 // 合成主キーのみを見る（ingest/read の実配線の検証は BreakdownIngestTests.swift）。
 
-import BlueTickerCore
+import BltCore
 import Fluent
 import FluentSQLiteDriver
 import Foundation

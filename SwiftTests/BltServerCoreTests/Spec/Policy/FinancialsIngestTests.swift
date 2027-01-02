@@ -2,7 +2,7 @@
 // read 経路（loadStoredFinancials のバージョン・年数ゲートと trim）を検証する。
 // 計算（computeFinancials）は EDINET 依存のため、フェイク計算器を注入してネットワーク非依存で見る。
 
-import BlueTickerCore
+import BltCore
 import Fluent
 import FluentSQLiteDriver
 import Foundation

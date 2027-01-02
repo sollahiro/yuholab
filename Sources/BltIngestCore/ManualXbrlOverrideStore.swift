@@ -1,7 +1,7 @@
 // 手動 XBRL 上書きの DB 読み書き。ingest は有効行だけを決定的に再適用する。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import FluentKit
 import FluentSQL
 import Foundation

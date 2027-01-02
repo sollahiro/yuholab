@@ -3,7 +3,7 @@
 /smoke/breakdown_*_expected.json                @sollahiro
 /smoke/breakdown_expected.json                  @sollahiro
 /smoke/statement_notes_*_expected.json          @sollahiro
-/SwiftTests/BlueTickerTests/*GoldenTests.swift  @sollahiro
-/SwiftTests/BlueTickerTests/Spec/Oracle/        @sollahiro
+/SwiftTests/BltCoreTests/*GoldenTests.swift  @sollahiro
+/SwiftTests/BltCoreTests/Spec/Oracle/        @sollahiro
 # The checks that guard them.
 /scripts/ci/                                    @sollahiro

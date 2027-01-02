@@ -7,7 +7,7 @@
 // 記録は構造化ログと、ローカルのJSONL（DBには置かない。公開用の転送量を使わない）。
 // 設計と運用は .agents/skills/production-ingest/SKILL.md「空白で上書きしない守り」。
 
-import BlueTickerCore
+import BltCore
 import Foundation
 import Logging
 

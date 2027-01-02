@@ -1,4 +1,4 @@
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 

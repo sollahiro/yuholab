@@ -1,4 +1,4 @@
-import BlueTickerCore
+import BltCore
 import Fluent
 import FluentSQLiteDriver
 import Testing

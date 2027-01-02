@@ -2,7 +2,7 @@
 // 格納行の上期だけを足す（通期・high_water・cache_version は変えない）。通期の組み直しは上期を引き継ぐ。
 // 書類の読み取りはフェイクを注入する（EDINET 非依存）。
 
-@testable import BlueTickerCore
+@testable import BltCore
 import Fluent
 import FluentSQLiteDriver
 import Foundation

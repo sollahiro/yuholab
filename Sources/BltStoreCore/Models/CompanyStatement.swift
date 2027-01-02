@@ -5,9 +5,9 @@
 //
 // 過去書類も保持するため docID を主キーにする。read-by-code のため code（4 桁）と
 // submit_date_time（最新選択・複数年度の並び替え）を別カラムに持つ。cache_version は
-// statementCacheVersion（blueTickerVersion 非連動）。
+// statementCacheVersion（bltVersion 非連動）。
 
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 

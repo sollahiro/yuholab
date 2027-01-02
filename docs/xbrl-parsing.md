@@ -94,16 +94,16 @@ smoke/
 
 | テスト | 実装 | 照合対象 |
 |---|---|---|
-| 年次スモーク | `SwiftTests/BlueTickerTests/Spec/Oracle/SmokeTests.swift` `testSmokeAll` | `smoke_expected/` |
-| セグメントパリティ | `SwiftTests/BlueTickerTests/Spec/Oracle/SegmentParityTests.swift` | `breakdown_extraction_expected.json`（有報=通期のみ。半期/四半期 q2r は対象外） |
-| 内訳(product_service/geography)外出しオラクル | `SwiftTests/BlueTickerTests/Spec/Oracle/BreakdownBusinessGeographyOracleFormatTests.swift` | `smoke/breakdown_{product_service,geography}_oracle_expected.json`（smoke固定11社。`path=xbrl_facts`は決定論行実額、`path=llm_input`はLLM渡す前のtables、`path=not_found`は欠測。LLM正規化後の金額は床に含めない） |
-| 内訳(breakdown)実データ回帰 | `SwiftTests/BlueTickerTests/Spec/Oracle/RealXbrlBreakdown*Tests.swift`（Extraction / EmployeesRD / Capex / Resolver。html_table は Fake Jev） | `smoke/` 配下は使わない。対象企業は各 `@Test` 関数にハードコード（一覧は各ファイル参照） |
-| Statement（本体 BS/PL/CF/SS）実データ回帰 | `SwiftTests/BlueTickerTests/Spec/Oracle/RealXbrlStatementTests.swift` | トヨタ/デンソー/任天堂＋smoke 固定11社のうち US-GAAP2社を除く9社。BS/PL/CF は最上位合計と `smoke_expected` 突合。SS（`changes_in_equity`）は合計列の期首/期末値・order・連結 stray `ProfitLoss` 除外。US-GAAP HTML は富士フイルム/キヤノンに加え野村（連結資本勘定変動表の全行＋`section` 見出し）・オムロン（BS 45行 / PL 21行 / CF 50行 / SS 11行）・小松（BS 39行 / PL 21行 / CF 31行 / SS 12行）・オリックス（BS 39行 / PL 28行 / CF 51行 / SS 18行）。詳細は `docs/statement.md` / `.agents/skills/xbrl-development/SKILL.md`（Spec 層） |
-| 注記(statement-notes)実データ回帰 | `SwiftTests/BlueTickerTests/Spec/Oracle/RealXbrlStatementNotesTests.swift`（`golden*` 関数群） | `smoke/` 配下は使わない。対象企業は各 `@Test` 関数にハードコード。`BorrowingsSchedule` パーサの深さはここに残す（公開 note_type としては廃止） |
-| 注記(per_share_information)外出しオラクル | `SwiftTests/BlueTickerTests/Spec/Oracle/PerShareInformationOracleFormatTests.swift` | `smoke/statement_notes_per_share_information_expected.json`（試作2docID + smoke固定11社。US-GAAP BPS含む。smoke 分は `SmokeCacheSupport` / `tmp_cache/edinet`） |
-| 注記(sga_expense_breakdown)外出しオラクル | `SwiftTests/BlueTickerTests/Spec/Oracle/SgaExpenseBreakdownOracleFormatTests.swift` | `smoke/statement_notes_sga_expense_breakdown_expected.json`（smoke固定11社。2026-08-27 ユーザー全件目視確認・golden化承認。**未公開・未配線**＝ingest / REST / MCP / job-03 に載せない。連結の `*SGA` / IFRS 販管費費目。発生支出・`AmortizationOfGoodwillSGA` は除外。銀行・クボタは `not_found`、US-GAAPは `us_gaap_unsupported`。深さは S100YFQC / S100YFG2。smoke 分は `SmokeCacheSupport` / `tmp_cache/edinet`） |
-| IBD⇔借入金等明細表 横断INVARIANT | `SwiftTests/BlueTickerTests/Spec/Invariant/CrossModuleInvariantTests.swift` | `IBDExtractor` と `BorrowingsSchedule.extract` の合計一致。field_parser（SOMPO）は不一致自体を固定 |
-| Overview ライブ生成 | `SwiftTests/BlueTickerTests/Spec/Oracle/RealXbrlOverviewLiveTests.swift` | smoke固定11社（`SmokeTests` と同じ docID）。実 XBRL「事業の内容」→ 数字混入なし・だ・である調。50〜80字は目安（情報量が少なければ短くてよい。合格上限は90字）。文面は非決定なのでオラクル凍結しない。`BLT_OVERVIEW_LIVE=1` と `OPENROUTER_OVERVIEW_API_KEY` と `tmp_cache/edinet` が無いとき SKIP。格納は `company_overviews`（会社1社=1行、書き込みは `overview-v3`、read 床は `overview-v1`。由来 doc_id は列）。「Nつの報告セグメントで〜」の枠まとめは不合格。ingest の再生成は、LLM 成功行は最新有報の doc_id 変更と `needs_review`（`cache_version` バンプでは動かない）。`not_applicable` は版ずれで再実行する。事業の内容が系統図のみで `applicable=false` のときは「報告セグメントの概要」（`DescriptionOfReportableSegmentsTextBlock`、無ければ見出しフォールバック）を再入力する。ingest stage は `overviews`。公開 REST は `GET /v1/companies/{code}/overview` |
+| 年次スモーク | `SwiftTests/BltCoreTests/Spec/Oracle/SmokeTests.swift` `testSmokeAll` | `smoke_expected/` |
+| セグメントパリティ | `SwiftTests/BltCoreTests/Spec/Oracle/SegmentParityTests.swift` | `breakdown_extraction_expected.json`（有報=通期のみ。半期/四半期 q2r は対象外） |
+| 内訳(product_service/geography)外出しオラクル | `SwiftTests/BltCoreTests/Spec/Oracle/BreakdownBusinessGeographyOracleFormatTests.swift` | `smoke/breakdown_{product_service,geography}_oracle_expected.json`（smoke固定11社。`path=xbrl_facts`は決定論行実額、`path=llm_input`はLLM渡す前のtables、`path=not_found`は欠測。LLM正規化後の金額は床に含めない） |
+| 内訳(breakdown)実データ回帰 | `SwiftTests/BltCoreTests/Spec/Oracle/RealXbrlBreakdown*Tests.swift`（Extraction / EmployeesRD / Capex / Resolver。html_table は Fake Jev） | `smoke/` 配下は使わない。対象企業は各 `@Test` 関数にハードコード（一覧は各ファイル参照） |
+| Statement（本体 BS/PL/CF/SS）実データ回帰 | `SwiftTests/BltCoreTests/Spec/Oracle/RealXbrlStatementTests.swift` | トヨタ/デンソー/任天堂＋smoke 固定11社のうち US-GAAP2社を除く9社。BS/PL/CF は最上位合計と `smoke_expected` 突合。SS（`changes_in_equity`）は合計列の期首/期末値・order・連結 stray `ProfitLoss` 除外。US-GAAP HTML は富士フイルム/キヤノンに加え野村（連結資本勘定変動表の全行＋`section` 見出し）・オムロン（BS 45行 / PL 21行 / CF 50行 / SS 11行）・小松（BS 39行 / PL 21行 / CF 31行 / SS 12行）・オリックス（BS 39行 / PL 28行 / CF 51行 / SS 18行）。詳細は `docs/statement.md` / `.agents/skills/xbrl-development/SKILL.md`（Spec 層） |
+| 注記(statement-notes)実データ回帰 | `SwiftTests/BltCoreTests/Spec/Oracle/RealXbrlStatementNotesTests.swift`（`golden*` 関数群） | `smoke/` 配下は使わない。対象企業は各 `@Test` 関数にハードコード。`BorrowingsSchedule` パーサの深さはここに残す（公開 note_type としては廃止） |
+| 注記(per_share_information)外出しオラクル | `SwiftTests/BltCoreTests/Spec/Oracle/PerShareInformationOracleFormatTests.swift` | `smoke/statement_notes_per_share_information_expected.json`（試作2docID + smoke固定11社。US-GAAP BPS含む。smoke 分は `SmokeCacheSupport` / `tmp_cache/edinet`） |
+| 注記(sga_expense_breakdown)外出しオラクル | `SwiftTests/BltCoreTests/Spec/Oracle/SgaExpenseBreakdownOracleFormatTests.swift` | `smoke/statement_notes_sga_expense_breakdown_expected.json`（smoke固定11社。2026-08-27 ユーザー全件目視確認・golden化承認。**未公開・未配線**＝ingest / REST / MCP / job-03 に載せない。連結の `*SGA` / IFRS 販管費費目。発生支出・`AmortizationOfGoodwillSGA` は除外。銀行・クボタは `not_found`、US-GAAPは `us_gaap_unsupported`。深さは S100YFQC / S100YFG2。smoke 分は `SmokeCacheSupport` / `tmp_cache/edinet`） |
+| IBD⇔借入金等明細表 横断INVARIANT | `SwiftTests/BltCoreTests/Spec/Invariant/CrossModuleInvariantTests.swift` | `IBDExtractor` と `BorrowingsSchedule.extract` の合計一致。field_parser（SOMPO）は不一致自体を固定 |
+| Overview ライブ生成 | `SwiftTests/BltCoreTests/Spec/Oracle/RealXbrlOverviewLiveTests.swift` | smoke固定11社（`SmokeTests` と同じ docID）。実 XBRL「事業の内容」→ 数字混入なし・だ・である調。50〜80字は目安（情報量が少なければ短くてよい。合格上限は90字）。文面は非決定なのでオラクル凍結しない。`BLT_OVERVIEW_LIVE=1` と `OPENROUTER_OVERVIEW_API_KEY` と `tmp_cache/edinet` が無いとき SKIP。格納は `company_overviews`（会社1社=1行、書き込みは `overview-v3`、read 床は `overview-v1`。由来 doc_id は列）。「Nつの報告セグメントで〜」の枠まとめは不合格。ingest の再生成は、LLM 成功行は最新有報の doc_id 変更と `needs_review`（`cache_version` バンプでは動かない）。`not_applicable` は版ずれで再実行する。事業の内容が系統図のみで `applicable=false` のときは「報告セグメントの概要」（`DescriptionOfReportableSegmentsTextBlock`、無ければ見出しフォールバック）を再入力する。ingest stage は `overviews`。公開 REST は `GET /v1/companies/{code}/overview` |
 
 一部テストは `SwiftTests/.../Spec/{Oracle,Invariant,Contract,Policy}/` に配置（`.agents/skills/xbrl-development/SKILL.md`（Spec 層））。ラベル混在ファイルは元の場所のまま。SwiftPM はサブフォルダを再帰含むため `Package.swift` 変更不要。
 
@@ -116,11 +116,11 @@ smoke/
 
 smoke・goldenの期待値はどちらも言語非依存で残るべき資産（`SPEC_ORACLE`＝L0）にあたる。突合する Swift テストコードは L1（`HARNESS_ONLY`）。成功時の詳細 stdout は既定で抑制し、`BLT_TEST_VERBOSE=1` のときだけ出す（`TestVerboseLog`）。テストを移行耐性の観点で層分けする指針は `.agents/skills/xbrl-development/SKILL.md` を参照。
 
-XBRL キャッシュ（`tmp_cache/edinet/`、git 管理外のローカル専用）は `SmokeCacheSupport`（`SwiftTests/BlueTickerTests/SmokeCacheSupport.swift`）が自動管理します。`BLT_EDINET_API_KEY` 環境変数（`blt-ingest` / `blt-server` と共通）が設定されていれば、各テストが対象 docID の不足分を EDINET から自動ダウンロードしてから照合します。未設定でキャッシュも無い docID は個別に SKIP され、テスト全体は失敗しません（Keychain・`ticker config` は不使用）。期待値 JSON は旧 Python 実装の出力をゴールデンとして凍結したもので、更新するにはテストの差分出力を確認し、正しければ上書きします。
+XBRL キャッシュ（`tmp_cache/edinet/`、git 管理外のローカル専用）は `SmokeCacheSupport`（`SwiftTests/BltCoreTests/SmokeCacheSupport.swift`）が自動管理します。`BLT_EDINET_API_KEY` 環境変数（`blt-ingest` / `blt-server` と共通）が設定されていれば、各テストが対象 docID の不足分を EDINET から自動ダウンロードしてから照合します。未設定でキャッシュも無い docID は個別に SKIP され、テスト全体は失敗しません（Keychain・`ticker config` は不使用）。期待値 JSON は旧 Python 実装の出力をゴールデンとして凍結したもので、更新するにはテストの差分出力を確認し、正しければ上書きします。
 
-`RealXbrlBreakdown*Tests.swift` はキャッシュ先が `~/.config/blue-ticker/analysis_cache/` と異なる（`smoke/smoke_expected/` の期待値 JSON を経由しない）ため、上記スモーク一式とは別系統として扱ってください。
+`RealXbrlBreakdown*Tests.swift` はキャッシュ先が `~/.config/blt/analysis_cache/` と異なる（`smoke/smoke_expected/` の期待値 JSON を経由しない）ため、上記スモーク一式とは別系統として扱ってください。
 
-CI では必須チェック `golden-suite` に repo secret `BLT_EDINET_API_KEY` を渡しており、実データでの照合が毎回走ります（`.github/workflows/ci.yml`）。`build-macos` は blt-ingest のビルド確認のみでテストは実行しません。`golden-suite` は golden のスイートを持つテストターゲット（`BlueTickerTests`）に届く変更の PR と、main への push で走ります（`docs/ci-checks.md`）。未設定（fork からの PR 等）では各テストが SKIP し、ジョブは失敗しません。
+CI では必須チェック `golden-suite` に repo secret `BLT_EDINET_API_KEY` を渡しており、実データでの照合が毎回走ります（`.github/workflows/ci.yml`）。`build-macos` は blt-ingest のビルド確認のみでテストは実行しません。`golden-suite` は golden のスイートを持つテストターゲット（`BltCoreTests`）に届く変更の PR と、main への push で走ります（`docs/ci-checks.md`）。未設定（fork からの PR 等）では各テストが SKIP し、ジョブは失敗しません。
 
 ### 3.2 対象企業
 
@@ -189,9 +189,9 @@ assets/taxonomy/labels/
 
 | 実行場所 | バイナリ | ラベルファイル |
 |---|---|---|
-| 本番 ingest（手元 Mac。運用正本は `.agents/skills/production-ingest/SKILL.md`） | repo で `swift build -c release --product blt-ingest`（ingest 依存パスが変わったときだけ） | git の `assets/taxonomy/labels/`。`BLUE_TICKER_ASSETS_PATH` 未設定なら `$REPO/assets` |
+| 本番 ingest（手元 Mac。運用正本は `.agents/skills/production-ingest/SKILL.md`） | repo で `swift build -c release --product blt-ingest`（ingest 依存パスが変わったときだけ） | git の `assets/taxonomy/labels/`。`BLT_ASSETS_PATH` 未設定なら `$REPO/assets` |
 | CI `swift test` | テストプロセス | checkout された `assets/taxonomy/labels/`（CWD = パッケージ根） |
 
-`resolveAssetFileURL("taxonomy")` が `BLUE_TICKER_ASSETS_PATH` → CWD `assets/` → 実行ファイル隣接 `assets/` の順で探す。定例ラッパーは repo 根でビルド・実行する（`.agents/skills/production-ingest/SKILL.md`）。`assets/taxonomy/labels` が見つからないか読めないときは ingest プロセスあたり 1 回、そのパスと `BLUE_TICKER_ASSETS_PATH` を stderr に警告する（黙ってコード側 sentinel だけに落とさない）。
+`resolveAssetFileURL("taxonomy")` が `BLT_ASSETS_PATH` → CWD `assets/` → 実行ファイル隣接 `assets/` の順で探す。定例ラッパーは repo 根でビルド・実行する（`.agents/skills/production-ingest/SKILL.md`）。`assets/taxonomy/labels` が見つからないか読めないときは ingest プロセスあたり 1 回、そのパスと `BLT_ASSETS_PATH` を stderr に警告する（黙ってコード側 sentinel だけに落とさない）。
 
 ---

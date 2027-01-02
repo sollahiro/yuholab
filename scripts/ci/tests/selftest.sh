@@ -6,7 +6,7 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 cd "$T"
 git init -q -b main . && git config user.email ci@example.invalid && git config user.name ci
-mkdir -p scripts smoke/smoke_expected Sources/App SwiftTests/BlueTickerTests/Spec/Oracle docs
+mkdir -p scripts smoke/smoke_expected Sources/App SwiftTests/BltCoreTests/Spec/Oracle docs
 cp -R "$SRC" scripts/ci && rm -rf scripts/ci/__pycache__ scripts/ci/flags-baseline.tsv
 TR="B""LT-42"; URL="https://""linear"".app/x/issue/1"   # assembled: never stored literally
 sha() { python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
@@ -22,7 +22,7 @@ PY
 }
 printf '{"rows":[{"label":"A","value":1}]}\n' > smoke/smoke_expected/1111_2025-03-31.json
 printf '{"rows":[]}\n' > smoke/breakdown_geography_expected.json
-printf 'import Testing\n@Suite struct XGoldenTests {}\n' > SwiftTests/BlueTickerTests/XGoldenTests.swift
+printf 'import Testing\n@Suite struct XGoldenTests {}\n' > SwiftTests/BltCoreTests/XGoldenTests.swift
 cat > Sources/App/Old.swift <<'S'
 let rows = try await Company.query(on: db).all()
 let old = coName.contains("トヨタ")
@@ -124,11 +124,11 @@ sed -i 's/"value":1/"value":2/' smoke/smoke_expected/1111_2025-03-31.json && man
 git add -A && git commit -qm "golden: fix A"
 expect 1 "golden: change without source note fails" $G
 branch g-delonly
-sed -i '/^@Suite/d' SwiftTests/BlueTickerTests/XGoldenTests.swift
+sed -i '/^@Suite/d' SwiftTests/BltCoreTests/XGoldenTests.swift
 git add -A && git commit -qm "golden test: drop retired expectation"
 expect 0 "golden: deleting lines only (no additions) passes without a note" $G
 branch g-delmod
-sed -i 's/^@Suite struct XGoldenTests {}$/@Suite struct XGoldenTests { @Test func b() {} }/' SwiftTests/BlueTickerTests/XGoldenTests.swift
+sed -i 's/^@Suite struct XGoldenTests {}$/@Suite struct XGoldenTests { @Test func b() {} }/' SwiftTests/BltCoreTests/XGoldenTests.swift
 git add -A && git commit -qm "golden test: change expectation"
 expect 1 "golden: changing a line without a note still fails" $G
 branch g-partial
@@ -140,7 +140,7 @@ sed -i 's/"value":1/"value":2/' smoke/smoke_expected/1111_2025-03-31.json
 git add -A && git commit -qm "golden: fix A" -m "$NOTE"
 expect 1 "golden: change without checksum update fails" $G
 branch g-inline
-printf 'import Testing\n// %s\n@Suite struct XGoldenTests { @Test func a() {} }\n' "$NOTE" > SwiftTests/BlueTickerTests/XGoldenTests.swift
+printf 'import Testing\n// %s\n@Suite struct XGoldenTests { @Test func a() {} }\n' "$NOTE" > SwiftTests/BltCoreTests/XGoldenTests.swift
 git add -A && git commit -qm "golden test"
 expect 0 "golden: inline note next to the row passes" $G
 branch g-bulk
@@ -148,7 +148,7 @@ python3 -c 'import json; json.dump({"rows":[{"label":f"r{i}","value":i} for i in
 manifest; git add -A && git commit -qm "regen" -m "$NOTE"
 expect 1 "golden: bulk regeneration fails" $G
 expect 0 "golden: bulk regeneration allowed with approval label" env GOLDEN_BULK_APPROVED=true $G
-RG="SwiftTests/BlueTickerTests/XGoldenTests.swift"
+RG="SwiftTests/BltCoreTests/XGoldenTests.swift"
 branch g-rename-base
 echo 'struct OldParser {}' > Sources/App/Parser.swift
 printf 'import Testing\n@Suite struct XGoldenTests { let p = OldParser(); let v = 1 }\n' > $RG
@@ -168,6 +168,16 @@ printf 'XValueA\tXValueB\n' > scripts/ci/golden-renames.tsv
 sed -i 's/v = 1/v = XValueB/' $RG
 git add -A && git commit -qm "not a rename"
 expect 1 "golden: listed names that are not renamed types still fail" $RC
+git checkout -q -B g-import-base "$BASE"
+printf '@testable import OldModule\nlet v = 1\n' > $RG
+git add -A && git commit -qm "add import"
+IB=$(git rev-parse HEAD); IC="scripts/ci/golden-rules.sh --base $IB --head HEAD"
+git checkout -q -B g-import "$IB"
+sed -i 's/OldModule/NewModule/' $RG && git commit -qam "rename module"
+expect 0 "golden: import-only change passes without a note" $IC
+git checkout -q -B g-import-value "$IB"
+sed -i 's/OldModule/NewModule/; s/v = 1/v = 2/' $RG && git commit -qam "rename module"
+expect 1 "golden: import change with a changed value still fails" $IC
 branch g-notgolden
 mkdir -p workers/feed-rss/test-fixtures && echo '{}' > workers/feed-rss/test-fixtures/a.json
 git add -A && git commit -qm "rss fixture"
@@ -183,8 +193,8 @@ expect 0 "checksums: intact fixtures pass" scripts/ci/golden-suite.sh --checksum
 # ---- changes: job plan from the real Package.swift target graph
 git checkout -q -B c-base "$BASE"
 cp "$SRC/../../Package.swift" Package.swift
-for d in Sources/BlueTicker Sources/BltStoreCore Sources/BltIngestCore Sources/BltIngest Sources/BltServerCore \
-         SwiftTests/BltServerCoreTests Apps/BlueTicker docs workers/x; do
+for d in Sources/BltCore Sources/BltStoreCore Sources/BltIngestCore Sources/BltIngest Sources/BltServerCore \
+         SwiftTests/BltServerCoreTests Apps/YuhoLAB docs workers/x; do
   mkdir -p "$d" && echo "// seed" > "$d/Seed.swift"
 done
 git add -A && git commit -qm "changes base" && CB=$(git rev-parse HEAD)
@@ -199,15 +209,15 @@ plan() { # plan <name> <expected "unit_tests golden macos ios" as t/f> <file>...
   else fail=$((fail+1)); echo "FAIL changes: $name (got $got want $want)"; $C 2>&1 | sed 's/^/     /'; fi
 }
 #        name            unit golden macos ios
-plan ios-only         ffft Apps/BlueTicker/Seed.swift
+plan ios-only         ffft Apps/YuhoLAB/Seed.swift
 plan docs-only        ffff docs/Seed.swift README.md
 plan worker-only      ffff workers/x/Seed.swift
 plan server-only      tfff Sources/BltServerCore/Seed.swift
 plan server-tests     tfff SwiftTests/BltServerCoreTests/Seed.swift
 plan store-core       tftf Sources/BltStoreCore/Seed.swift
 plan ingest-core      tftf Sources/BltIngestCore/Seed.swift
-plan core             tttf Sources/BlueTicker/Seed.swift
-plan golden-test      ttff SwiftTests/BlueTickerTests/XGoldenTests.swift
+plan core             tttf Sources/BltCore/Seed.swift
+plan golden-test      ttff SwiftTests/BltCoreTests/XGoldenTests.swift
 plan smoke-fixture    ttff smoke/breakdown_geography_expected.json
 plan ci-scripts       ttff scripts/ci/golden-suite.sh
 plan package          tttt Package.resolved
@@ -222,17 +232,17 @@ plan search-aliases   tfff assets/search/aliases.tsv
 plan geo-assets       ttff assets/geo/master.json
 plan old-icon         ffff assets/blt-icon/Seed.json
 plan static-scripts   ffff scripts/ci/catalog.py scripts/ci/flags.sh scripts/ci/tests/selftest.sh
-plan ios-and-store    tftt Apps/BlueTicker/Seed.swift Sources/BltStoreCore/Seed.swift
+plan ios-and-store    tftt Apps/YuhoLAB/Seed.swift Sources/BltStoreCore/Seed.swift
 # a real-XBRL suite in another test target pulls golden-suite in for that target
 git checkout -q -B c-xbrl "$CB"
 printf 'struct LiveTests { func t() { SmokeCacheSupport.ensureCached("x") } }\n' > SwiftTests/BltServerCoreTests/LiveTests.swift
 git add -A && git commit -qm xbrl && CX=$(git rev-parse HEAD)
 git checkout -q -B c-xbrl-edit "$CX"; echo "// edit" >> Sources/BltServerCore/Seed.swift && git commit -qam edit
-expect_out "^golden=true" "changes: real-XBRL suite outside BlueTickerTests -> golden" python3 scripts/ci/cichecks.py changes --event pull_request --base "$CX" --head HEAD
+expect_out "^golden=true" "changes: real-XBRL suite outside BltCoreTests -> golden" python3 scripts/ci/cichecks.py changes --event pull_request --base "$CX" --head HEAD
 # push to main: diff since the last green commit, not just the pushed commit
 git checkout -q -B c-push-base "$CB"
 echo "// green" >> Sources/BltServerCore/Seed.swift && git commit -qam "green" && PG=$(git rev-parse HEAD)
-echo "// failed ci" >> Sources/BlueTicker/Seed.swift && git commit -qam "failed" && PF=$(git rev-parse HEAD)
+echo "// failed ci" >> Sources/BltCore/Seed.swift && git commit -qam "failed" && PF=$(git rev-parse HEAD)
 echo "// docs" >> docs/Seed.swift && git commit -qam "docs only"
 P="env BLT_CI_LAST_GREEN_SHA=$PG python3 scripts/ci/cichecks.py changes --event push"
 expect_out "^golden=true" "changes: push after a red commit still covers the red commit's paths" $P

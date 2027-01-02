@@ -14,7 +14,7 @@ import FoundationNetworking
 import Testing
 import Vapor
 
-@testable import BlueTickerCore
+@testable import BltCore
 @testable import BltServerCore
 @testable import BltStoreCore
 @testable import BltIngestCore

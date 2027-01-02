@@ -1,6 +1,6 @@
 // `--stages` CSV のパース仕様を検証する。未指定＝overviews 以外、部分選択、不正入力＝nil。
 
-import BlueTickerCore
+import BltCore
 import Testing
 
 @testable import BltServerCore

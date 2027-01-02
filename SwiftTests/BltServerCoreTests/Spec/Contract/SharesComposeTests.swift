@@ -7,7 +7,7 @@ import Testing
 @testable import BltServerCore
 @testable import BltStoreCore
 @testable import BltIngestCore
-@testable import BlueTickerCore
+@testable import BltCore
 
 private func perShareFound(docID: String) -> StatementNoteLoadResult {
     .found([

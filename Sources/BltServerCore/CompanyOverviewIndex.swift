@@ -4,7 +4,7 @@
 // `ttl` の間は使い回す。Neon の起動待ちに引きずられないよう、まだ読めていなければ `waitBudget` だけ
 // 待って社名だけの結果を返し、読み込みは裏で続ける（`CompanyIconCache` と同じ方針）。
 
-import BlueTickerCore
+import BltCore
 import BltStoreCore
 import FluentKit
 import Foundation

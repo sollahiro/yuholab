@@ -4,7 +4,7 @@
 // 同一 Fluent 接続へ並列に投げない（SQLite テストとリクエスト単位のプール接続）。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import Fluent
 import FluentSQL
 import Foundation

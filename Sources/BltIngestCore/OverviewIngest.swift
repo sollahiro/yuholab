@@ -6,7 +6,7 @@
 // 決定論の not_applicable だけは版ずれで再実行する。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 import Logging

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""assets/geo/*.json を Swift のソースに埋め込む（Sources/BlueTicker/Analysis/GeoTagSeed.generated.swift）。
+"""assets/geo/*.json を Swift のソースに埋め込む（Sources/BltCore/Analysis/GeoTagSeed.generated.swift）。
 
 JSON が正本。パッケージにリソースを足さず、Linux / macOS / iOS で同じように読める。
   python3 -I scripts/geo/generate_swift_seed.py          # 書き出し
@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "Sources" / "BlueTicker" / "Analysis" / "GeoTagSeed.generated.swift"
+OUT = ROOT / "Sources" / "BltCore" / "Analysis" / "GeoTagSeed.generated.swift"
 
 
 def render() -> str:

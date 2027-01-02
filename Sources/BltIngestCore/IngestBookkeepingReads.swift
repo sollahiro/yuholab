@@ -4,7 +4,7 @@
 // （hydrate フォールバックは全表転送に戻る）。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import FluentKit
 import SQLKit
 

@@ -27,7 +27,7 @@ iOS アプリ「有報LAB」と公開 MCP コネクタ（HAPIS `mcp/`、`https:/
 `wrangler.jsonc` の `routes` に `sollahiro.com` を戻さない（デプロイで `sollahiro-home` から Custom Domain を奪い、個人ページと 6 パスの転送が消える）。
 
 ランディングページは `workers/legal/public/index.html`（アイコンは `logo-white.svg`）。免責・プライバシーは `privacy.html`。利用規約は `workers/legal/public/terms.html`。AI アシスタント向けコネクタの説明（Connectors Directory の資料リンク用）は `connector.html`（`/connector`、英語は `/en/connector`）。ツール一覧は `hapis/catalog.json` の公開分と揃える。
-ファビコン一式（`favicon.svg` / `favicon.ico` / `favicon-32.png` / `apple-touch-icon.png` / `icon-192.png`）は iOS アプリアイコンの白い字（`Apps/BlueTicker/BlueTicker/AppIcon.icon/Assets/Group 13-2.svg`）を水色のグラデーションの角丸に載せたもの。全ページの `<head>` から読む。
+ファビコン一式（`favicon.svg` / `favicon.ico` / `favicon-32.png` / `apple-touch-icon.png` / `icon-192.png`）は iOS アプリアイコンの白い字（`Apps/YuhoLAB/YuhoLAB/AppIcon.icon/Assets/Group 13-2.svg`）を水色のグラデーションの角丸に載せたもの。全ページの `<head>` から読む。
 
 ## デプロイ
 

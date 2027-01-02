@@ -2,7 +2,7 @@
 // このテーブルは R2 オブジェクトキーと取得元・cache_version のみを持つ（他テーブルの JSONB payload
 // 方式とは異なり、REST read は r2_object_key から公開URLを組み立てるだけで済むため）。
 
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 

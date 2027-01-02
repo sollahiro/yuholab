@@ -8,7 +8,7 @@
 // すべて単一 String ID の慣習（company_filing_sections 等）のため、複合IDではなくこの合成キーで揃える。
 // axis が not_found（欠測）の場合は行自体を作らない（欠ける軸は出さない）。
 
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 

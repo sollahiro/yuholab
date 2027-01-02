@@ -3,7 +3,7 @@
 // 公開エンドポイント・レスポンス契約は NIO 実装時と不変（docs/blt-server-roadmap.md 参照）。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import Fluent
 import Foundation
 import Logging
@@ -80,7 +80,7 @@ func registerRoutes(
 
     // GET /v1/companies?q={query}
     // icon_url は company_icons（R2 格納済み）のバッチ lookup で合成する（未格納・R2未設定・
-    // DB未接続時は null）。searchCompanies 自体は DB 非依存のファサード（BlueTickerCore）のため、
+    // DB未接続時は null）。searchCompanies 自体は DB 非依存のファサード（BltCore）のため、
     // ここ（BltServerCore・DB 接続を持つ層）で合成する。会社説明の言葉の検索に使う本文も
     // ここで読み、プロセス内に持つ（`CompanyOverviewIndex`。DB が無ければ社名だけで探す）。
     v1.get("companies") { req async -> Response in
@@ -123,7 +123,7 @@ func registerRoutes(
     }
 
     // GET /v1/skills: 「いつ使うか／どう呼ぶか」カタログ（一覧）。
-    // 正本は BlueTickerCore の apiSkillsCatalog。
+    // 正本は BltCore の apiSkillsCatalog。
     v1.get("skills") { _ async -> Response in
         jsonResponse(apiSkillsListJSON(), status: .ok)
     }

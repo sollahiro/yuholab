@@ -1,7 +1,7 @@
 # バージョン
 
-- `blueTickerVersion`（`Constants/Version.swift`）はアプリ世代、Neon の各 Contract `cache_version` はデータ契約世代であり、独立して扱う。
-- `blueTickerVersion` は `YY.M.Micro`。月が変われば `YY.M.0`、月内は Micro を 1 上げる。
+- `bltVersion`（`Constants/Version.swift`）はアプリ世代、Neon の各 Contract `cache_version` はデータ契約世代であり、独立して扱う。
+- `bltVersion` は `YY.M.Micro`。月が変われば `YY.M.0`、月内は Micro を 1 上げる。
 - `cache_version` / `fin-vN` / `screen-vN`（2026-09-20）: **破壊的変更**だけ該当スタンプを上げ、艦隊が正しく再構築されるようにする。**細粒度・非破壊の refinement** では上げない。影響行・コードを削除または再指定し、`--codes`（または同等の範囲限定 rebuild）で直す。既存の正しい値は残す。
 - 破壊的 = 旧スタンプのままでは格納行が誤りまたは比較不能になる変更（スキーマ意味の変更、計算式の反転、数値が変わるラベル再マップ、公開面の契約変更）。
 - 非破壊 = 狭いバグ修正、既存の正しい値を保つフォールバック順の調整、keyset pagination / scan 形、格納意味を変えない運用ツール。抽出ロジックを触っても、既存の正しい値が旧スタンプのまま比較可能ならバンプしない。

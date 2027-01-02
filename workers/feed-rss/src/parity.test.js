@@ -1,7 +1,7 @@
 // Swift ↔ JS パリティテスト。
 // test-fixtures/feed-parity.json を正本に、JS 側の定数・マッピングと
 // Swift 側の実装（ソースを直接パース）が一致することを両方向で検証する。
-// Swift 側の関数実装そのものは SwiftTests/BlueTickerTests/FeedRssParityFixtureTests.swift が
+// Swift 側の関数実装そのものは SwiftTests/BltCoreTests/FeedRssParityFixtureTests.swift が
 // 同じ fixture で検証する。
 
 import assert from "node:assert/strict";
@@ -27,8 +27,8 @@ const fixture = JSON.parse(
 const swiftSource = (path) =>
   readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
 
-const facadeSwift = swiftSource("Sources/BlueTicker/Server/BltServerFacade.swift");
-const apiSwift = swiftSource("Sources/BlueTicker/Constants/Api.swift");
+const facadeSwift = swiftSource("Sources/BltCore/Server/BltServerFacade.swift");
+const apiSwift = swiftSource("Sources/BltCore/Constants/Api.swift");
 const feedServeSwift = swiftSource("Sources/BltServerCore/FeedServe.swift");
 
 // Swift の `func NAME(...) ...` 本体を切り出す（先頭の `func NAME` から、

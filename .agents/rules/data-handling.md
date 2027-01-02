@@ -7,4 +7,4 @@
 - stderr は `Utils/StandardError.swift` の `printError` を使い、`fputs(..., stderr)` を追加しない。
 - 契約・キャッシュは `Codable` を使う。`[String: Any]` は外部 JSON または動的 DB 応答の境界に限る。
 - 新規 REST 応答は `Codable` / `Sendable` な専用型と `CodingKeys` で定義する。欠落キーと `null` は区別し、必須 nullable キーは `encode(_:forKey:)` / `encodeNil` で明示する。既存応答の移行は `Spec/Contract` にキー・型・null・射影の期待値を先に固定し、固定 JSON のキー集合と `CodingKeys.allCases` を突き合わせる（`docs/api-compatibility.md`）。
-- 共有する書式・財務・XBRL・API・version 定数は `Sources/BlueTicker/Constants/` に置く。
+- 共有する書式・財務・XBRL・API・version 定数は `Sources/BltCore/Constants/` に置く。
