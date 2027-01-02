@@ -4,7 +4,7 @@
 // DB 行が無い場合はイメージに焼き込まれた既存 CSV をそのまま使う（フォールバック、無停止移行）。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 

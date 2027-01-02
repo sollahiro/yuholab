@@ -2,7 +2,7 @@
 // 既定（未指定）は全対象。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 
 /// ingest で実行できる対象。rawValue が `--stages` の CSV トークン。
 public enum IngestTarget: String, CaseIterable, Sendable {

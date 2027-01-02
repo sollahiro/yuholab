@@ -1,7 +1,7 @@
 // 手動 XBRL 上書き行。会社-FY-item ごとに payload JSONB を持つ。
 // 公開契約ではなくサーバー内部スキーマ。有効行は revoked_at IS NULL の部分ユニーク。
 
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 

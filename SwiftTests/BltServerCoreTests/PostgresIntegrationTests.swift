@@ -9,7 +9,7 @@
 //   BLT_TEST_POSTGRES_URL='postgres://postgres:blt@localhost:55432/blt?sslmode=disable' \
 //     swift test --filter PostgresIntegrationTests
 
-import BlueTickerCore
+import BltCore
 import Fluent
 import FluentPostgresDriver
 import SQLKit

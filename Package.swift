@@ -6,9 +6,9 @@ import PackageDescription
 //
 // | パッケージ                    | 用途                         | リンク先ターゲット                          |
 // |-------------------------------|------------------------------|---------------------------------------------|
-// | SwiftSoup                     | 壊れた HTML/XBRL 注記パース  | BlueTickerCore, BlueTickerTests             |
-// | ZIPFoundation                 | EDINET XBRL ZIP 展開         | BlueTickerCore, BlueTickerTests             |
-// | swift-crypto                  | R2 SigV4 HMAC-SHA256         | BlueTickerCore（Vapor 推移的だが Core 直接）|
+// | SwiftSoup                     | 壊れた HTML/XBRL 注記パース  | BltCore, BltCoreTests             |
+// | ZIPFoundation                 | EDINET XBRL ZIP 展開         | BltCore, BltCoreTests             |
+// | swift-crypto                  | R2 SigV4 HMAC-SHA256         | BltCore（Vapor 推移的だが Core 直接）|
 // | fluent-kit                    | ORM（Vapor なし）            | BltStoreCore, BltIngestCore                 |
 // | sql-kit                       | 生 SQL                       | BltStoreCore, BltIngestCore                 |
 // | swift-log / swift-nio         | ログ / DB 接続のイベントループ | BltStoreCore, BltIngestCore               |
@@ -18,7 +18,7 @@ import PackageDescription
 // | fluent-sqlite-driver          | テスト用インメモリ DB        | BltServerCoreTests のみ                     |
 //
 // ターゲット間（取り込みと配信の分離）:
-//   blt-ingest（Mac 専用・書き込み）: BltIngest → BltIngestCore → BltStoreCore → BlueTickerCore
+//   blt-ingest（Mac 専用・書き込み）: BltIngest → BltIngestCore → BltStoreCore → BltCore
 //   blt-server（Fly 専用・読み取り）: BltServer → BltServerCore → BltStoreCore
 // BltStoreCore（Models・格納済みデータの読み取り・DB 接続）と BltIngestCore は Vapor に依存しない。
 // マイグレーション（DDL）は BltIngestCore にだけ置く（blt-server は読み取りロールで動く）。
@@ -27,7 +27,7 @@ import PackageDescription
 // =============================================================================
 
 let package = Package(
-    name: "BlueTicker",
+    name: "yuholab",
     platforms: [
         .macOS(.v13),
     ],
@@ -50,13 +50,13 @@ let package = Package(
     ],
     targets: [
         .target(
-            name: "BlueTickerCore",
+            name: "BltCore",
             dependencies: [
                 "SwiftSoup",
                 "ZIPFoundation",
                 .product(name: "Crypto", package: "swift-crypto"),
             ],
-            path: "Sources/BlueTicker",
+            path: "Sources/BltCore",
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ],
@@ -70,7 +70,7 @@ let package = Package(
         .target(
             name: "BltStoreCore",
             dependencies: [
-                "BlueTickerCore",
+                "BltCore",
                 .product(name: "FluentKit", package: "fluent-kit"),
                 .product(name: "FluentSQL", package: "fluent-kit"),
                 .product(name: "SQLKit", package: "sql-kit"),
@@ -88,7 +88,7 @@ let package = Package(
         .target(
             name: "BltIngestCore",
             dependencies: [
-                "BlueTickerCore",
+                "BltCore",
                 "BltStoreCore",
                 .product(name: "FluentKit", package: "fluent-kit"),
                 .product(name: "FluentSQL", package: "fluent-kit"),
@@ -105,7 +105,7 @@ let package = Package(
         .target(
             name: "BltServerCore",
             dependencies: [
-                "BlueTickerCore",
+                "BltCore",
                 "BltStoreCore",
                 .product(name: "Vapor", package: "vapor"),
                 .product(name: "Fluent", package: "fluent"),
@@ -128,7 +128,7 @@ let package = Package(
                 .swiftLanguageMode(.v6),
             ]
         ),
-        // エントリのみ。Web/DB は BltServerCore 経由（BlueTickerCore を直接リンクしない）。
+        // エントリのみ。Web/DB は BltServerCore 経由（BltCore を直接リンクしない）。
         .executableTarget(
             name: "BltServer",
             dependencies: [
@@ -141,13 +141,13 @@ let package = Package(
             ]
         ),
         .testTarget(
-            name: "BlueTickerTests",
+            name: "BltCoreTests",
             dependencies: [
-                "BlueTickerCore",
+                "BltCore",
                 "ZIPFoundation",
                 "SwiftSoup",
             ],
-            path: "SwiftTests/BlueTickerTests"
+            path: "SwiftTests/BltCoreTests"
         ),
         .testTarget(
             name: "BltServerCoreTests",

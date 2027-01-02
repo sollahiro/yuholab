@@ -4,7 +4,7 @@
 // 入力はタブ区切り（1 行目は見出し）: code / period_end / ratio_percent
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 import SQLKit

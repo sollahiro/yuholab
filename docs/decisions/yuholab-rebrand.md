@@ -23,38 +23,30 @@
 - [x] GitHub リポジトリ名を `sollahiro/yuholab` に変更（2026-11-15）。旧URLは GitHub が転送する。コード内のリファラURLとドキュメントは追随済み
 - [ ] 公開フィード `feed.sollahiro.com/blue-ticker/...` のパスを移行（購読者側が壊れるので 301 で並行させる）
 
-## API・MCP の名称（外部の利用者に影響あり）
+## リポジトリ内の旧名の整理（2027-01-02）
 
-- [ ] HAPIS のカタログ slug `blue-ticker`（`examples/blue-ticker-v0.json`、`/v1/apis/blue-ticker/...`）を新 slug に変更。旧名は互換期間中は別名として残す
-- [ ] HAPIS 側の MCP Worker 名と `SERVER_INFO.name` を変更。提出済みのコネクタ名と URL も更新する
-- [ ] 本番ゲートウェイの Worker `hapis-blue-ticker-production` を改名（ホスト名と service binding も追随）
-- [x] `/v1/*` の REST パスはブランド名を含まないので変更しない
+フォルダ・ファイル・型・モジュール・環境変数の旧名は改名した。
 
-## 「blue-ticker」と綴りで書いたインフラ資源
+| 旧 | 新 |
+|---|---|
+| `Apps/BlueTicker`（Xcode のプロジェクト・スキーム・ターゲット） | `Apps/YuhoLAB`（`YuhoLAB`） |
+| `Sources/BlueTicker`（モジュール `BlueTickerCore`） | `Sources/BltCore`（`BltCore`） |
+| `SwiftTests/BlueTickerTests` | `SwiftTests/BltCoreTests` |
+| `BLUE_TICKER_ASSETS_PATH` / `BLUE_TICKER_USER_DATA_PATH` | `BLT_ASSETS_PATH` / `BLT_USER_DATA_PATH` |
+| `blueTickerVersion` | `bltVersion` |
 
-多くは改名できないので、新しく作って切り替えるか、内部名として残す。
+次は変えると保存データ・公開 URL・取り込みが壊れるので残す。
 
-- [ ] R2 バケットはコピーして切り替えるか、内部名として残すかを判断（`blt-public-feed` は blt なので維持）
-- [ ] Neon プロジェクト `blue-ticker` は表示名だけ変更（ID はそのまま）
-- [ ] Worker `blt-feed-rss`、`blt-feed-trend`、`blt-legal` と Fly の `blt-server` / `blt_data` は blt なので維持
-
-## 内部の識別子（必要な分だけ対応）
-
-- [ ] Swift モジュール `BlueTicker` と `BlueTickerCore`、`BLUE_TICKER_ASSETS_PATH`、`~/.config/blue-ticker` を変えるか判断（変えると Mac の取り込みに影響する）
-- [ ] iOS のバンドル ID `com.sollahiro.BlueTicker`、CloudKit、Keychain、App Attest は**残す**ことを推奨（App Store と既存ユーザーのデータにつながっているため）
-- [x] `cache_version` はブランド名を含まないので変更しない
-
-## 未決事項
-
-1. ~~英字の名前を `yuholab` と `yuho-lab` のどちらにするか~~ → **`yuholab`**（`AGENTS.md`）
-2. HAPIS の slug と MCP 名の互換期間（旧名を別名として何か月残すか）
-3. R2 バケット、Swift モジュール、設定フォルダなど「blue-ticker」と綴った内部名を残すか
-4. フィードのパスを新しくするか（301 で並行させるか）
-5. GitHub リポジトリ名を変えるか
-
-## おすすめの順番
-
-表示名とドキュメント → API・MCP（互換を残す） → インフラ資源 → リポジトリ名。フィードは必要な分だけ。
+| 識別子 | 残す理由 |
+|---|---|
+| Bundle ID `com.sollahiro.BlueTicker` | App Store の同一アプリとして更新するため |
+| CloudKit `iCloud.com.sollahiro.BlueTicker` | ユーザーのリストの同期データ |
+| Keychain service `com.sollahiro.BlueTicker.*` | 端末に保存済みのトークンと App Attest の鍵 |
+| R2 `blue-ticker-raw-xbrls` / `blue-ticker-icons` | バケットは改名できない（コピーと切り替えが必要） |
+| `feed.yuholab.com/blue-ticker/edinet-filings.xml` | 公開中のアプリと RSS 購読者が読んでいる |
+| `/blue-ticker`（`/privacy`・`/terms`）の 301 | 旧 URL からの転送 |
+| `~/.config/blue-ticker` | 取り込み用 Mac と CI のキャッシュの置き場 |
+| HAPIS の Worker 名・slug（`hapis-blue-ticker-*`） | `sollahiro/hapis` 側の資源 |
 
 ## 関連
 

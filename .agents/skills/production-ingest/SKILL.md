@@ -11,7 +11,7 @@ description: 本番 Neon への定期・手動取り込み、ジョブ編成、�
 
 - 上場企業の EDINET 有報を `blt-ingest` で Neon 本番へ取り込み、配信（Fly の `blt-server`）が読む正本を更新する。
 - stage 系統ごとにプロセスを分け、失敗時の再実行範囲と `needs_review` 多発軸を隔離する。
-- Git に置く取り込み運用の正本はこの skill のみ。固定の起動スクリプトは置かない。処理本体（抽出・計算・DB 書き込み）は `Sources/BltIngest*` / `Sources/BltIngestCore` / `Sources/BlueTicker` が正であり、再生成しない。
+- Git に置く取り込み運用の正本はこの skill のみ。固定の起動スクリプトは置かない。処理本体（抽出・計算・DB 書き込み）は `Sources/BltIngest*` / `Sources/BltIngestCore` / `Sources/BltCore` が正であり、再生成しない。
 
 関連する禁止事項・設計は既存ファイルのまま読む。
 
@@ -33,7 +33,7 @@ description: 本番 Neon への定期・手動取り込み、ジョブ編成、�
 - 本番 write は手元 Mac の repo checkout から `blt-ingest` を動かす。Fly / Docker の `blt-server` は読み取り専用。
 - 市場は `JP`、開示 Source は `EDINET`。
 - 生 XBRL の取得順はローカル展開 → R2（`BLT_R2_XBRL_BUCKET`、オブジェクト `jp/edinet/xbrl/{docID}.zip`）→ EDINET。バケット未設定でも ingest は可。
-- 標準タクソノミ日本語ラベルは git の `assets/taxonomy/labels/`。`BLUE_TICKER_ASSETS_PATH` 未設定なら `$REPO/assets`。CWD が repo 根でないとき（launchd 等）は明示する。
+- 標準タクソノミ日本語ラベルは git の `assets/taxonomy/labels/`。`BLT_ASSETS_PATH` 未設定なら `$REPO/assets`。CWD が repo 根でないとき（launchd 等）は明示する。
 - `assets/nikkei225.csv` は gitignore。処理順の先頭寄せだけ。未配置でも母集団は上場全体のまま（0 件にはならない）。
 - 生成したラッパー・チューニングファイル・ログは Git 外（`.build/`、gitignore 済みの手元パス、または repo 外）。コミットしない。
 
@@ -123,7 +123,7 @@ stage 系統ごとにプロセスを分け、1 プロセスに `--stages` を詰
 | `BLT_R2_XBRL_BUCKET` / `BLT_R2_ACCOUNT_ID` / `BLT_R2_ACCESS_KEY_ID` / `BLT_R2_SECRET_ACCESS_KEY` | 生 XBRL の R2（正本）。4 つそろわないと R2 は無効（ローカル → EDINET の経路になる） |
 | `BLT_INGEST_FLUSH_MAX_ITEMS` / `BLT_INGEST_FLUSH_INTERVAL_SEC` | 取り込み結果をまとめて書く（バッファ flush）しきい値。件数（既定 200）または最初の 1 件を積んでからの経過秒（既定 1800）のどちらかで流す。小さくすると中断時の取りこぼしが減り、大きくすると Neon の起動回数が減る |
 | `BLT_INGEST_LOCK_FILE` / `BLT_INGEST_LOCK_WAIT_SEC` | 排他ロックのファイル（既定 `/tmp/blt-ingest-<uid>.lock`）と待ち秒数（既定 0 = すぐ失敗） |
-| `BLUE_TICKER_ASSETS_PATH` | 未設定なら `$REPO/assets` |
+| `BLT_ASSETS_PATH` | 未設定なら `$REPO/assets` |
 
 生 XBRL の取得（R2 が正本）:
 
@@ -138,7 +138,7 @@ stage 系統ごとにプロセスを分け、1 プロセスに `--stages` を詰
 3. `DATABASE_URL` が `BLT_NEON_READ_DATABASE_URL` と同じ → 停止（読み取りロールでは migrate も書き込みも拒否される）。
 4. 検証はローカル Postgres の `DATABASE_URL`。Neon 本番ブランチを使い捨て検証に使わない。Neon の子ブランチは作らない。
 
-再ビルド判定（定例ラッパー用）: スタンプ `$REPO/.build/blt-ingest.built-commit`。見るパスは `Sources/BlueTicker`、`Sources/BltStoreCore`、`Sources/BltIngestCore`、`Sources/BltIngest`、`Package.swift`、`Package.resolved`。HEAD コミット単位（作業ツリーの未コミット変更は見ない）。`blt-ingest` は Vapor / MCP をリンクしない。
+再ビルド判定（定例ラッパー用）: スタンプ `$REPO/.build/blt-ingest.built-commit`。見るパスは `Sources/BltCore`、`Sources/BltStoreCore`、`Sources/BltIngestCore`、`Sources/BltIngest`、`Package.swift`、`Package.resolved`。HEAD コミット単位（作業ツリーの未コミット変更は見ない）。`blt-ingest` は Vapor / MCP をリンクしない。
 
 一時ラッパーを書くときの骨子（全文の固定スクリプト化はしない）:
 

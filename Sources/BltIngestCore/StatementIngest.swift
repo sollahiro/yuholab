@@ -1,5 +1,5 @@
 // Statement 取り込み: 上場企業の有報について BS/PL/CF/SS を抽出し company_statements へ upsert する。
-// 抽出は BlueTickerCore のファサード（extractStatement）に委譲し、ここでは対象選定・staleness 判定・
+// 抽出は BltCore のファサード（extractStatement）に委譲し、ここでは対象選定・staleness 判定・
 // DB upsert のみを担う（ネットワーク非依存でテスト可能）。
 //
 // `annualReportCandidates`（`listedCodes × 会社有報(120・府令010) × 直近 years 件`）をそのまま再利用し、
@@ -15,7 +15,7 @@
 // 再抽出対象にする（company_breakdowns の needs_review 相当の概念は無い）。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 import Logging

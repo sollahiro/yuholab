@@ -7,7 +7,7 @@
 // sync/ingest 全体が connectionRequestTimeout で即死するため。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import FluentKit
 
 /// 未適用のマイグレーションだけを適用する（Vapor の `autoMigrate` と同じ手順）。

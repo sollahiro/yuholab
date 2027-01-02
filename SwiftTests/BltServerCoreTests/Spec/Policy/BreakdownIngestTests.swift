@@ -18,7 +18,7 @@ import Vapor
 @testable import BltServerCore
 @testable import BltStoreCore
 @testable import BltIngestCore
-@testable import BlueTickerCore
+@testable import BltCore
 
 private func withMigratedApp(_ body: (Application) async throws -> Void) async throws {
     let app = try await Application.make(.testing)

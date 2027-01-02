@@ -66,15 +66,15 @@ reaches every target that depends on it, directly or not:
 | Change reaches | Runs |
 |---|---|
 | any Swift target or test target | `unit_tests` |
-| a test target holding a golden or real-XBRL suite (today `BlueTickerTests`) | `golden` |
-| `BltIngest` (so `BlueTickerCore`, `BltStoreCore`, `BltIngestCore`, `BltIngest`) | `macos` |
+| a test target holding a golden or real-XBRL suite (today `BltCoreTests`) | `golden` |
+| `BltIngest` (so `BltCore`, `BltStoreCore`, `BltIngestCore`, `BltIngest`) | `macos` |
 
 Other paths:
 
 | Path | Runs |
 |---|---|
 | `Package.swift`, `Package.resolved`, `.github/workflows/ci.yml` | everything |
-| `Apps/BlueTicker/` | `ios` |
+| `Apps/YuhoLAB/` | `ios` |
 | `smoke/`, `assets/`, `scripts/ci/` (except the rows below) | `unit_tests`, `golden` |
 | `assets/search/`, `workers/feed-rss/test-fixtures/` (read by non-golden Swift tests) | `unit_tests` |
 | `docs/`, `.agents/`, `workers/`, `hapis/`, `assets/blt-icon/`, `scripts/geo/`, top-level `*.md`, other workflows, deploy files (`Dockerfile`, `fly.toml` …), ops scripts, the `scripts/ci/` checks that only `static-checks` runs | nothing beyond the always-on jobs |
@@ -105,8 +105,8 @@ It compares the catalog definition only, not response shapes.
 
 - `smoke/smoke_expected/*.json` and `smoke/smoke_expected/.checksums.json`
 - `smoke/breakdown_*expected.json`, `smoke/statement_notes_*_expected.json`
-- `SwiftTests/BlueTickerTests/*GoldenTests.swift`
-- `SwiftTests/BlueTickerTests/Spec/Oracle/**`
+- `SwiftTests/BltCoreTests/*GoldenTests.swift`
+- `SwiftTests/BltCoreTests/Spec/Oracle/**`
 
 `workers/feed-rss/test-fixtures/` is not golden. Owner: `@sollahiro` (`.github/CODEOWNERS`).
 

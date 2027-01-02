@@ -1,5 +1,5 @@
 // 内訳取り込み: 上場企業の有報について軸別（segment / geography 等）の内訳を解決し
-// company_breakdowns へ upsert する。解決は BlueTickerCore のファサード
+// company_breakdowns へ upsert する。解決は BltCore のファサード
 // （resolveSegmentBreakdown / resolveGeographyBreakdown）に委譲し、ここでは対象選定・
 // staleness 判定・DB upsert のみを担う（ネットワーク非依存でテスト可能）。
 // 呼び出し元（FactsIngest）が軸ごとに本関数を呼ぶ。
@@ -21,7 +21,7 @@
 // - LLM の needs_review=true は現行版でも再試行する（一時失敗の再キュー）。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 import Logging

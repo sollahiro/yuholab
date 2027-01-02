@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Required CI checks for blue-ticker as plain, locally runnable scripts.
+"""Required CI checks for yuholab as plain, locally runnable scripts.
 
 Subcommands (wrapped by scripts/ci/*.sh):
   golden-files            list golden paths tracked at HEAD
@@ -39,8 +39,8 @@ GOLDEN_GLOBS = (
     "smoke/breakdown_*_expected.json",
     "smoke/breakdown_expected.json",
     "smoke/statement_notes_*_expected.json",
-    "SwiftTests/BlueTickerTests/*GoldenTests.swift",
-    "SwiftTests/BlueTickerTests/Spec/Oracle/**",
+    "SwiftTests/BltCoreTests/*GoldenTests.swift",
+    "SwiftTests/BltCoreTests/Spec/Oracle/**",
 )
 NOT_GOLDEN_PREFIXES = ("workers/feed-rss/test-fixtures/",)
 
@@ -547,7 +547,7 @@ TEST_PREFIXES = ("smoke/", "assets/", "scripts/ci/")
 # Inputs that only non-golden Swift tests read: the company search dictionary, and the
 # Worker fixture that FeedRssParityFixtureTests compares Swift against.
 UNIT_TEST_PREFIXES = ("assets/search/", "workers/feed-rss/test-fixtures/")
-IOS_PREFIX = "Apps/BlueTicker/"
+IOS_PREFIX = "Apps/YuhoLAB/"
 
 TARGET_DECL = re.compile(r"\.(target|executableTarget|testTarget)\(")
 

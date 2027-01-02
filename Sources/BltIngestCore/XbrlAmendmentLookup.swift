@@ -2,7 +2,7 @@
 // 公開行の doc_id は原本のまま。パースできる訂正の fact / TextBlock を提出順に overlay する。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 import Logging

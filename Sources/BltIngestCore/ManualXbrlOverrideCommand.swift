@@ -1,7 +1,7 @@
 // `blt-ingest overrides`。add / list / revoke。書き込みは WRITE URL 必須。--dry-run は検証と diff のみ。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 

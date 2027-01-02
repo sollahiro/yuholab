@@ -83,7 +83,7 @@ workers/**/.dev.vars
 *.o
 *.d
 
-# iOS ローカル検証用の派生ビルド出力（Apps/BlueTicker/.derived-debug 等）
+# iOS ローカル検証用の派生ビルド出力（Apps/YuhoLAB/.derived-debug 等）
 .derived-debug/
 
 # ==========================================

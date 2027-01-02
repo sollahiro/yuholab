@@ -10,14 +10,14 @@ full-table-all	Sources/BltServerCore/StatusReportCommand.swift	7a7377675243453d
 full-table-all	Sources/BltServerCore/StatusReportCommand.swift	b6c950a15b0e6912
 full-table-all	Sources/BltServerCore/StatusReportCommand.swift	ba0f50669e7e03ce
 full-table-all	SwiftTests/BltServerCoreTests/CompanyOverviewMigrationTests.swift	f5a3f50f2a332c86
-tracker-ref	Apps/BlueTicker/BlueTicker/API/DTOs.swift	81e2bec28cc73de9
+tracker-ref	Apps/YuhoLAB/YuhoLAB/API/DTOs.swift	81e2bec28cc73de9
 tracker-ref	Sources/BltServerCore/Database.swift	c12cc2dd3afaf097
 tracker-ref	Sources/BltServerCore/FinancialsIngest.swift	154424cce0bf358a
 tracker-ref	Sources/BltServerCore/Routes.swift	0306764f04975daf
 tracker-ref	Sources/BltServerCore/Routes.swift	1648878ffe1f7349
 tracker-ref	Sources/BltServerCore/Routes.swift	894d7ac1011bba90
 tracker-ref	SwiftTests/BltServerCoreTests/Spec/Contract/RoutesTests.swift	977b6c56c375850f
-tracker-ref	SwiftTests/BlueTickerTests/FinancialsResponseTests.swift	5ebb8c38e1f757e2
-tracker-ref	SwiftTests/BlueTickerTests/Spec/Oracle/RealXbrlBreakdownExtractionTests.swift	223c1f8f4270cacb
+tracker-ref	SwiftTests/BltCoreTests/FinancialsResponseTests.swift	5ebb8c38e1f757e2
+tracker-ref	SwiftTests/BltCoreTests/Spec/Oracle/RealXbrlBreakdownExtractionTests.swift	223c1f8f4270cacb
 tracker-ref	docs/ios-client.md	0ca3fc0f9f57638b
 tracker-ref	docs/ios-client.md	23eb9c00ca188d6e

@@ -4,7 +4,7 @@
 // 保持窓は「各社 提出日時降順の直近 years 件」（有報は通常年1件のため ≈ years 年）。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 import Logging

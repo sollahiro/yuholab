@@ -7,7 +7,7 @@
 | 面 | 位置づけ |
 |---|---|
 | REST `/v1` | **製品の契約の正**。段階 A は Access（Service Token はゲートウェイ専用）。段階 B の公開入口は HAPIS（併存は `public-api.md` / `api-auth.md`） |
-| iOS | 近傍の製品面（`Apps/BlueTicker`。REST `/v1` の HTTP クライアント。IA は `ios-client.md`、進捗はGitHub Issues） |
+| iOS | 近傍の製品面（`Apps/YuhoLAB`。REST `/v1` の HTTP クライアント。IA は `ios-client.md`、進捗はGitHub Issues） |
 | MCP（公開コネクタ） | HAPIS の `mcp/`（Claude の Connectors Directory を先に、次に ChatGPT）。HAPIS ゲートウェイ経由で REST を呼ぶ |
 | Web / RSS | Web は将来候補（優先度低）。RSS は `workers/feed-rss` の静的フィード（日次 Cron → R2。REST が正。`public-api.md` の例外） |
 
@@ -33,7 +33,7 @@ Meta → Struct → Norm → Viz
 
 ## Region × Source
 
-市場は `JP`、開示 Source は `EDINET`。実装の正は `Sources/BlueTicker/`、取り込み運用は `.agents/skills/production-ingest/SKILL.md`、探索 cache は `tmp_cache/edinet/`。規律の短文正本: `.agents/rules/regions.md`。
+市場は `JP`、開示 Source は `EDINET`。実装の正は `Sources/BltCore/`、取り込み運用は `.agents/skills/production-ingest/SKILL.md`、探索 cache は `tmp_cache/edinet/`。規律の短文正本: `.agents/rules/regions.md`。
 
 EU / ESEF 製品トラックは中止。
 
@@ -63,7 +63,7 @@ graph TD
         ing["BltIngest（blt-ingest・Mac）"]
         blt["BltServer（blt-server・Fly）"]
     end
-    subgraph core["BlueTickerCore"]
+    subgraph core["BltCore"]
         Server["Server/（REST ファサード）"]
         Services["Services/"]
         Analysis["Analysis/"]
@@ -142,8 +142,8 @@ Neon 接続・R2 秘密・LLM キーの正本は `.env.example`。プロセス�
 | 変数 | 役割 |
 |---|---|
 | `BLT_HOST` / `BLT_PORT` | bind（既定 `0.0.0.0:8080`） |
-| `BLUE_TICKER_ASSETS_PATH` | assets（既定 `/app/assets`） |
-| `BLUE_TICKER_USER_DATA_PATH` | キャッシュ永続先（既定 `/data`） |
+| `BLT_ASSETS_PATH` | assets（既定 `/app/assets`） |
+| `BLT_USER_DATA_PATH` | キャッシュ永続先（既定 `/data`） |
 | `BLT_EDINET_API_KEY` | EDINET（**secret・必須**） |
 | `CF_ACCESS_TEAM_DOMAIN` | 設定時 Access モード（エッジ信頼）。非 loopback ではこれか `BLT_ALLOW_UNAUTHENTICATED=1` が必須 |
 | `BLT_ALLOW_UNAUTHENTICATED` | `1` のときだけ非 loopback の無認証起動を許可（手元 `0.0.0.0` / 段階 B HAPIS 背後）。詳細は `api-auth.md` |

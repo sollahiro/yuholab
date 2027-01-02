@@ -4,7 +4,7 @@
 // 既存行は現行指紋で埋める。NULL のままにすると次回 ingest が全件再組立になるため。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import FluentKit
 import SQLKit
 

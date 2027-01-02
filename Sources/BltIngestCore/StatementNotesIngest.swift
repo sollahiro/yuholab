@@ -1,5 +1,5 @@
 // 財務諸表注記取り込み: 上場企業の有報について note_type 別の財務諸表注記を解決し
-// company_statement_notes へ upsert する。解決は BlueTickerCore のファサード
+// company_statement_notes へ upsert する。解決は BltCore のファサード
 // （resolveStatementNote 系）に委譲し、ここでは対象選定・staleness 判定・DB upsert のみを担う
 // （ネットワーク非依存でテスト可能）。内訳取り込み（`BreakdownIngest.swift`）の axis 別構造をそのまま
 // note_type 別に踏襲する。呼び出し元（`FactsIngest.swift`）が note_type ごとに本関数を呼ぶ。
@@ -16,7 +16,7 @@
 //   true の行のみ再試行対象にする。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 import Logging

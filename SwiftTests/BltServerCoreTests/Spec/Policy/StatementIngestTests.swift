@@ -5,7 +5,7 @@
 // 内訳取り込み と異なり決定論のみ（LLM 不要）のため、staleness 判定は 有報セクション取り込み と同型（cache_version
 // 不一致のみで再試行。needs_review/source の非対称性は無い）。
 
-import BlueTickerCore
+import BltCore
 import Fluent
 import FluentSQLiteDriver
 import Foundation

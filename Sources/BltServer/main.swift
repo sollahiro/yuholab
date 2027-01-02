@@ -11,7 +11,7 @@ import BltServerCore
 import BltStoreCore
 import Foundation
 
-/// エントリ専用。Core の `printError` に頼らず stderr へ書く（BltServer → BlueTickerCore 直リンクを避ける）。
+/// エントリ専用。Core の `printError` に頼らず stderr へ書く（BltServer → BltCore 直リンクを避ける）。
 private func printError(_ message: String) {
     FileHandle.standardError.write(Data(message.utf8))
 }

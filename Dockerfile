@@ -49,13 +49,13 @@ RUN chmod +x /app/entrypoint.sh
 
 # 自己完結する実行時デフォルト（self-host も fly.toml なしでこのまま動く）。
 #   BLT_HOST/PORT       : bind（Fly はこのポートへルーティング）
-#   BLUE_TICKER_ASSETS_PATH : EDINET コード CSV の場所
-#   BLUE_TICKER_USER_DATA_PATH : キャッシュ・設定の永続先（Fly Volume を /data にマウント）
+#   BLT_ASSETS_PATH : EDINET コード CSV の場所
+#   BLT_USER_DATA_PATH : キャッシュ・設定の永続先（Fly Volume を /data にマウント）
 # EDINET キー・認証トークン・DATABASE_URL は secrets で注入する（イメージに焼かない）。
 ENV BLT_HOST=0.0.0.0 \
     BLT_PORT=8080 \
-    BLUE_TICKER_ASSETS_PATH=/app/assets \
-    BLUE_TICKER_USER_DATA_PATH=/data
+    BLT_ASSETS_PATH=/app/assets \
+    BLT_USER_DATA_PATH=/data
 
 EXPOSE 8080
 

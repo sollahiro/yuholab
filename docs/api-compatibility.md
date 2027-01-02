@@ -36,7 +36,7 @@
 - 契約ごと（financials 等）に独立採番する整数
 - **フィールド単位の breaking** では、影響する契約の `schema_version` だけを上げる
 - URL は `/v1` のままでよい
-- 現行値の定義箇所例: `Api.financialsSchemaVersion`（`Sources/BlueTicker/Constants/Api.swift`）
+- 現行値の定義箇所例: `Api.financialsSchemaVersion`（`Sources/BltCore/Constants/Api.swift`）
 
 ### URL メジャー（例外）
 
@@ -58,7 +58,7 @@ breaking 再編時は可能な範囲で:
 | もの | 理由 |
 |---|---|
 | Neon `cache_version`（`fin-vN` 等）・min servable 床 | ingest / 配信世代の内部制御。公開契約に漏らさない |
-| `blueTickerVersion`（配布物バージョン） | CLI / キャッシュ用。REST `schema_version` とは独立 |
+| `bltVersion`（配布物バージョン） | CLI / キャッシュ用。REST `schema_version` とは独立 |
 | 旧 `edinet_xbrl_facts`（数値 RAW 投影） | 削除済み。配信は生 XBRL から再導出 |
 
 ## 変更時の運用（段階 A）
@@ -112,7 +112,7 @@ breaking 再編時は可能な範囲で:
 ## 段階 B で足す予定
 
 - クエリ・ステータス・エラー形を厳格対象に上げるかの再検討
-- `GET /v1/screen` と `GET /v1/screen/snapshot` を廃止した（breaking。どちらも private だったので skills・公開コネクタは影響なし）。`blt-ingest screen-rebuild` と `screen_index` の更新（financials ingest 後のフック）も廃止。`screen_index` テーブル自体はこの変更では削除していない（DROP は別途判断）。iOS アプリの条件検索（`Apps/BlueTicker` の ScreenSnapshot）は未対応で、別途撤去が必要。
+- `GET /v1/screen` と `GET /v1/screen/snapshot` を廃止した（breaking。どちらも private だったので skills・公開コネクタは影響なし）。`blt-ingest screen-rebuild` と `screen_index` の更新（financials ingest 後のフック）も廃止。`screen_index` テーブル自体はこの変更では削除していない（DROP は別途判断）。iOS アプリの条件検索（`Apps/YuhoLAB` の ScreenSnapshot）は未対応で、別途撤去が必要。
 - filing-content のセクション `segments` / `geography` / `revenue_recognition` / `major_facilities` / `research_and_development` を廃止した（breaking。`apiSkillsSchemaVersion` 17）。指定しても返らない。breakdown は XBRL から直接解決するので影響しない。DB の既存行からの削除は別途。
 - `GET /v1/companies/{code}/filing-content`（skill `get-filing-content`、MCP `get_filing_content`）を廃止した（breaking。`apiSkillsSchemaVersion` 20。404）。取り込みの `filing-sections` ステージ（`--stages filing-sections` は usage エラー）、`/healthz` の `cache_versions.filing_sections*`、`status-rss` の「有報の文章」も外した。Neon の `company_filing_sections` は読まない・書かない。DROP は別PR（デプロイ後）。
 - `GET /v1/companies/{code}/breakdown?axis=product_service` を廃止した（breaking。`apiSkillsSchemaVersion` 19）。常に 404（ボディ `error` は「製品・サービス別内訳は廃止しました」）。`/v1/skills` の axis 一覧から外し、ingest の `breakdowns-product_service` の段と `--axes product_service` を外した。DB の既存行は読まないだけで残る。構成は `segment`（事業別・地域別セグメント）と `geography` を使う。

@@ -90,15 +90,15 @@ jobs:
           echo "OK: blt-ingest は Vapor をリンクしていません"
 
   ios:
-    # Apps/BlueTicker は SwiftPM 外。このジョブは macos runner。Linux 環境では走らない。
+    # Apps/YuhoLAB は SwiftPM 外。このジョブは macos runner。Linux 環境では走らない。
     # サーバーの swift test とはジョブを分けて並列に回し、サーバー CI を遅らせない。
     # 大画面（iPhone Duo）対応で iOS 27.1 SDK 限定の API（ArrangementView など）を使うため、Xcode 27 のイメージ
     # `xcode-27`（既定 Xcode 27.1、iOS 27.1 SDK 入り。GitHub 上は preview）でビルドする。
     # デプロイターゲットは iOS 26.0 のまま。27.1 限定の API は `#available(iOS 27.1, *)` で実行時に分ける。
     # テストターゲットはまだ無いのでシミュレータは起動せず、SDK 向けコンパイルだけ確認する。
-    # シミュレータ不要の iOS Foundation 単体（Apps/BlueTicker 配下の SwiftPM パッケージ）は ios-packages が回す。
+    # シミュレータ不要の iOS Foundation 単体（Apps/YuhoLAB 配下の SwiftPM パッケージ）は ios-packages が回す。
     # 署名はしない（CODE_SIGNING_ALLOWED=NO。プロジェクトの DEVELOPMENT_TEAM は実機用）。
-    # 実行判定は changes（Apps/BlueTicker/ と ci.yml・Package.swift の変更時）。
+    # 実行判定は changes（Apps/YuhoLAB/ と ci.yml・Package.swift の変更時）。
     needs: changes
     if: needs.changes.outputs.ios == 'true'
     runs-on: xcode-27
@@ -109,13 +109,13 @@ jobs:
       - name: Show Xcode
         run: xcodebuild -version
 
-      - name: Build BlueTicker for iOS Simulator
-        working-directory: Apps/BlueTicker
+      - name: Build YuhoLAB for iOS Simulator
+        working-directory: Apps/YuhoLAB
         run: |
           set -o pipefail
           xcodebuild build \
-            -project BlueTicker.xcodeproj \
-            -scheme BlueTicker \
+            -project YuhoLAB.xcodeproj \
+            -scheme YuhoLAB \
             -destination 'generic/platform=iOS Simulator' \
             -configuration Debug \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
@@ -178,7 +178,7 @@ jobs:
           swift test --skip "$GOLDEN_FILTER"
 
   ios-packages:
-    # iOS アプリの Foundation 単体（Apps/BlueTicker 配下の独立 SwiftPM パッケージ）のテスト。
+    # iOS アプリの Foundation 単体（Apps/YuhoLAB 配下の独立 SwiftPM パッケージ）のテスト。
     # サーバーのパッケージとは依存を共有しないので、iOS 側の変更時だけ回す（ios と同じ判定）。
     needs: changes
     if: needs.changes.outputs.ios == 'true'
@@ -189,27 +189,27 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Test HAPIS iOS consumer client
-        working-directory: Apps/BlueTicker/HAPISConsumer
+        working-directory: Apps/YuhoLAB/HAPISConsumer
         run: swift test
 
       - name: Test iOS zero-axis fill helper
-        working-directory: Apps/BlueTicker/ZeroAxisFill
+        working-directory: Apps/YuhoLAB/ZeroAxisFill
         run: swift test
 
       - name: Test iOS amount unit scale (万・億・兆)
-        working-directory: Apps/BlueTicker/AmountScale
+        working-directory: Apps/YuhoLAB/AmountScale
         run: swift test
 
       - name: Test iOS EPS split adjustment
-        working-directory: Apps/BlueTicker/SplitAdjust
+        working-directory: Apps/YuhoLAB/SplitAdjust
         run: swift test
 
       - name: Test iOS segment / region breakdown layout
-        working-directory: Apps/BlueTicker/SegmentBreakdown
+        working-directory: Apps/YuhoLAB/SegmentBreakdown
         run: swift test
 
       - name: Test iOS top feed RSS parsing
-        working-directory: Apps/BlueTicker/FeedRSS
+        working-directory: Apps/YuhoLAB/FeedRSS
         run: swift test
 
   # ---- 必須チェック（scripts/ci/*.sh。ローカルでも同じコマンドで実行できる。docs/ci-checks.md）

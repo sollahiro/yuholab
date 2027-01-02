@@ -2,7 +2,7 @@
 // docs/statement.md参照。モデル・マイグレーションのみを見る
 // （ingest/read の実配線の検証は StatementIngestTests.swift）。
 
-import BlueTickerCore
+import BltCore
 import Fluent
 import FluentSQLiteDriver
 import Foundation

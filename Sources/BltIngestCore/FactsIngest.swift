@@ -3,7 +3,7 @@
 // 配信も他 stage も生 XBRL を直接読む。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 

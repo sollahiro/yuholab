@@ -5,7 +5,7 @@
 // だけを持ち、送るときにローカルに行があれば upsert、無ければ delete にする。公開用には何も追加しない。
 // 手順は .agents/skills/production-ingest/SKILL.md「ローカル正本と publish」。
 
-import BlueTickerCore
+import BltCore
 import BltStoreCore
 import FluentKit
 import Foundation

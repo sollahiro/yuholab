@@ -1,5 +1,5 @@
 // 財務取り込み: edinet_documents に存在する企業（証券コード）について財務サマリを計算し、
-// company_financials へ upsert する。計算は BlueTickerCore のファサード（computeFinancials）に
+// company_financials へ upsert する。計算は BltCore のファサード（computeFinancials）に
 // 委譲し、ここでは企業選定・staleness 判定・DB upsert のみを担う（ネットワーク非依存でテスト可能）。
 //
 // 計算は HTML 依存抽出（US-GAAP・IFRS リース等）と waterfall を含み高コストなため、
@@ -7,7 +7,7 @@
 // 読むだけにして OOM を回避する。read 経路は loadStoredFinancials。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 import Logging

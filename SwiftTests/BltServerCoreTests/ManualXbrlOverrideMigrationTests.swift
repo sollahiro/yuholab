@@ -1,6 +1,6 @@
 // 手動 XBRL 上書きテーブルのマイグレーションと CLI ストア（インメモリ SQLite）。
 
-import BlueTickerCore
+import BltCore
 import Fluent
 import FluentSQLiteDriver
 import Testing

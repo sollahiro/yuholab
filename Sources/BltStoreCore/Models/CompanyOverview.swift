@@ -4,7 +4,7 @@
 // 生成は LLM（`source=llm`）。入力が空で applicable=false の行は `not_applicable`。
 // ingest stage は `overviews`。公開 REST は `GET /v1/companies/{code}/overview`。スキーマは CreateCompanyOverviews。
 
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 

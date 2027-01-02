@@ -1,7 +1,7 @@
 // EDINET コードリスト CSV の正本スナップショット。単一行（id = 1）で保持する。
 // 手動アップロード（`blt-ingest master-data-upload`）で更新され、定期ポーリング
 // （MasterDataRefresher）でサーバーのローカルファイルへ反映される。
-// 正本は CSV の生バイト列（CP932）そのもの。パースは BlueTickerCore の MasterDataManager に一本化する。
+// 正本は CSV の生バイト列（CP932）そのもの。パースは BltCore の MasterDataManager に一本化する。
 
 import FluentKit
 import Foundation

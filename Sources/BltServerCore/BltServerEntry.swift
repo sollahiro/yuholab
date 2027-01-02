@@ -1,9 +1,9 @@
 // BltServer の public エントリポイント。
 // Vapor の Application ライフサイクルを管理し、ルート・DB を配線して起動する。
-// データ取得は BlueTickerCore の BltServerContext ファサードに委譲する（ファサード境界は不変）。
+// データ取得は BltCore の BltServerContext ファサードに委譲する（ファサード境界は不変）。
 
 import BltStoreCore
-import BlueTickerCore
+import BltCore
 import Fluent
 import Foundation
 import Vapor

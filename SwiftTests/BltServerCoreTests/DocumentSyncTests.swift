@@ -1,7 +1,7 @@
 // 書類同期の DB 書き込みロジック（ネットワーク非依存部）を検証する。
 // 取得（fetchDocumentsForSync）は EDINET 依存のため対象外。upsert・高水位更新・開始日解決を見る。
 
-import BlueTickerCore
+import BltCore
 import Fluent
 import FluentSQLiteDriver
 import Testing

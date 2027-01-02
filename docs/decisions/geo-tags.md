@@ -49,7 +49,7 @@
 - 結果は payload に入れない（`cache_version` のバンプと再取り込みを避ける）。別テーブルまたは読み出し時の付与とし、`master_version` と `parser_version` を持たせる。
 - 実行は取り込みのバッチ。読み出し時には計算しない。
 - 評価は、人手で確定した正解セットとの金額加重の一致率で行う（日本を除いた分母でも出す）。
-- Swift: `GeoTags.resolve`（`Sources/BlueTicker/Analysis/GeoTag.swift`）が辞書→マスタ名→構造規則（括弧・スラッシュ・並記・「その他」）の順に解く。seed は `GeoTagSeed.generated.swift` に埋め込む（`python3 -I scripts/geo/generate_swift_seed.py`。JSON が正本で、同期は `GeoTagTests` が検査する）。
+- Swift: `GeoTags.resolve`（`Sources/BltCore/Analysis/GeoTag.swift`）が辞書→マスタ名→構造規則（括弧・スラッシュ・並記・「その他」）の順に解く。seed は `GeoTagSeed.generated.swift` に埋め込む（`python3 -I scripts/geo/generate_swift_seed.py`。JSON が正本で、同期は `GeoTagTests` が検査する）。
 - `GeographyRegion`（地域別売上の推移）は `GeoTags` で解いてから既存の粗い区分コードへ寄せる。区分コードに寄せられないとき（解けない・国だけ）は従来の語の辞書へ落とす。API の形と区分コードは変えない。
 - 書類・行単位の結果テーブルと公開 API へのキー出力は未着手。
 

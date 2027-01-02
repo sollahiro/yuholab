@@ -6,7 +6,7 @@
 // 主キーは "doc_id#note_type" の合成文字列。company_breakdowns（内訳取り込み）と同じ設計
 // （本プロジェクトの既存テーブルは単一 String ID の慣習のため、複合IDではなくこの合成キーで揃える）。
 
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 

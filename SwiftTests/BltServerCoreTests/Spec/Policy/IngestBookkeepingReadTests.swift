@@ -1,7 +1,7 @@
 // ingest 分類・件数の SQL 寄せが、従来の in-memory 選定と同じ集合・件数になること。
 // オラクルはシードした fixture を畳む（テスト側で全表 `.all()` しない）。
 
-import BlueTickerCore
+import BltCore
 import Fluent
 import FluentSQLiteDriver
 import Testing

@@ -14,7 +14,7 @@
 // 上記のリトライは（catch に入れないため）一切発動しない。`withOperationTimeout` で1試行あたりの
 // 応答待ちに上限を設け、超過時は強制的にタイムアウト例外を投げて通常のリトライ経路に載せる。
 
-import BlueTickerCore
+import BltCore
 import FluentKit
 import Foundation
 import Logging
