@@ -31,7 +31,7 @@ import Testing
 @Suite struct RealXbrlGrossProfitExtractorTests {
     private static let xbrlRoot: URL = {
         FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/blue-ticker/analysis_cache/external/edinet/xbrl")
+            .appendingPathComponent(".config/blt/analysis_cache/external/edinet/xbrl")
     }()
 
     /// エアトリ 6191 / S100V0TI（24/09 有報）:

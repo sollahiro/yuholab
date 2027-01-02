@@ -146,7 +146,7 @@ actor OpenRouterDecisionsClient: DecisionsCompleting {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(endpoint.apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("https://github.com/sollahiro/yuholab", forHTTPHeaderField: "HTTP-Referer")
-        request.setValue("YuhoLAB Segment Note", forHTTPHeaderField: "X-OpenRouter-Title")
+        request.setValue("BLT Segment Note", forHTTPHeaderField: "X-OpenRouter-Title")
         request.timeoutInterval = endpoint.timeoutSeconds
         request.httpBody = requestJSON
 

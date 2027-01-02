@@ -247,8 +247,8 @@ jobs:
           # swift の homeDirectoryForCurrentUser が HOME か passwd のどちらを見ても同じ実体に届くよう、両方に張る。
           for h in "$HOME" "$(getent passwd "$(id -un)" | cut -d: -f6)"; do
             [ -n "$h" ] || continue
-            mkdir -p "$h/.config/blue-ticker/analysis_cache/external/edinet"
-            ln -sfn "$PWD/xbrl-cache/analysis" "$h/.config/blue-ticker/analysis_cache/external/edinet/xbrl"
+            mkdir -p "$h/.config/blt/analysis_cache/external/edinet"
+            ln -sfn "$PWD/xbrl-cache/analysis" "$h/.config/blt/analysis_cache/external/edinet/xbrl"
           done
 
       - name: Cache golden XBRL (R2 download)

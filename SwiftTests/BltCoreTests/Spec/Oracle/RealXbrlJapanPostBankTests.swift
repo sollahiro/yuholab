@@ -19,7 +19,7 @@ import Testing
 
     private static func dir() async -> URL? {
         let root = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/blue-ticker/analysis_cache/external/edinet/xbrl")
+            .appendingPathComponent(".config/blt/analysis_cache/external/edinet/xbrl")
         await SmokeCacheSupport.ensureCached([docID], cacheDir: root)
         let dir = root.appendingPathComponent("\(docID)_xbrl")
         guard FileManager.default.fileExists(atPath: dir.path) else {

@@ -25,7 +25,7 @@ tests compile on Linux in `unit-tests`. It has no SwiftPM `.build` cache, becaus
 cache entry has failed with a missing `_NumericsShims`.
 
 `golden-suite` caches the extracted golden XBRL (`tmp_cache/edinet` and the analysis cache, which lives in
-`xbrl-cache/analysis` and is symlinked from `~/.config/blue-ticker`; `actions/cache` does not expand `~`
+`xbrl-cache/analysis` and is symlinked from `~/.config/blt`; `actions/cache` does not expand `~`
 in a container job) with `actions/cache`. The key hashes the set of docIDs the tests mention, so
 it only changes when a golden document is added or removed; a changed set restores the previous
 cache and fetches only the missing documents (R2, then EDINET). Documents are immutable per docID.
@@ -130,6 +130,8 @@ For each golden file the PR touches (deleting a file, or only deleting lines fro
    `scripts/ci/golden-renames.tsv`. A Swift golden file is exempt only when applying the list to the
    base file gives the head file exactly. An entry counts only when the old type is declared in base
    and gone in head, and the new one is declared only in head.
+   A Swift golden file whose only changed lines are `import` lines (a module rename) needs no
+   note either.
 2. **Checksums.** If `smoke/smoke_expected/*.json` changes, `.checksums.json` must
    change in the same PR and verify. Only that directory has a checksum manifest.
 3. **No bulk regeneration.** The check fails when the golden JSON files change by more than

@@ -32,7 +32,7 @@ func resolveAssetFileURL(
         candidates.append(
             executableDir
                 .deletingLastPathComponent()
-                .appendingPathComponent("share/yuholab/assets/\(filename)")
+                .appendingPathComponent("share/blt/assets/\(filename)")
         )
     }
 

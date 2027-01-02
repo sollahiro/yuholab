@@ -18,7 +18,7 @@ import Testing
 
 @Suite struct RealXbrlParentEquityPerShareTests {
     private static let root = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".config/blue-ticker/analysis_cache/external/edinet/xbrl")
+        .appendingPathComponent(".config/blt/analysis_cache/external/edinet/xbrl")
 
     private static func dir(_ docID: String) async -> URL? {
         await SmokeCacheSupport.ensureCached([docID], cacheDir: root)

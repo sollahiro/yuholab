@@ -33,7 +33,7 @@ import Testing
 @Suite struct RealXbrlSgaJevPickerTests {
     private static let xbrlRoot: URL = {
         FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/blue-ticker/analysis_cache/external/edinet/xbrl")
+            .appendingPathComponent(".config/blt/analysis_cache/external/edinet/xbrl")
     }()
 
     private let million = 1_000_000.0

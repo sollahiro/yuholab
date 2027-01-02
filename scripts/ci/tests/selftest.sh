@@ -168,6 +168,16 @@ printf 'XValueA\tXValueB\n' > scripts/ci/golden-renames.tsv
 sed -i 's/v = 1/v = XValueB/' $RG
 git add -A && git commit -qm "not a rename"
 expect 1 "golden: listed names that are not renamed types still fail" $RC
+git checkout -q -B g-import-base "$BASE"
+printf '@testable import OldModule\nlet v = 1\n' > $RG
+git add -A && git commit -qm "add import"
+IB=$(git rev-parse HEAD); IC="scripts/ci/golden-rules.sh --base $IB --head HEAD"
+git checkout -q -B g-import "$IB"
+sed -i 's/OldModule/NewModule/' $RG && git commit -qam "rename module"
+expect 0 "golden: import-only change passes without a note" $IC
+git checkout -q -B g-import-value "$IB"
+sed -i 's/OldModule/NewModule/; s/v = 1/v = 2/' $RG && git commit -qam "rename module"
+expect 1 "golden: import change with a changed value still fails" $IC
 branch g-notgolden
 mkdir -p workers/feed-rss/test-fixtures && echo '{}' > workers/feed-rss/test-fixtures/a.json
 git add -A && git commit -qm "rss fixture"

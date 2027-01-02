@@ -27,7 +27,7 @@ import PackageDescription
 // =============================================================================
 
 let package = Package(
-    name: "yuholab",
+    name: "blt",
     platforms: [
         .macOS(.v13),
     ],

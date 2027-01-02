@@ -226,7 +226,7 @@ enum BreakdownSmokeOracleSupport {
     @Test func fujifilmS100YIBHStackedSegmentPnLMatchesOracle() async throws {
         let docID = "S100YIBH"
         let cacheRoot = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/blue-ticker/analysis_cache/external/edinet/xbrl")
+            .appendingPathComponent(".config/blt/analysis_cache/external/edinet/xbrl")
         await SmokeCacheSupport.ensureCached([docID], cacheDir: cacheRoot)
         let xbrlDir = cacheRoot.appendingPathComponent("\(docID)_xbrl")
         guard FileManager.default.fileExists(atPath: xbrlDir.path) else {

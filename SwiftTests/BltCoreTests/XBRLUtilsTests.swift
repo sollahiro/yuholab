@@ -7,7 +7,7 @@ import Foundation
     private static let xbrlDir: URL = {
         let home = FileManager.default.homeDirectoryForCurrentUser
         return home
-            .appendingPathComponent(".config/blue-ticker/analysis_cache/external/edinet/xbrl/S100LM4N_xbrl")
+            .appendingPathComponent(".config/blt/analysis_cache/external/edinet/xbrl/S100LM4N_xbrl")
     }()
 
     private static var xbrlCacheAvailable: Bool {

@@ -1,7 +1,7 @@
 import Foundation
 
 private let userDataEnv = "BLT_USER_DATA_PATH"
-private let configDirName = "blue-ticker"
+private let configDirName = "blt"
 
 func defaultUserDataPath(
     environment: [String: String] = ProcessInfo.processInfo.environment

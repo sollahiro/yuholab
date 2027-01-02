@@ -54,7 +54,7 @@ import Foundation
 @Suite struct RealXbrlStatementTests {
     private static let xbrlRoot: URL = {
         FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/blue-ticker/analysis_cache/external/edinet/xbrl")
+            .appendingPathComponent(".config/blt/analysis_cache/external/edinet/xbrl")
     }()
 
     private static func cacheAvailable(_ docID: String) -> Bool {

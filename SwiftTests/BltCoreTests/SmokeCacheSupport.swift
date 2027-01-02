@@ -106,7 +106,7 @@ enum SmokeCacheSupport {
     private static let fetchSemaphore = AsyncSemaphore(value: 16)
 
     /// `cacheDir` 省略時は `tmp_cache/edinet`（従来通り）。`RealXbrlBreakdown*Tests` のような
-    /// 別ディレクトリ（`~/.config/blue-ticker/analysis_cache/...`）を使う呼び出し元は明示指定する。
+    /// 別ディレクトリ（`~/.config/blt/analysis_cache/...`）を使う呼び出し元は明示指定する。
     static func ensureCached(_ docIDs: some Sequence<String>, cacheDir: URL? = nil) async {
         let env = ProcessInfo.processInfo.environment
         let apiKey = env["BLT_EDINET_API_KEY"].flatMap { $0.isEmpty ? nil : $0 }

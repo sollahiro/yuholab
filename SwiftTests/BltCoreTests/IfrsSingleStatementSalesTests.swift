@@ -13,7 +13,7 @@ import Testing
 @Suite struct IfrsSingleStatementSalesTests {
     private static let xbrlRoot: URL = {
         FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/blue-ticker/analysis_cache/external/edinet/xbrl")
+            .appendingPathComponent(".config/blt/analysis_cache/external/edinet/xbrl")
     }()
 
     @Test func nriS100YBM8SummarySalesAndOperatingProfitFromIfrsSingleStatement() async throws {

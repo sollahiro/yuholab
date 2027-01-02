@@ -5,9 +5,9 @@ import Testing
 @Suite struct MasterDataManagerTests {
 
     @Test func testResolveEdinetCSVURLUsesEnvPathFirst() {
-        let existing = "/opt/yuholab-assets/EdinetcodeDlInfo.csv"
+        let existing = "/opt/blt-assets/EdinetcodeDlInfo.csv"
         let url = resolveEdinetCSVURL(
-            environment: ["BLT_ASSETS_PATH": "/opt/yuholab-assets"],
+            environment: ["BLT_ASSETS_PATH": "/opt/blt-assets"],
             currentDirectoryPath: "/repo",
             executableURL: URL(fileURLWithPath: "/usr/local/bin/ticker"),
             fileExists: { $0 == existing }
@@ -29,11 +29,11 @@ import Testing
     }
 
     @Test func testResolveEdinetCSVURLUsesExecutableAdjacentAssets() {
-        let existing = "/tmp/yuholab/assets/EdinetcodeDlInfo.csv"
+        let existing = "/tmp/blt/assets/EdinetcodeDlInfo.csv"
         let url = resolveEdinetCSVURL(
             environment: [:],
             currentDirectoryPath: "/repo",
-            executableURL: URL(fileURLWithPath: "/tmp/yuholab/ticker"),
+            executableURL: URL(fileURLWithPath: "/tmp/blt/ticker"),
             fileExists: { $0 == existing }
         )
 
@@ -41,11 +41,11 @@ import Testing
     }
 
     @Test func testResolveEdinetCSVURLUsesHomebrewPkgshareAssets() {
-        let existing = "/opt/homebrew/Cellar/yuholab/26.5.3/share/yuholab/assets/EdinetcodeDlInfo.csv"
+        let existing = "/opt/homebrew/Cellar/blt/26.5.3/share/blt/assets/EdinetcodeDlInfo.csv"
         let url = resolveEdinetCSVURL(
             environment: [:],
             currentDirectoryPath: "/repo",
-            executableURL: URL(fileURLWithPath: "/opt/homebrew/Cellar/yuholab/26.5.3/bin/ticker"),
+            executableURL: URL(fileURLWithPath: "/opt/homebrew/Cellar/blt/26.5.3/bin/ticker"),
             fileExists: { $0 == existing }
         )
 
@@ -54,13 +54,13 @@ import Testing
 
     @Test func testResolveEdinetCSVWriteURLUsesEnvPathEvenWhenFileMissing() {
         let url = resolveEdinetCSVWriteURL(
-            environment: ["BLT_ASSETS_PATH": "/opt/yuholab-assets"],
+            environment: ["BLT_ASSETS_PATH": "/opt/blt-assets"],
             currentDirectoryPath: "/repo",
             executableURL: URL(fileURLWithPath: "/usr/local/bin/ticker"),
             fileExists: { _ in false }
         )
 
-        #expect(url?.path == "/opt/yuholab-assets/EdinetcodeDlInfo.csv")
+        #expect(url?.path == "/opt/blt-assets/EdinetcodeDlInfo.csv")
     }
 
     @Test func testResolveEdinetCSVWriteURLFallsBackToExistingReadPathWithoutEnv() {

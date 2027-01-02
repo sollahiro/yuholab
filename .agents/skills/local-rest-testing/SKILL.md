@@ -1,6 +1,6 @@
 ---
 name: local-rest-testing
-description: Test yuholab DB-backed REST endpoints and rebuild commands against disposable local PostgreSQL without production writes.
+description: Test BLT DB-backed REST endpoints and rebuild commands against disposable local PostgreSQL without production writes.
 ---
 
 # Local DB-backed REST testing

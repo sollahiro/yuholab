@@ -111,7 +111,7 @@ actor ChatCompletionClient: ChatCompleting {
         request.setValue("Bearer \(endpoint.apiKey)", forHTTPHeaderField: "Authorization")
         if endpoint.provider == .openrouter {
             request.setValue("https://github.com/sollahiro/yuholab", forHTTPHeaderField: "HTTP-Referer")
-            request.setValue("YuhoLAB Overview", forHTTPHeaderField: "X-OpenRouter-Title")
+            request.setValue("BLT Overview", forHTTPHeaderField: "X-OpenRouter-Title")
         }
         request.timeoutInterval =
             endpoint.provider == .openai

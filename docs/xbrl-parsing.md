@@ -118,7 +118,7 @@ smoke・goldenの期待値はどちらも言語非依存で残るべき資産（
 
 XBRL キャッシュ（`tmp_cache/edinet/`、git 管理外のローカル専用）は `SmokeCacheSupport`（`SwiftTests/BltCoreTests/SmokeCacheSupport.swift`）が自動管理します。`BLT_EDINET_API_KEY` 環境変数（`blt-ingest` / `blt-server` と共通）が設定されていれば、各テストが対象 docID の不足分を EDINET から自動ダウンロードしてから照合します。未設定でキャッシュも無い docID は個別に SKIP され、テスト全体は失敗しません（Keychain・`ticker config` は不使用）。期待値 JSON は旧 Python 実装の出力をゴールデンとして凍結したもので、更新するにはテストの差分出力を確認し、正しければ上書きします。
 
-`RealXbrlBreakdown*Tests.swift` はキャッシュ先が `~/.config/blue-ticker/analysis_cache/` と異なる（`smoke/smoke_expected/` の期待値 JSON を経由しない）ため、上記スモーク一式とは別系統として扱ってください。
+`RealXbrlBreakdown*Tests.swift` はキャッシュ先が `~/.config/blt/analysis_cache/` と異なる（`smoke/smoke_expected/` の期待値 JSON を経由しない）ため、上記スモーク一式とは別系統として扱ってください。
 
 CI では必須チェック `golden-suite` に repo secret `BLT_EDINET_API_KEY` を渡しており、実データでの照合が毎回走ります（`.github/workflows/ci.yml`）。`build-macos` は blt-ingest のビルド確認のみでテストは実行しません。`golden-suite` は golden のスイートを持つテストターゲット（`BltCoreTests`）に届く変更の PR と、main への push で走ります（`docs/ci-checks.md`）。未設定（fork からの PR 等）では各テストが SKIP し、ジョブは失敗しません。
 

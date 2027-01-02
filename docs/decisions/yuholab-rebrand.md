@@ -25,7 +25,7 @@
 
 ## リポジトリ内の旧名の整理（2027-01-02）
 
-フォルダ・ファイル・型・モジュール・環境変数の旧名は改名した。
+フォルダ・ファイル・型・モジュール・環境変数の旧名は改名した。内部の名前は `blt`、アプリ（`Apps/`）は製品名の `YuhoLAB` にそろえる。
 
 | 旧 | 新 |
 |---|---|
@@ -34,6 +34,8 @@
 | `SwiftTests/BlueTickerTests` | `SwiftTests/BltCoreTests` |
 | `BLUE_TICKER_ASSETS_PATH` / `BLUE_TICKER_USER_DATA_PATH` | `BLT_ASSETS_PATH` / `BLT_USER_DATA_PATH` |
 | `blueTickerVersion` | `bltVersion` |
+| SwiftPM パッケージ名 `BlueTicker` | `blt` |
+| `~/.config/blue-ticker` | `~/.config/blt` |
 
 次は変えると保存データ・公開 URL・取り込みが壊れるので残す。
 
@@ -45,7 +47,6 @@
 | R2 `blue-ticker-raw-xbrls` / `blue-ticker-icons` | バケットは改名できない（コピーと切り替えが必要） |
 | `feed.yuholab.com/blue-ticker/edinet-filings.xml` | 公開中のアプリと RSS 購読者が読んでいる |
 | `/blue-ticker`（`/privacy`・`/terms`）の 301 | 旧 URL からの転送 |
-| `~/.config/blue-ticker` | 取り込み用 Mac と CI のキャッシュの置き場 |
 | HAPIS の Worker 名・slug（`hapis-blue-ticker-*`） | `sollahiro/hapis` 側の資源 |
 
 ## 関連
