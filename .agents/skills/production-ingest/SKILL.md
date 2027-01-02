@@ -59,7 +59,7 @@ Mac のローカル Postgres を正本にし、取り込み・手入力・調査
 - 調査や集計はローカル正本に対して行う。
 - マイグレーションは、ローカル → Neon の順に `blt-ingest migrate` してから publish とデプロイをする。表を足すマイグレーションは `PublishSync.swift` の `publishTables`（送らないなら `publishExcludedTables`）にも足し、`publish setup` をもう一度実行する。
 - `publish --dry-run` は未反映の行数だけを表示する（Neon に接続しない）。削除が 1,000 行を超えると止まるので、意図した削除なら `--max-deletes N` を付ける。`TRUNCATE` は使えない。
-- ローカル正本はバックアップする（Time Machine か定期 `pg_dump`）。
+- ローカル正本はバックアップする（下の「控え・自動更新・新しい Mac への移行」）。
 
 ## 標準動作（1 サイクル）
 
@@ -207,6 +207,47 @@ financials の項目だけを組み直す例: `--stages financials --fields cape
 - **更新確認**: サイクルの冒頭で、追従先との差を確認する。古い場合は通知する（自動で切り替えるかは運用で決める。既定は通知のみ）。再ビルドは、上の「再ビルド判定」で依存パスに差分があるときだけ。ビルドに失敗したらサイクルを止める（古いバイナリで続けない）。
 - **失敗通知**: サイクルが異常終了したときに通知する（ログを見に行かないと気づけない状態にしない）。skip している stage があるときは、サイクルのログ冒頭に `SKIP: …` と出す（戻し忘れを防ぐ）。
 - **ログ**: 日次または一定サイズでローテーションし、stdout と stderr を分ける。
+
+## 控え・自動更新・新しい Mac への移行
+
+取り込み Mac を作り直せるように、ホスト側のスクリプトが満たす内容を置く。スクリプトそのものは Git に置かず、この節から作る。
+
+### 正本 DB の控え
+
+取り込みサイクルの最後に必ず取る（取り込みや publish が失敗した回も）。
+
+- `pg_dump --format=custom` で DB 全体を取る（publish の状態 `blt_publish` とトリガーも含める）。`pg_restore -l` で読めることを確かめる。
+- 日次: `~/Backups/yuholab-daily/yuholab-YYYY-MM-DD.dump`（同期しない）。新しい順に 30 個。
+- 週次・月次: `~/Backups/yuholab/weekly/yuholab-YYYY-Www/` と `monthly/yuholab-YYYY-MM/`。`~/Backups/yuholab` を Google ドライブの同期フォルダにする。週・月の最初の 1 回だけ作り、8 個と 12 個を残す。
+- 週次・月次は 10MB ずつの部品（`yuholab-<日付>.dump.part-aa` …）と元ファイルの SHA-256（`.dump.sha256`）を置く。1 ファイルのままだと不安定な回線で送れないことがある。つないだ SHA-256 が元と一致してから同期フォルダへ移す。
+- 古い世代の削除は、名前が上の規則に合うものだけを対象にする。
+- ドライブのアプリが動いていない、または直近 24 時間に控えのアップロードが取り消された（`~/Library/Application Support/Google/DriveFS/canceled_uploads/`）ときは macOS 通知を出し、`.build/backup-status.log` に残す。
+
+### デプロイ済みの版への自動更新
+
+サイクルの冒頭で、`deploy.yml` の直近の成功 run の名前（`Deploy <sha>`）が指すコミットへ `checkout --detach` して release ビルドする（`gh` の認証が要る）。次のときは更新せず、通知して今のバイナリで続ける。
+
+- 今の HEAD とデプロイ済みが枝分かれしている、または未コミットの変更がある（`Package.resolved` だけの差分は控えて戻す）。
+- `cache_version` の値が変わる（全社の取り込み直しになる）。比較はファイル名を除いた定義行で行う（改名で止めない）。
+- `Sources/BltIngestCore/Migrations` に `import` 行以外の差分がある。
+- ビルドか起動確認に失敗した（元のコミットとバイナリに戻す）。
+
+これは上の「ビルドに失敗したらサイクルを止める」の例外で、元の版に戻せるので続ける。
+
+### 新しい Mac への移行
+
+Apple の移行アシスタントで同じユーザー名のまま移すのが最も確実（`.env` のリンクや launchd は絶対パス）。作り直すときは次の順。
+
+1. Xcode、Homebrew、`postgresql@18`（UTF8）、`gh`（認証）、Google ドライブのアプリを入れる。
+2. リポジトリを clone し、取り込み用の worktree を作る。
+3. Git にも控えにも無いものを旧 Mac から移すか作り直す: `.env`（`.env.example` を参照。`DATABASE_URL` はローカル正本）、`ingest.local.env`、任意の `assets/nikkei225.csv`。
+4. 控えから正本を戻す。週次・月次は `cat yuholab-*.dump.part-* > x.dump` でつなぎ、SHA-256 を照合する。日次はそのまま使える。
+   ```bash
+   createdb yuholab && pg_restore --no-owner --no-privileges -d yuholab x.dump
+   ```
+5. publish する前に `blt-ingest publish verify` と `blt-ingest publish --dry-run` を実行する。`publish setup` のやり直しは不要な想定（新しい Mac での復元は未実施）。控えが最後の publish より古いと Neon の方が新しく、verify が一致しない。そのまま publish すると古い値で上書きしうるので、publish せず、控え以降の取り込みをやり直してから差を確かめる。
+6. この skill からラッパー（取り込み → publish → 控え）を作り、launchd（毎朝 6:00）に登録する。ドライブの同期フォルダに `~/Backups/yuholab` を追加し直す。
+7. 旧 Mac の定例を止めてから、新しい Mac の定例を動かす（2 台から publish しない）。
 
 ## 出荷順（マイグレーション）
 
