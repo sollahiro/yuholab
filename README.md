@@ -47,20 +47,6 @@ flowchart LR
 | `assets/` | 検索や分類に使う辞書とマスタ |
 | `docs/` | 設計と契約 |
 
-## 主な API
-
-| パス | 内容 |
-|---|---|
-| `GET /v1/companies?q=` | 企業検索 |
-| `GET /v1/companies/{code}/overview` | 会社説明 |
-| `GET /v1/companies/{code}/financials` | 年次の財務サマリー（`?fields=sales,operating_profit` で項目を指定） |
-| `GET /v1/companies/{code}/waterfall` | 年次の増減分析 |
-| `GET /v1/companies/{code}/breakdown?axis=` | 内訳 |
-| `GET /v1/companies/{code}/statement` | 財務諸表と注記 |
-| `GET /v1/companies/{code}/filings` | 提出書類一覧 |
-
-すべてのパスは [`docs/architecture.md`](docs/architecture.md) にあります。
-
 ## ドキュメント
 
 - 設計: [architecture](docs/architecture.md)・[statement](docs/statement.md)・[breakdown](docs/breakdown.md)
