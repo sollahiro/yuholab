@@ -240,7 +240,7 @@ Apple の移行アシスタントで同じユーザー名のまま移すのが�
 
 1. Xcode、Homebrew、`postgresql@18`（UTF8）、`gh`（認証）、Google ドライブのアプリを入れる。
 2. リポジトリを clone し、取り込み用の worktree を作る。
-3. Git にも控えにも無いものを旧 Mac から移すか作り直す: `.env`（`.env.example` を参照。`DATABASE_URL` はローカル正本）、`ingest.local.env`、任意の `assets/nikkei225.csv`。
+3. Git にも控えにも無いものを旧 Mac から移すか作り直す: `.env`（`.env.example` を参照。`DATABASE_URL` はローカル正本）、`ingest.local.env`、任意の `assets/nikkei225.csv`。旧 Mac の未コミットの変更、stash、push していないコミットも確認する（clone では移らない）。
 4. 控えから正本を戻す。週次・月次は `cat yuholab-*.dump.part-* > x.dump` でつなぎ、SHA-256 を照合する。日次はそのまま使える。
    ```bash
    createdb yuholab && pg_restore --no-owner --no-privileges -d yuholab x.dump
