@@ -1,61 +1,96 @@
-# 有報LAB API
+# 有報LAB
 
-日本株の財務データ基盤。外向きの製品名は **有報LAB**（API・MCP も有報LAB）。内部の抽出・解析ロジックは **BLT**（Business Line Terminal）と呼び、`blt-*` の名前はこの略です。**Swift** 製の **REST API**（`blt-server`）が、EDINET 由来のデータを取り込み・提供します。製品面は REST・iOS と、HAPIS 経由の公開 MCP コネクタ（Claude を先に、次に ChatGPT）です。
+日本の上場企業の有価証券報告書などを EDINET から取り込み、財務データとして提供するサービスです。このリポジトリには、取り込みツールと REST API（Swift）、iOS アプリ、MCP コネクタの公開定義が入っています。
 
-## 主な機能
+## 使う
 
-- 銘柄検索・業種一覧
-- 年次の財務サマリ（Summary）と増減分析（Waterfall）
-- 有価証券報告書のセクション本文（Filing）
-- 事業別・地域別売上の内訳（Breakdown）
-- 財務諸表本体と注記（Statement / Notes）
+| 入口 | 場所 |
+|---|---|
+| iOS アプリ | [App Store](https://apps.apple.com/jp/app/id6807425773) |
+| AI アシスタント（MCP） | `https://mcp.yuholab.com/mcp`（Google アカウントでサインイン。[使えるツール](https://yuholab.com/connector)） |
+| 紹介サイト | [yuholab.com](https://yuholab.com)（[利用規約](https://yuholab.com/terms)・[プライバシー](https://yuholab.com/privacy)） |
 
-エンドポイント一覧は [`docs/architecture.md`](docs/architecture.md)。利用可能な API は `GET /v1/skills` でも取得できます。ドメイン契約は [`docs/statement.md`](docs/statement.md) / [`docs/breakdown.md`](docs/breakdown.md)。
+REST API の本番ホストは保護されていて、直接は利用できません。
 
-## 使い方
+## できること
 
-本番ホストは Cloudflare Access 配下です。
+- 銘柄検索と短い会社説明
+- 年次の財務サマリーと増減分析
+- 事業別・地域別・従業員などの内訳
+- 財務諸表本体、注記、株式の情報
+- 提出書類の一覧と新着
 
-| 用途 | ホスト | 認証 |
-|---|---|---|
-| ブラウザ | `https://api.yuholab.com` | Access SSO / OTP |
+## 仕組み
 
-### REST API
-
-開発ではローカルの `blt-server`（`127.0.0.1`、無認証）を叩きます。本番オリジンの Access Service Token は HAPIS ゲートウェイ専用で、人・agents 用のトークンは発行しません。本番経路の確認はスモークトークンを使います（`.agents/skills/deploy/SKILL.md`「本番 REST の確認」）。
-
-```bash
-curl -s "http://127.0.0.1:3000/v1/companies/7203/financials?years=1" | jq '.schema_version, .code'
+```mermaid
+flowchart LR
+    edinet[("EDINET")] --> ingest["blt-ingest（Mac）"]
+    ingest --> local[("Postgres 正本")]
+    local -->|publish| neon[("Neon 公開用")]
+    neon --> server["blt-server（REST）"]
+    server --> hapis["HAPIS ゲートウェイ"]
+    hapis --> ios["iOS アプリ"]
+    hapis --> mcp["MCP コネクタ"]
 ```
 
-よく使うエンドポイントの例:
+内部の抽出・解析ロジックは **BLT**（Business Line Terminal）と呼び、`blt-*` の名前はこの略です。公開の入口になる HAPIS は別リポジトリ（[sollahiro/hapis](https://github.com/sollahiro/hapis)）です。
 
-| メソッド | パス | 内容 |
-|---|---|---|
-| `GET` | `/v1/companies?q=` | 企業検索 |
-| `GET` | `/v1/companies/{code}/financials` | 年次財務サマリ（`?fields=sales,operating_profit` でキーを射影） |
-| `GET` | `/v1/companies/{code}/waterfall` | 年次増減分析 |
-| `GET` | `/v1/companies/{code}/filings` | 提出書類一覧 |
-| `GET` | `/v1/skills` | 能力カタログ |
+## リポジトリ構成
 
-認証の住み分け: [`docs/api-auth.md`](docs/api-auth.md)。発行手順: [`.agents/skills/deploy/SKILL.md`](.agents/skills/deploy/SKILL.md)  
-互換ポリシー: [`docs/api-compatibility.md`](docs/api-compatibility.md)
+| 場所 | 中身 |
+|---|---|
+| `Sources/` | 抽出・解析、取り込み（`blt-ingest`）、配信（`blt-server`） |
+| `SwiftTests/`・`smoke/` | テストと期待値 |
+| `Apps/BlueTicker/` | iOS アプリ |
+| `hapis/` | ゲートウェイと MCP に出す範囲の定義（[説明](hapis/README.md)） |
+| `workers/` | 紹介・規約ページと RSS フィードの Cloudflare Worker |
+| `assets/` | 検索や分類に使う辞書とマスタ |
+| `docs/` | 設計と契約 |
 
-### MCP
+## ローカルで動かす
 
-公開コネクタは HAPIS（[sollahiro/hapis](https://github.com/sollahiro/hapis) の `mcp/`）が提供し、HAPIS ゲートウェイ経由で REST を呼びます。出すツールと引数の範囲は [`hapis/catalog.json`](hapis/catalog.json) が正本で、`scripts/hapis-sync-catalog.sh` で HAPIS へ同期します（[`hapis/README.md`](hapis/README.md)）。
+Swift 6.1 を使います。データベースがなくても、サーバーの起動と企業検索は試せます。
+
+```bash
+swift build --product blt-server
+BLT_EDINET_API_KEY=dev-local-dummy ./.build/debug/blt-server   # http://127.0.0.1:3000
+```
+
+別のターミナルから呼びます。`127.0.0.1` では認証はありません。
+
+```bash
+curl "http://127.0.0.1:3000/v1/companies?q=7203"
+curl "http://127.0.0.1:3000/v1/skills"   # API の一覧
+```
+
+財務データを返すには、取り込み済みの Postgres を `DATABASE_URL` で指定します（未指定は 503）。用意の手順は [local-rest-testing](.agents/skills/local-rest-testing/SKILL.md)、環境変数の一覧は [`.env.example`](.env.example) にあります。EDINET から実際に取得するには、EDINET の API キーが必要です。
+
+テストは `swift test` です（[CI の内容](docs/ci-checks.md)）。iOS アプリのビルド条件は [`docs/ios-client.md`](docs/ios-client.md) にあります。
+
+## 主な API
+
+| パス | 内容 |
+|---|---|
+| `GET /v1/companies?q=` | 企業検索 |
+| `GET /v1/companies/{code}/overview` | 会社説明 |
+| `GET /v1/companies/{code}/financials` | 年次の財務サマリー（`?fields=sales,operating_profit` で項目を指定） |
+| `GET /v1/companies/{code}/waterfall` | 年次の増減分析 |
+| `GET /v1/companies/{code}/breakdown?axis=` | 内訳 |
+| `GET /v1/companies/{code}/statement` | 財務諸表と注記 |
+| `GET /v1/companies/{code}/filings` | 提出書類一覧 |
+
+すべてのパスは [`docs/architecture.md`](docs/architecture.md) にあります。
 
 ## ドキュメント
 
-- [`docs/architecture.md`](docs/architecture.md) — 構成・提供面・エンドポイント
-- [`AGENTS.md`](AGENTS.md) — エージェント向け常時ガードレール
-- [`.agents/skills/deploy/SKILL.md`](.agents/skills/deploy/SKILL.md) — Fly / Tunnel / Access
-- [`.agents/skills/production-ingest/SKILL.md`](.agents/skills/production-ingest/SKILL.md) — 本番取り込み運用
+- 設計: [architecture](docs/architecture.md)・[statement](docs/statement.md)・[breakdown](docs/breakdown.md)
+- 認証と互換性: [api-auth](docs/api-auth.md)・[api-compatibility](docs/api-compatibility.md)
+- 開発と運用（AI エージェント向けを含む）: [`AGENTS.md`](AGENTS.md)・[`.agents/skills/`](.agents/skills/)
 
 ## 免責事項
 
-本ソフトウェアおよび提供される情報は、投資判断の参考として提供されるものであり、投資の勧誘を目的としたものではありません。最終的な投資判断は、必ず利用者ご自身の責任において行ってください。
+本ソフトウェアおよび提供される情報は、投資判断の参考として提供されるものであり、投資の勧誘を目的としたものではありません。最終的な投資判断は、必ず利用者ご自身の責任において行ってください。データは EDINET の提出書類を加工したもので、原本と異なる場合があります。
 
----
+## ライセンス
 
-Developed by [sollahiro](https://github.com/sollahiro)
+[MIT](LICENSE)。Developed by [sollahiro](https://github.com/sollahiro)
