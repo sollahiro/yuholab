@@ -449,7 +449,7 @@ def rename_only(base: str, head: str, old_path: str, new_path: str, renames: dic
 
 
 def import_only(base: str, head: str, old_path: str, new_path: str) -> bool:
-    """True when a Swift file's only changed lines are `import` lines (a module rename)."""
+    """True when a Swift file differs only in `import` lines and the cache directory name."""
     if not new_path.endswith(".swift"):
         return False
     before, after = show(base, old_path), show(head, new_path)
@@ -459,7 +459,7 @@ def import_only(base: str, head: str, old_path: str, new_path: str) -> bool:
     def body(text: str) -> list[str]:
         return [ln for ln in text.split("\n") if not re.fullmatch(r"(@testable )?import \w+", ln)]
 
-    return body(before) == body(after)
+    return body(before.replace(".config/blue-ticker/", ".config/blt/")) == body(after)
 
 
 def cmd_golden_rules(ns) -> int:

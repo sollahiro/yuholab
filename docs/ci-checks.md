@@ -130,8 +130,8 @@ For each golden file the PR touches (deleting a file, or only deleting lines fro
    `scripts/ci/golden-renames.tsv`. A Swift golden file is exempt only when applying the list to the
    base file gives the head file exactly. An entry counts only when the old type is declared in base
    and gone in head, and the new one is declared only in head.
-   A Swift golden file whose only changed lines are `import` lines (a module rename) needs no
-   note either.
+   A Swift golden file that differs only in `import` lines (a module rename) and the cache
+   directory (`.config/blue-ticker/` to `.config/blt/`) needs no note either.
 2. **Checksums.** If `smoke/smoke_expected/*.json` changes, `.checksums.json` must
    change in the same PR and verify. Only that directory has a checksum manifest.
 3. **No bulk regeneration.** The check fails when the golden JSON files change by more than
