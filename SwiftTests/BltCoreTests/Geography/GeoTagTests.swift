@@ -17,6 +17,7 @@ import Testing
         // assets/geo が正本。変えたら python3 -I scripts/geo/generate_swift_seed.py で再生成する。
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
         let master = try String(contentsOf: root.appendingPathComponent("assets/geo/master.json"), encoding: .utf8)
         let aliases = try String(contentsOf: root.appendingPathComponent("assets/geo/aliases.json"), encoding: .utf8)
         #expect(GeoTagSeed.masterJSON == master.trimmingCharacters(in: .newlines))

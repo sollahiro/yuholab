@@ -54,11 +54,11 @@ XBRL → statement / breakdown（正本）
 | 正本索引 | `Models/FinancialsContract.swift`（`フィールド正本`） |
 | 組立指紋 | `financialsAssemblyFingerprint`（`company_financials.assembly_fingerprint`） |
 | 組立 | `Services/IndividualAnalyzer.swift` |
-| statement パススルー | `Analysis/StatementFinancialsResolver.swift` |
+| statement パススルー | `Analysis/Statement/StatementFinancialsResolver.swift` |
 | IBD 組立 | `BreakdownFinancialsResolver.financialsCanonicalInterestBearingDebt` |
-| notes | `Analysis/StatementNotesResolver.swift` |
-| 上期（H1） | `Analysis/FirstHalfIncomeResolver.swift`（`firstHalfTargets` / `applyFirstHalf` / `carryOverFirstHalf`）、取り込み `BltIngestCore/FirstHalfIngest.swift` |
-| breakdown 分母 | `Analysis/BreakdownFinancialsResolver.swift`（sales / employees / rd） |
+| notes | `Analysis/Statement/StatementNotesResolver.swift` |
+| 上期（H1） | `Analysis/Financials/FirstHalfIncomeResolver.swift`（`firstHalfTargets` / `applyFirstHalf` / `carryOverFirstHalf`）、取り込み `BltIngestCore/FirstHalfIngest.swift` |
+| breakdown 分母 | `Analysis/Breakdown/BreakdownFinancialsResolver.swift`（sales / employees / rd） |
 
 ## 関連
 

@@ -1,8 +1,8 @@
 // 内訳取り込み（事業別・地域別売上の正規化スナップショット）の格納用 Codable 契約。
 // docs/breakdown.md参照。
 //
-// 内部型 BreakdownSnapshot/BreakdownRow/LLMBreakdownAudit（Analysis/BreakdownNormalizer.swift,
-// Analysis/GeographyBreakdownLLMNormalizer.swift, internal）は露出させず、有報セクション取り込み の
+// 内部型 BreakdownSnapshot/BreakdownRow/LLMBreakdownAudit（Analysis/Breakdown/BreakdownNormalizer.swift,
+// Analysis/Geography/GeographyBreakdownLLMNormalizer.swift, internal）は露出させず、有報セクション取り込み の
 // ExtractedBreakdown → ExtractedBreakdownPayload 写経と同じパターンで公開 Codable 型へ写す。
 // Foundation のみ依存（BltCore/Models 配置。Fluent モデルは BltServerCore 側）。
 
