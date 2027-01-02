@@ -41,7 +41,7 @@ flowchart LR
 |---|---|
 | `Sources/` | 抽出・解析、取り込み（`blt-ingest`）、配信（`blt-server`） |
 | `SwiftTests/`・`smoke/` | テストと期待値 |
-| `Apps/BlueTicker/` | iOS アプリ |
+| `Apps/YuhoLAB/` | iOS アプリ |
 | `hapis/` | ゲートウェイと MCP に出す範囲の定義（[説明](hapis/README.md)） |
 | `workers/` | 紹介・規約ページと RSS フィードの Cloudflare Worker |
 | `assets/` | 検索や分類に使う辞書とマスタ |
