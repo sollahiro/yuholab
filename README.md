@@ -47,26 +47,6 @@ flowchart LR
 | `assets/` | 検索や分類に使う辞書とマスタ |
 | `docs/` | 設計と契約 |
 
-## ローカルで動かす
-
-Swift 6.1 を使います。データベースがなくても、サーバーの起動と企業検索は試せます。
-
-```bash
-swift build --product blt-server
-BLT_EDINET_API_KEY=dev-local-dummy ./.build/debug/blt-server   # http://127.0.0.1:3000
-```
-
-別のターミナルから呼びます。`127.0.0.1` では認証はありません。
-
-```bash
-curl "http://127.0.0.1:3000/v1/companies?q=7203"
-curl "http://127.0.0.1:3000/v1/skills"   # API の一覧
-```
-
-財務データを返すには、取り込み済みの Postgres を `DATABASE_URL` で指定します（未指定は 503）。用意の手順は [local-rest-testing](.agents/skills/local-rest-testing/SKILL.md)、環境変数の一覧は [`.env.example`](.env.example) にあります。EDINET から実際に取得するには、EDINET の API キーが必要です。
-
-テストは `swift test` です（[CI の内容](docs/ci-checks.md)）。iOS アプリのビルド条件は [`docs/ios-client.md`](docs/ios-client.md) にあります。
-
 ## 主な API
 
 | パス | 内容 |
@@ -84,6 +64,7 @@ curl "http://127.0.0.1:3000/v1/skills"   # API の一覧
 ## ドキュメント
 
 - 設計: [architecture](docs/architecture.md)・[statement](docs/statement.md)・[breakdown](docs/breakdown.md)
+- テストと CI: [ci-checks](docs/ci-checks.md)、iOS アプリ: [ios-client](docs/ios-client.md)
 - 認証と互換性: [api-auth](docs/api-auth.md)・[api-compatibility](docs/api-compatibility.md)
 - 開発と運用（AI エージェント向けを含む）: [`AGENTS.md`](AGENTS.md)・[`.agents/skills/`](.agents/skills/)
 
