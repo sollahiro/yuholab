@@ -3,7 +3,7 @@ import Foundation
 @testable import BltCore
 
 // US-GAAP / IFRS の iXBRL HTML テーブル抽出で共有する HtmlFinancialTable
-// （Analysis/USGAAPHtmlFields.swift）のヒューリスティクス仕様。
+// （Analysis/Statement/USGAAPHtmlFields.swift）のヒューリスティクス仕様。
 // 前期/当期の列ヘッダー検出（colspan・「第N期」フォールバック含む）、数値セル抽出、
 // 最近傍列マッチングは列ズレに弱い箇所なので、ここで挙動を固定する。
 // あわせて USGAAPHtml.extractGrossProfit / extractInterestExpense のファイル探索〜

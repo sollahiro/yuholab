@@ -80,7 +80,7 @@ import Foundation
     }
 
     /// オークマ実データ（学び10）を smoke golden から切り離してハードコードする。
-    /// `BreakdownExtractor.extractSegmentInfo`（`Sources/BltCore/Analysis/BreakdownExtractor.swift`）
+    /// `BreakdownExtractor.extractSegmentInfo`（`Sources/BltCore/Analysis/Breakdown/BreakdownExtractor.swift`）
     /// が axis-aware swap（収益認識関係注記へのフォールバック）を持つようになったため、
     /// `smoke/breakdown_extraction_expected.json["S100W043"]["segments"]` の中身は将来 xbrl_facts から
     /// html_table（収益認識１由来）に変わりうる。このテストは `BreakdownNormalizer.classifyAxis`

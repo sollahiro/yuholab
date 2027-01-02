@@ -1,6 +1,6 @@
 // モジュール横断 SPEC_INVARIANT（.agents/skills/xbrl-development/SKILL.md、2026-08-09）。
 //
-// IBDExtractor（有利子負債抽出器、Analysis/IBDExtractor.swift）の借入金等明細表フォールバックと
+// IBDExtractor（有利子負債抽出器、Analysis/Debt/IBDExtractor.swift）の借入金等明細表フォールバックと
 // BorrowingsSchedule.extract（明細表パーサ）は同じ `parseTable` 結果を経由するため、明細表が
 // 解決した書類では常に合計が一致するはずである。IBDExtractor.extract は連結BSの
 // XBRL タグ（field_parser）が解決できるときは明細表より優先するため、その最終結果

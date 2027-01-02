@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""assets/geo/*.json を Swift のソースに埋め込む（Sources/BltCore/Analysis/GeoTagSeed.generated.swift）。
+"""assets/geo/*.json を Swift のソースに埋め込む（Sources/BltCore/Analysis/Geography/GeoTagSeed.generated.swift）。
 
 JSON が正本。パッケージにリソースを足さず、Linux / macOS / iOS で同じように読める。
   python3 -I scripts/geo/generate_swift_seed.py          # 書き出し

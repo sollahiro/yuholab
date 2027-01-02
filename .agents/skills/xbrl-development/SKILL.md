@@ -145,7 +145,7 @@ PublicDoc/
 
 ### 4.1 FieldSet アーキテクチャ
 
-各エクストラクターは `FieldSet`（`[String: FieldValue]`、タグ名 → 当期/前期値）を受け取ります（`Analysis/FieldParser.swift`）。`FieldParser` が XBRL から関連タグを収集・正規化し（Duration / Instant / 非連結の各 FieldSet）、`detectAccountingStandard(_:)` が会計基準を判定した上でエクストラクターに渡します。これにより各エクストラクターはコンテキスト解決を意識せず、タグ名の優先順リストを渡すだけで値を取得できます。
+各エクストラクターは `FieldSet`（`[String: FieldValue]`、タグ名 → 当期/前期値）を受け取ります（`Analysis/XBRL/FieldParser.swift`）。`FieldParser` が XBRL から関連タグを収集・正規化し（Duration / Instant / 非連結の各 FieldSet）、`detectAccountingStandard(_:)` が会計基準を判定した上でエクストラクターに渡します。これにより各エクストラクターはコンテキスト解決を意識せず、タグ名の優先順リストを渡すだけで値を取得できます。
 
 **FieldSet の種別（`FieldParser.swift` のビルダー）**
 
@@ -270,7 +270,7 @@ golden: `RealXbrlStatementTests`（S100W3XJ / S100XTLJ / S100YC5C / S100YG81 / S
 US-GAAP HTML パースの結果は **仮想タグ** として `FieldSet` に注入されます。仮想タグを受け取る各エクストラクターは、仮想タグを通常の XBRL タグと同列に扱うだけでよく、US-GAAP 固有の処理を意識しません。
 
 ```
-HTML パース（Analysis/USGAAPHtmlFields.swift）
+HTML パース（Analysis/Statement/USGAAPHtmlFields.swift）
   → USGAAP_HTML_CurrentAssets / CurrentLiabilities / ...
   → USGAAP_HTML_PPENet / BuildingsGross / MachineryGross / ...
   → USGAAP_HTML_IBDCurrent / IBDNonCurrent
